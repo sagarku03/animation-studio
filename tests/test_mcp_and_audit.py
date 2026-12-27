@@ -83,12 +83,24 @@ def main():
         bad_data = json.loads(audit_bad["result"]["content"][0]["text"])
         assert bad_data["ok"] is False and len(bad_data["issues"]) >= 2, f"Expected bug catches, got: {bad_data}"
 
+        # 4b. Audit warns on non-AA WebGLRenderTarget + DepthTexture post-pipeline
+        no_aa_dir = os.path.join(tmp, "noaa_reel")
+        shutil.copytree(proj, no_aa_dir)
+        with open(os.path.join(no_aa_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nconst rt = new THREE.WebGLRenderTarget(720, 1280, { depthTexture: new THREE.DepthTexture(720, 1280) });\n")
+        audit_noaa = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": no_aa_dir},
+        }, req_id=7)
+        noaa_data = json.loads(audit_noaa["result"]["content"][0]["text"])
+        assert any("jagged diagonal lines" in w for w in noaa_data["warnings"]), f"Expected AA warning, got: {noaa_data}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
             "name": "studio_package_toonforge_zip",
             "arguments": {"project_dir": proj, "output_zip": out_zip},
-        }, req_id=7)
+        }, req_id=8)
         pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
         assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
 

@@ -32,7 +32,9 @@ Generate **cinematic, photorealistic, flicker-free 9:16 Three.js WebGL2 Shorts &
 
 ### 3. Anti-Blur & Anti-Flicker Pipeline Rules
 - **NEVER use temporal random noise** (`rand(uv, uTime)`) in SSAO or post-processing film grain — it causes compression shimmer and flicker across video frames. Use deterministic spiral SSAO offsets instead.
-- **NEVER apply broad screen-wide Depth-of-Field blur** on hero subjects (`cinemaSsaoPostPipeline` keeps hero architecture & terrain tack-sharp with 4x/hardware antialiasing).
+- **NEVER apply broad screen-wide Depth-of-Field blur** on hero subjects (`CrispCinemaPostPipeline` keeps hero subjects tack-sharp).
+- **Mandatory Supersampling (`SSAA`) + FXAA on Offscreen Post Pipelines:** Rendering to a `WebGLRenderTarget` with `DepthTexture` disables hardware MSAA in WebGL2, creating jagged/stair-stepped diagonal lines on vehicles, liveries, fences, and wheel spokes. Always render the offscreen color/depth target at supersampled internal scale (`ssScale = 1.75 .. 2.0`, clamped cleanly) AND apply a luma-based FXAA / edge-smoothing pass before ACES + gamma output.
+- **Smooth Sculpted Hero Meshes (No Boxy Slabs or Floating Decal Sticks):** Build vehicles and curved props with smooth lofted oval cross-sections, `CatmullRomCurve3` + `TubeGeometry` for roll bars/halos (ensuring clear clearance around helmets/heads), recessed air intakes, and flush UV-mapped `CanvasTexture` liveries instead of flat protruding `BoxGeometry` strips.
 - **NEVER leave coplanar overlapping polygons** (e.g. door frames, iron hinges, signs, decals sitting at the same Z plane as a wall). Always separate planes by at least `0.02–0.05m` or construct hollow multi-piece frames to eliminate Z-fighting flicker.
 - **Calm Reflective Water (`waternormals.jpg` + Planar `Reflector`):** Render a `1024x1024` inverted mirror pass with dual slow-scrolling `waternormals.jpg` and Schlick Fresnel (`r0 = 0.02`) + gentle distortion (`0.08 – 0.12`).
 

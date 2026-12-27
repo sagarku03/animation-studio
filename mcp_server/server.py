@@ -112,6 +112,7 @@ async function init() {{
     preserveDrawingBuffer: true,
     powerPreference: 'high-performance',
   }});
+  renderer.setPixelRatio(1);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -361,6 +362,12 @@ def tool_audit_scene(args: dict) -> dict:
         warnings.append("Temporal random noise uniform (uTime) found in fragment shader — can cause compression flicker.")
     if re.search(r"HemisphereLight\([^)]*,\s*(?:0\.[7-9]|1\.\d+)", js):
         warnings.append("High HemisphereLight intensity (> 0.6) washes out directional sun shadows.")
+    if "WebGLRenderTarget" in js and "depthTexture" in js:
+        if not any(k in js for k in ("samples", "ssScale", "supersample", "FXAA", "fxaa", "lumaEdge")):
+            warnings.append(
+                "Offscreen WebGLRenderTarget + DepthTexture disables hardware MSAA (causing jagged diagonal lines); "
+                "use ssScale (1.75..2.0) supersampling and/or luma-based FXAA edge smoothing in post."
+            )
 
     if shutil.which("node"):
         res = subprocess.run(["node", "--check", app_path], capture_output=True, text=True)

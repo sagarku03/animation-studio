@@ -14,7 +14,8 @@ Inject inside `MeshStandardMaterial`:
 - Dual calm scrolling `waternormals.jpg` (`uTime * 0.045`, `-uTime * 0.032`) gives crisp non-shimmering wave normals.
 - Blend underwater depth tint & mirror reflection with Schlick Fresnel (`0.02 + 0.98 * pow(1.0 - ndv, 4.0)`), add sun specular glint & expanding splash foam ring.
 
-## 3. Crisp Deterministic SSAO + Bloom + ACES Post Pipeline
-- Depth target (`THREE.DepthTexture`, `UnsignedIntType`, `NearestFilter`) + HalfFloat color target (`EXT_color_buffer_half_float`).
-- Deterministic 8-angle spiral depth occlusion (NO temporal `rand(..., uTime)` noise!).
-- Wide 4-tap highlight bloom (`> 0.82` threshold) + ACES filmic tone mapping (`(x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14)`) + gamma `pow(1/2.2)`.
+## 3. Crisp Supersampled (`SSAA 2x`) + FXAA + Deterministic SSAO + ACES Post Pipeline
+- **Why Supersampling + FXAA is Mandatory:** WebGL2 FBOs with `DepthTexture` (`samples = 0`) bypass hardware MSAA, making diagonal edges (car striping, halos, catch fences, rims) look stair-stepped.
+- Render `rt` (`HalfFloatType`, `LinearFilter`) + `depthTex` (`THREE.DepthTexture`, `UnsignedIntType`, `NearestFilter`) at `rw = round(w * ssScale)`, `rh = round(h * ssScale)` (`ssScale = 1.75 .. 2.0`, clamped to max renderbuffer).
+- Perform deterministic 8-angle spiral depth occlusion (NO temporal `rand(..., uTime)` noise!) + 4-tap highlight bloom (`> 0.85`).
+- Apply crisp luma-based FXAA / directional edge smoothing along high-contrast diagonal silhouettes BEFORE `aces()` tone mapping and `pow(1/2.2)` gamma so lines render razor-smooth with zero stair-stepping.
