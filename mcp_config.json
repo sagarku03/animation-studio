@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "animation_studio": {
+      "command": "python3",
+      "args": [
+        "/data/user/0/ai.antigem/files/home/animation-studio/mcp_server/server.py"
+      ]
+    }
+  }
+}

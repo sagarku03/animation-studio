@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta name="duration" content="5.0"/>
+<title>Waterfall Castle — 5s Three.js Cinema</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  position: fixed;
+  left: 0; top: 0; right: 0; bottom: 0;
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #07111e;
+}
+canvas#stage {
+  position: fixed;
+  left: 0; top: 0;
+  width: 100%; height: 100%;
+  display: block;
+}
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<script>
+window.__pendingFrame = null;
+window.__toonforgeReady = false;
+window.renderFrame = function(fi, tSec, w, h, fps, dur) {
+  if (window.__renderWaterfallCastle) {
+    window.__renderWaterfallCastle(fi, tSec, w, h, fps, dur);
+  } else {
+    window.__pendingFrame = [fi, tSec, w, h, fps, dur];
+  }
+};
+window.seekTo = function(tSec, fi, w, h) {
+  window.renderFrame(fi || 0, tSec || 0, w || 1080, h || 1920, 30, 5.0);
+};
+</script>
+<script type="module" src="./app.js"></script>
+</body>
+</html>

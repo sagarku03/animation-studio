@@ -1,0 +1,22 @@
+{
+  "name": "animation-studio",
+  "displayName": "Animation Studio (Three.js Photorealistic Reels)",
+  "version": "1.0.0",
+  "description": "Photorealistic Three.js WebGL2 Code-to-Video Studio for 9:16 Shorts & Reels. Includes CC0 Poly Haven PBR texture fetcher, procedural soundscape generator, anti-blur/anti-flicker GLSL auditor, ToonForge APK ZIP packager, and complete fluid/optics/lighting/animation rules.",
+  "author": {
+    "name": "Sagar Kumar"
+  },
+  "repository": "https://github.com/sagarku03/animation-studio",
+  "license": "MIT",
+  "keywords": [
+    "threejs",
+    "webgl2",
+    "animation-studio",
+    "reels",
+    "shorts",
+    "mcp-server",
+    "pbr",
+    "toonforge",
+    "photorealistic-3d"
+  ]
+}

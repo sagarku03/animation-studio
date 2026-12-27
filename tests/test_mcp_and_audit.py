@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""End-to-end tests for Animation Studio MCP server & scene auditor."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SERVER = os.path.join(REPO, "mcp_server", "server.py")
+
+
+def rpc(proc, method, params=None, req_id=1):
+    msg = {"jsonrpc": "2.0", "id": req_id, "method": method}
+    if params is not None:
+        msg["params"] = params
+    proc.stdin.write(json.dumps(msg) + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline()
+    assert line, f"No response for {method}"
+    return json.loads(line)
+
+
+def main():
+    proc = subprocess.Popen(
+        [sys.executable, SERVER],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    tmp = tempfile.mkdtemp(prefix="anim_studio_test_")
+    try:
+        init = rpc(proc, "initialize", {"protocolVersion": "2024-11-05"}, req_id=1)
+        assert init["result"]["serverInfo"]["name"] == "animation-studio"
+
+        tools = rpc(proc, "tools/list", {}, req_id=2)
+        names = [t["name"] for t in tools["result"]["tools"]]
+        assert set(names) == {
+            "studio_scaffold_project",
+            "studio_fetch_polyhaven_pbr",
+            "studio_generate_audio_soundscape",
+            "studio_audit_scene",
+            "studio_package_toonforge_zip",
+        }, f"Unexpected tools: {names}"
+
+        # 1. Scaffold project
+        proj = os.path.join(tmp, "demo_reel")
+        res = rpc(proc, "tools/call", {
+            "name": "studio_scaffold_project",
+            "arguments": {"project_dir": proj, "title": "Test Reel", "duration_sec": 5.0},
+        }, req_id=3)
+        data = json.loads(res["result"]["content"][0]["text"])
+        assert data["threejs_bundled"], "Expected vendor/three.module.js in scaffold"
+
+        # 2. Generate audio soundscape
+        aud_res = rpc(proc, "tools/call", {
+            "name": "studio_generate_audio_soundscape",
+            "arguments": {"output_path": os.path.join(proj, "audio.m4a"), "preset": "waterfall", "duration_sec": 2.0},
+        }, req_id=4)
+        aud_data = json.loads(aud_res["result"]["content"][0]["text"])
+        assert aud_data["bytes"] > 5000
+
+        # 3. Audit good scaffold
+        audit_ok = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": proj},
+        }, req_id=5)
+        audit_data = json.loads(audit_ok["result"]["content"][0]["text"])
+        assert audit_data["ok"] is True, f"Audit failed unexpectedly: {audit_data}"
+
+        # 4. Audit catches reversed smoothstep & NaN Math.pow bugs
+        bad_dir = os.path.join(tmp, "bad_reel")
+        shutil.copytree(proj, bad_dir)
+        with open(os.path.join(bad_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nconst b = smoothstep(5.0, 1.0, x) + Math.pow(1 - ny, 0.7);\n")
+        audit_bad = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": bad_dir},
+        }, req_id=6)
+        bad_data = json.loads(audit_bad["result"]["content"][0]["text"])
+        assert bad_data["ok"] is False and len(bad_data["issues"]) >= 2, f"Expected bug catches, got: {bad_data}"
+
+        # 5. Package valid project into ZIP
+        out_zip = os.path.join(tmp, "demo_reel.zip")
+        pkg_res = rpc(proc, "tools/call", {
+            "name": "studio_package_toonforge_zip",
+            "arguments": {"project_dir": proj, "output_zip": out_zip},
+        }, req_id=7)
+        pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
+        assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
+
+        # 6. Audit the verified waterfall-castle example in repo
+        ex_dir = os.path.join(REPO, "examples", "waterfall-castle")
+        if os.path.isdir(ex_dir):
+            ex_audit = rpc(proc, "tools/call", {
+                "name": "studio_audit_scene",
+                "arguments": {"project_dir": ex_dir},
+            }, req_id=8)
+            ex_data = json.loads(ex_audit["result"]["content"][0]["text"])
+            assert ex_data["ok"] is True, f"Example failed audit: {ex_data}"
+
+        print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
+    finally:
+        proc.terminate()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()
