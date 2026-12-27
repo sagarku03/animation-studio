@@ -21,8 +21,6 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
      - `studio_generate_audio_soundscape` — Synthesizes 48kHz stereo `.m4a`/`.wav` ambient soundscapes (`waterfall`, `forest_wind`, `cinematic_drone`).
      - `studio_audit_scene` — Detects reversed `smoothstep(a,b)` bugs, unclamped fractional `Math.pow`, missing anisotropy, un-awaited async `TextureLoader`, washed-out `HemisphereLight`, and temporal flicker shaders.
      - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, audio, `vendor/`, and `textures/` into an offline-ready ToonForge `.zip`.
-3. **Working Photorealistic Example ([`examples/waterfall-castle/`](examples/waterfall-castle/))**
-   - Full 5-second photorealistic Waterfall & Cliffside Castle (`index.html` + `app.js`) using Poly Haven CC0 PBR maps, planar mirror pool reflections, crisp directional shadows, deterministic wind banners, gliding canyon birds, and procedural waterfall audio.
 
 ---
 
@@ -60,7 +58,7 @@ python3 tests/test_mcp_and_audit.py
 ## Quick Workflow for Any AI Agent
 
 1. Call `studio_scaffold_project(project_dir, title, duration_sec=5.0)`.
-2. Call `studio_fetch_polyhaven_pbr(textures_dir)` for real CC0 photogrammetry materials (`castle_brick_01`, `cliff_side`, `grey_roof_tiles_02`, `aerial_grass_rock`, `bark_brown_02`, etc.).
-3. Call `studio_generate_audio_soundscape(output_path, preset="waterfall", duration_sec=5.0)`.
+2. Call `studio_fetch_polyhaven_pbr(textures_dir, materials=[...])` with the exact CC0 Poly Haven material IDs needed for your scene.
+3. Call `studio_generate_audio_soundscape(output_path, preset="...", duration_sec=5.0)`.
 4. Write deterministic 3D scene choreography & shaders in `app.js`.
 5. Run `studio_audit_scene`, render all 150 frames to MP4, visually inspect the video for Z-fighting/blur/clipping, fix defects, and export final bundle via `studio_package_toonforge_zip`.

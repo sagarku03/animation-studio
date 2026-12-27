@@ -8,5 +8,3 @@ build/
 tmp/
 textures/
 .gitnexus/
-examples/*/textures/
-examples/*/*.m4a

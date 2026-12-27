@@ -137,14 +137,7 @@ async function init() {{
   sun.shadow.normalBias = 0.035;
   scene.add(sun);
 
-  // Placeholder hero ground + subject (replace with photogrammetry PBR meshes & terrain)
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(40, 40),
-    new THREE.MeshStandardMaterial({{ color: '#2b3842', roughness: 0.85 }})
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
+  // Scene objects, terrain, and photogrammetry PBR meshes go here
 
   let lastW = 0, lastH = 0;
   function renderAtTime(fi, tSec, reqW, reqH) {{
@@ -196,14 +189,8 @@ init();
 def tool_fetch_polyhaven_pbr(args: dict) -> dict:
     out_dir = os.path.abspath(args["textures_dir"])
     os.makedirs(out_dir, exist_ok=True)
-    # List of {"asset_id": "castle_brick_01", "prefix": "castle"}
-    materials = args.get("materials") or [
-        {"asset_id": "castle_brick_01", "prefix": "castle"},
-        {"asset_id": "cliff_side", "prefix": "cliff"},
-        {"asset_id": "grey_roof_tiles_02", "prefix": "slate"},
-        {"asset_id": "aerial_grass_rock", "prefix": "moss"},
-        {"asset_id": "bark_brown_02", "prefix": "bark"},
-    ]
+    # Caller supplies list of {"asset_id": "<polyhaven_id>", "prefix": "<local_prefix>"}
+    materials = args.get("materials") or []
     sky_hdri_id = args.get("sky_hdri_id", "belfast_sunset_puresky")
     include_waternormals = bool(args.get("include_waternormals", True))
     res_tier = args.get("resolution", "1k")

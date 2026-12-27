@@ -92,16 +92,6 @@ def main():
         pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
         assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
 
-        # 6. Audit the verified waterfall-castle example in repo
-        ex_dir = os.path.join(REPO, "examples", "waterfall-castle")
-        if os.path.isdir(ex_dir):
-            ex_audit = rpc(proc, "tools/call", {
-                "name": "studio_audit_scene",
-                "arguments": {"project_dir": ex_dir},
-            }, req_id=8)
-            ex_data = json.loads(ex_audit["result"]["content"][0]["text"])
-            assert ex_data["ok"] is True, f"Example failed audit: {ex_data}"
-
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:
         proc.terminate()

@@ -1,6 +1,6 @@
 ---
 name: animation-studio
-description: Photorealistic 3D Three.js WebGL2 Code-to-Video Studio for 9:16 Shorts & Reels. Use when generating realistic 3D environments, waterfalls, castles, terrain, reflective water, weather, or architectural cinematics in pure code without blurry plastic primitives or flicker, or when using the animation_studio MCP server tools and ToonForge offline ZIP export pipeline.
+description: Photorealistic 3D Three.js WebGL2 Code-to-Video Studio for 9:16 Shorts & Reels. Use when generating realistic 3D environments, waterfalls, architecture, terrain, reflective water, weather, or architectural cinematics in pure code without blurry plastic primitives or flicker, or when using the animation_studio MCP server tools and ToonForge offline ZIP export pipeline.
 ---
 
 # Animation Studio — Photorealistic Three.js Code-to-Video Skill
