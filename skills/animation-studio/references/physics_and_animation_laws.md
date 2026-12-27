@@ -30,4 +30,26 @@
 1. **Chiaroscuro Contrast Ratio:** Keep `HemisphereLight` low (`0.28 - 0.35`) and oblique Key `DirectionalLight` strong (`4.0 - 4.6`) with `2048x2048` shadows (`normalBias = 0.035`). Deep cool shadow sides make golden sunlight read immediately as real outdoor photography.
 2. **Screen-Space Contact Occlusion (Deterministic SSAO):** Darken tight masonry joints, window recesses, bridge arches, and boulder contacts using deterministic 8-direction depth sampling (zero random grain).
 3. **ACES Filmic Tone Mapping:** Compress bright sunlit water glints, torch glow, and sunset horizons smoothly instead of clipping to flat `#FFFFFF`.
-4. **Slow-In / Slow-Out Camera Inertia (Disney Principle #6):** Drive camera position and look-at target through overlapping cubic `smoothstep` arcs that keep hero architecture, full waterfall, and reflective foreground pool cleanly inside `9:16` safe framing across the entire duration.
+4. **Slow-In / Slow-Out Camera Inertia (Disney Principle #6):** Drive camera position and look-at target through overlapping cubic `smoothstep` arcs that keep hero architecture, full environment, and foreground subjects cleanly inside `9:16` safe framing across the entire duration.
+
+---
+
+## Part 3: Human Biomechanics & Non-Robotic Character Physics
+
+Never animate characters with locked ankles, symmetric pendulum sine waves, rigid un-twisted spines, or plank-like full-body tipping. Layer these biomechanical physics rules onto a hierarchical skeleton (`pelvis -> lowerSpine -> chest -> neck -> head`, `hip -> knee -> ankle -> toe`, `clavicle/shoulder -> elbow -> wrist`):
+
+1. **Analytical 2-Bone Leg IK + Anti-Skate Foot Grounding:**
+   - Compute exact foot sole world coordinates (`x, y, z`) from gait state: **locked stationary on ground during Stance** (`y = groundY`) and raised in an **asymmetric ballistic arc during Swing/Flight** — then solve hip & knee pitch via **Law of Cosines** (`reach = min(dist, 0.995 * (L_thigh + L_shin))`). This eliminates floating/skating feet completely.
+2. **Six Determinants of Human Gait (Saunders, Inman & Eberhart):**
+   - **Pelvic Rotation ($\pm 4^\circ$–$6^\circ$ yaw)** & **Opposing Thoracic Spine Counter-Rotation ($\mp 6^\circ$–$10^\circ$ chest yaw)** so upper torso and arms naturally balance leg torque (Newton's 3rd Law).
+   - **Pelvic List / Trendelenburg Obliquity ($\sim 5^\circ$ hip drop on swing side)** + **Lateral COM Weight Shift** ($\pm 2.5\text{–}4\text{ cm}$ over the stance foot).
+   - **Double Knee Flexion:** Stance leg cushions impact ($\sim 15^\circ$ yield right after heel strike), then swing leg tucks deeply to reduce moment of inertia ($I = m r^2$).
+   - **Three-Rocker Ankle Articulation (`Heel Strike -> Foot Flat -> Toe-Off Plantarflexion`):** Dorsiflex upward before landing (`-0.28 rad`) and push off strongly with toes trailing behind (`+0.50 rad`).
+3. **Running Aerial Flight Phase & VOR Head Stabilization:**
+   - Include true **double-float aerial phase** (~20% of sprint cycle where both feet clear the ground), forward trunk pitch (`16°–22°`) into the line of action, and **Vestibulo-Ocular Reflex (VOR) cervical stabilization** (head counter-pitches slightly to hold gaze steady on the horizon while torso bounces).
+4. **Biomechanical Transitions (COM & Base-of-Support Physics):**
+   - **Sit-to-Stand (`Nose-Over-Toes` 4-Phase STS):** Anticipate every rise or sit by flexing the torso forward (`20°–30°`) so Center of Mass (COM) shifts squarely over the feet BEFORE extending knees/hips.
+   - **Lying / Sleeping / Rising Strategy:** Never rotate a standing body `-90°` stiffly like a plank! Transition organically: *Walk -> Squat/Bend Knees -> Sit on Mat -> Lean Sideways onto Hand/Elbow Support -> Recline Supine*, and reverse (`Elbow Push-Up -> Sit -> Nose-Over-Toes -> Stand`).
+5. **Disney Overlapping Action, Capsule Limbs & Moving Holds:**
+   - Use `CapsuleGeometry` for thighs, shins, and sleeves so joints never split open when deeply flexed.
+   - Lag elbows, wrists, head pitch, and hair/hoodie motion behind torso drive (`0.35–0.55 rad` phase lag or critically-damped deterministic spring response), and keep subtle thoracic breathing + micro weight-shift alive during idle/sitting/yoga ("moving hold").

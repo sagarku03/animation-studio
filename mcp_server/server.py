@@ -368,6 +368,12 @@ def tool_audit_scene(args: dict) -> dict:
                 "Offscreen WebGLRenderTarget + DepthTexture disables hardware MSAA (causing jagged diagonal lines); "
                 "use ssScale (1.75..2.0) supersampling and/or luma-based FXAA edge smoothing in post."
             )
+    if re.search(r"\bknee[LR]?\b", js) and re.search(r"\bankle[LR]?\b", js):
+        if not re.search(r"ankle\w*\.rotation\.x\s*=", js):
+            warnings.append(
+                "Articulated character rig has ankle nodes without ankle.rotation.x articulation — "
+                "locked ankles make walking/running look robotic (add heel-strike & toe-off rocker pitch)."
+            )
 
     if shutil.which("node"):
         res = subprocess.run(["node", "--check", app_path], capture_output=True, text=True)

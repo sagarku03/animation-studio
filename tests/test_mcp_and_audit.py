@@ -95,12 +95,24 @@ def main():
         noaa_data = json.loads(audit_noaa["result"]["content"][0]["text"])
         assert any("jagged diagonal lines" in w for w in noaa_data["warnings"]), f"Expected AA warning, got: {noaa_data}"
 
+        # 4c. Audit warns on articulated character with locked ankles
+        robot_dir = os.path.join(tmp, "robot_reel")
+        shutil.copytree(proj, robot_dir)
+        with open(os.path.join(robot_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nconst kneeL = {}, ankleL = {}; kneeL.rotation = { x: 0.4 };\n")
+        audit_robot = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": robot_dir},
+        }, req_id=8)
+        robot_data = json.loads(audit_robot["result"]["content"][0]["text"])
+        assert any("locked ankles" in w for w in robot_data["warnings"]), f"Expected ankle warning, got: {robot_data}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
             "name": "studio_package_toonforge_zip",
             "arguments": {"project_dir": proj, "output_zip": out_zip},
-        }, req_id=8)
+        }, req_id=9)
         pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
         assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
 

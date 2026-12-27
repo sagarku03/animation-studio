@@ -50,6 +50,10 @@ Generate **cinematic, photorealistic, flicker-free 9:16 Three.js WebGL2 Shorts &
 - Draw final compositor frame onto `<canvas id="stage">` using `preserveDrawingBuffer: true` on `WebGLRenderer`.
 - All animated props (flags, foliage, birds, droplets, camera) MUST be pure deterministic functions of `tSec` (no stateful `dt` drift when scrubbing).
 
+### 6. Articulated Character Biomechanics (Zero Robot Stiffness)
+- **Never drive characters with raw pendulum sine waves or locked 0° ankles.** Implement **Analytical 2-Bone Leg IK + Anti-Skate Foot Grounding**, **3-Rocker Ankle Pitch** (heel strike -> flat -> toe-off), **Pelvic Rotation + Opposing Thoracic Counter-Rotation**, **Lateral COM Weight Shift + Pelvic List**, **Double Knee Flexion**, and **VOR Head Stabilization**.
+- Use **`CapsuleGeometry`** limbs (zero open cylinder gaps at bent knees/elbows), **Nose-Over-Toes Sit-to-Stand COM shifts**, **Sitting-via-Elbow Recline Strategy** for lying/sleeping (never stiff plank rotation), and phase-lagged arm/head overlapping follow-through (see [references/physics_and_animation_laws.md](references/physics_and_animation_laws.md#part-3-human-biomechanics--non-robotic-character-physics)).
+
 ---
 
 ## Mandatory Render-Watch-Fix Loop (Do NOT Skip!)
