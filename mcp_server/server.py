@@ -30,6 +30,10 @@ STUDIO_KIT_MODULES = (
     "character360.js",
     "world_enclosure.js",
     "vehicles3d.js",
+    "cinema_camera.js",
+    "cinema_post.js",
+    "arch_kit.js",
+    "stylized_foliage.js",
     "scene_validator.js",
     "asset_loader.js",
     "GLTFLoader.js",
@@ -45,21 +49,56 @@ VALID_SHOT_TYPES = {
     "climax_low",
     "resolution_ws",
 }
+VALID_STYLE_BIBLE_MODES = {"stylized_3d", "illustrated_25d", "photoreal_3d"}
+VALID_COMPOSITIONS = {
+    "rule_of_thirds_left",
+    "rule_of_thirds_right",
+    "center_hero_symmetry",
+    "leading_lines",
+    "over_shoulder",
+}
+KENNEY_API_ROOT = "https://api.github.com/repos/shorepine/kenney/contents/3d"
+KENNEY_RAW_ROOT = "https://raw.githubusercontent.com/shorepine/kenney/main/3d"
 
 
 def _http_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "AnimationStudio-MCP/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "AnimationStudio-MCP/2.0 (https://github.com/sagarku03/animation-studio)"})
     with urllib.request.urlopen(req, timeout=25) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
 def _download(url: str, dst: str) -> int:
-    req = urllib.request.Request(url, headers={"User-Agent": "AnimationStudio-MCP/1.0"})
+    req = urllib.request.Request(url, headers={"User-Agent": "AnimationStudio-MCP/2.0 (https://github.com/sagarku03/animation-studio)"})
     with urllib.request.urlopen(req, timeout=30) as r:
         data = r.read()
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
     with open(dst, "wb") as f:
         f.write(data)
     return len(data)
+
+
+def _safe_rel_path(rel: str) -> str:
+    norm = rel.replace("\\", "/").lstrip("/")
+    if not norm or ".." in norm.split("/") or norm.startswith(("http://", "https://", "data:")):
+        raise ValueError(f"Unsafe or unsupported relative asset URI: {rel!r}")
+    return norm
+
+
+def _parse_glb_external_uris(data: bytes) -> list:
+    """Extract external relative URIs (e.g. Textures/colormap.png) from a binary GLB JSON chunk."""
+    if len(data) < 20 or data[:4] != b"glTF":
+        raise ValueError("Not a valid binary GLB (missing glTF magic header).")
+    chunk_len, chunk_type = struct.unpack_from("<II", data, 12)
+    if chunk_type != 0x4E4F534A or 20 + chunk_len > len(data):
+        return []
+    gltf = json.loads(data[20:20 + chunk_len].decode("utf-8"))
+    uris = []
+    for section in ("images", "buffers"):
+        for item in gltf.get(section) or []:
+            u = item.get("uri")
+            if isinstance(u, str) and u and not u.startswith(("data:", "http://", "https://")):
+                uris.append(u)
+    return sorted(set(uris))
 
 
 def tool_scaffold_project(args: dict) -> dict:
@@ -165,6 +204,9 @@ import {{
   createHorizonSilhouetteRing,
   scatterInstancedRing,
 }} from './vendor/world_enclosure.js';
+import {{ createStylizedTree }} from './vendor/stylized_foliage.js';
+import {{ lensMmToFov, applyRuleOfThirds, addMotivatedHandheld }} from './vendor/cinema_camera.js';
+import {{ createCinemaPostPipeline }} from './vendor/cinema_post.js';
 import {{ createSceneValidator }} from './vendor/scene_validator.js';
 
 const DURATION = {duration_sec};
@@ -185,6 +227,12 @@ async function init() {{
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
+  const post = createCinemaPostPipeline(THREE, renderer, {{
+    colorScript: 'warm_morning',
+    toneMapping: 'none',
+    ssScale: 1.25,
+    fxaa: true,
+  }});
 
   const scene = new THREE.Scene();
   const sky = createAtmosphericSkyDome(THREE, {{ mood: 'morning' }});
@@ -193,13 +241,24 @@ async function init() {{
   const horizon = createHorizonSilhouetteRing(THREE, {{ preset: 'hills_trees', maxAniso }});
   scene.add(horizon.mesh);
 
+  // Cohesive stylized ambient + oblique warm key light for 3D props/foliage
+  scene.add(new THREE.HemisphereLight('#c8dff5', '#7f7868', 0.55));
+  const sun = new THREE.DirectionalLight('#ffdfae', 1.85);
+  sun.position.set(12, 16, 9);
+  scene.add(sun);
+
+  // Stylized normal-bent forked tree (replaces sphere-on-stick trees!)
+  const heroTree = createStylizedTree(THREE, {{ height: 5.2, seed: 42, styleMode: 'illustrated_25d', maxAniso }});
+  heroTree.group.position.set(-4.2, 0, -4.8);
+  scene.add(heroTree.group);
+
   // Instanced perimeter set-dressing ring keeps every camera angle grounded (zero empty void!)
   const ringGeo = new THREE.CylinderGeometry(0.35, 0.55, 2.2, 8);
   ringGeo.translate(0, 1.1, 0);
   const ringMat = new THREE.MeshBasicMaterial({{ color: '#6b9463', toneMapped: false }});
   scene.add(scatterInstancedRing(THREE, {{ geometry: ringGeo, material: ringMat, count: 28, minRadius: 12, maxRadius: 42 }}));
 
-  const camera = new THREE.PerspectiveCamera(44, {cam_aspect}, 0.2, 240);
+  const camera = new THREE.PerspectiveCamera(lensMmToFov(35, {{ aspect: {cam_aspect} }}), {cam_aspect}, 0.2, 240);
 
   // Generic outdoor stage floor (add your architecture/CC0 .glb props/vehicles here)
   const ground = new THREE.Mesh(
@@ -242,6 +301,8 @@ async function init() {{
     grounds: [ground],
     heroes: [hero.mesh],
     camera,
+    scene,
+    hasColorGrade: true,
     stageCanvas: outCanvas,
   }});
 
@@ -256,18 +317,21 @@ async function init() {{
       renderer.setSize(w, h, false);
     }}
 
-    // Full 360° camera orbit showcases front -> 3/4 -> side -> 3/4 back -> back!
+    // Full 360° camera orbit showcases front -> 3/4 -> side -> 3/4 back -> back with Rule-of-Thirds offset!
     const orbit = u * Math.PI * 2.0;
-    camera.position.set(Math.sin(orbit) * 5.2, 1.85, Math.cos(orbit) * 5.2);
+    camera.fov = lensMmToFov(35, {{ aspect: w / Math.max(1, h) }});
     camera.aspect = w / Math.max(1, h);
     camera.updateProjectionMatrix();
-    camera.lookAt(0, 1.2, 0);
+    camera.position.set(Math.sin(orbit) * 5.2, 1.85, Math.cos(orbit) * 5.2);
+    addMotivatedHandheld(camera, t, {{ ampPos: 0.02, ampRot: 0.0018 }});
+    applyRuleOfThirds(THREE, camera, [0, 1.2, 0], {{ side: 'left', amount: 0.16, yBias: 0.03 }});
     horizon.followCameraXZ(camera);
+    heroTree.updateWind(t);
 
     const blink = (t % 3.2) > 3.06 ? 1 : 0;
     hero.update(camera, {{ pose: 'walk', phase: t * 6.0, expr: 'happy', blink }});
 
-    renderer.render(scene, camera);
+    post.render(scene, camera, w, h);
     outCanvas.width = w; outCanvas.height = h;
     outCtx.clearRect(0, 0, w, h);
     const bgBlurPx = 0;
@@ -594,6 +658,18 @@ def tool_plan_film_storyboard(args: dict) -> dict:
     errors = []
     warnings = []
 
+    style_bible = bp.get("style_bible")
+    if not isinstance(style_bible, dict):
+        warnings.append(
+            "Missing blueprint.style_bible ({mode: 'stylized_3d'|'illustrated_25d'|'photoreal_3d', color_script: [...], key_to_fill: '3:1'}) — risks mixing raw photoreal PBR with flat outlined 2D characters."
+        )
+    else:
+        smode = str(style_bible.get("mode", "")).strip()
+        if smode not in VALID_STYLE_BIBLE_MODES:
+            errors.append(f"style_bible.mode={smode!r} invalid (valid: {sorted(VALID_STYLE_BIBLE_MODES)}).")
+        if not style_bible.get("color_script"):
+            warnings.append("style_bible.color_script is empty — define color mood transitions across acts/shots.")
+
     locations = bp.get("locations") or []
     if not locations:
         errors.append("blueprint.locations must define at least 1 spatial stage location.")
@@ -639,6 +715,20 @@ def tool_plan_film_storyboard(args: dict) -> dict:
                 errors.append(f"Shot {idx}: missing required '{layer}' description (prevents empty background voids & vague blocking).")
         if sh.get("time_mode", "realtime") not in ("realtime", "timelapse"):
             errors.append(f"Shot {idx}: time_mode must be 'realtime' or 'timelapse'.")
+        comp = sh.get("composition")
+        if comp and comp not in VALID_COMPOSITIONS:
+            warnings.append(f"Shot {idx}: composition={comp!r} unrecognized (recommended: {sorted(VALID_COMPOSITIONS)}).")
+        # 30-degree rule consecutive cut check when camera angles are provided
+        if idx > 1:
+            prev_sh = shots[idx - 2]
+            if prev_sh.get("location_id") == lid and isinstance(prev_sh.get("camera_yaw_deg"), (int, float)) and isinstance(sh.get("camera_yaw_deg"), (int, float)):
+                yaw_diff = abs((((sh["camera_yaw_deg"] - prev_sh["camera_yaw_deg"]) % 360) + 540) % 360 - 180)
+                pd, cd = prev_sh.get("camera_dist"), sh.get("camera_dist")
+                dist_ratio = (max(pd, cd) / min(pd, cd)) if isinstance(pd, (int, float)) and isinstance(cd, (int, float)) and pd > 0 and cd > 0 else 1.0
+                if yaw_diff < 30 and dist_ratio < 1.35:
+                    warnings.append(
+                        f"CUT_30_DEG_VIOLATION ({prev_sh.get('id', idx - 1)} -> {sh.get('id', idx)}): yaw delta {yaw_diff:.1f}° & dist ratio {dist_ratio:.2f}x (rotate >=30° or push in/out >=1.35x)."
+                    )
 
     for asset in bp.get("assets") or []:
         btype = str(asset.get("builder", "")).lower()
@@ -646,6 +736,10 @@ def tool_plan_film_storyboard(args: dict) -> dict:
         if kind in ("vehicle", "car", "sedan", "suv", "truck") and btype in ("box", "extrude", "extrudegeometry"):
             errors.append(
                 f"Asset '{asset.get('id', kind)}': boxy '{btype}' builder banned for vehicles — use 'glb' (CC0) or 'procedural_loft' (vendor/vehicles3d.js)."
+            )
+        elif kind in ("vehicle", "car", "sedan", "suv", "truck") and btype == "procedural_loft":
+            warnings.append(
+                f"Asset '{asset.get('id', kind)}': 'procedural_loft' is an offline fallback — prefer real CC0 .glb assets via studio_search_cc0_assets + studio_fetch_cc0_kit_model (Kenney 'car' kit)."
             )
 
     if errors:
@@ -701,6 +795,187 @@ def tool_fetch_cc0_model(args: dict) -> dict:
         json.dump(manifest, f, indent=2)
 
     return {"ok": True, "path": dst, "bytes": len(data), "license": license_tag, "manifest_path": manifest_path}
+
+
+def tool_search_cc0_assets(args: dict) -> dict:
+    """Live discovery across Kenney's 50 CC0 3D .glb kits and Poly Haven's 522 CC0 .gltf 3D models."""
+    query = str(args.get("query", "")).strip().lower()
+    source = str(args.get("source", "all")).strip().lower()
+    kenney_kit = str(args.get("kenney_kit", "")).strip().lower()
+    limit = max(1, min(60, int(args.get("limit", 25))))
+    if source not in ("all", "kenney", "polyhaven"):
+        raise ValueError("source must be 'all', 'kenney', or 'polyhaven'")
+
+    results = {"query": query, "source": source, "kenney": [], "polyhaven": [], "attributions": []}
+    if source in ("all", "kenney"):
+        if kenney_kit:
+            items = _http_json(f"{KENNEY_API_ROOT}/{kenney_kit}")
+            hits = [
+                {
+                    "kit": kenney_kit,
+                    "filename": it["name"],
+                    "bytes": it.get("size", 0),
+                    "download_url": f"{KENNEY_RAW_ROOT}/{kenney_kit}/{it['name']}",
+                    "license": "CC0",
+                }
+                for it in items
+                if it.get("name", "").lower().endswith(".glb") and (not query or query in it["name"].lower())
+            ]
+            results["kenney"] = hits[:limit]
+        else:
+            kits = _http_json(KENNEY_API_ROOT)
+            matched_kits = [
+                {"kit": it["name"], "type": it.get("type"), "api_url": it.get("url"), "license": "CC0"}
+                for it in kits
+                if it.get("type") == "dir" and (not query or query in it["name"].lower())
+            ]
+            results["kenney"] = matched_kits[:limit]
+        results["attributions"].append("Kenney 3D kits (CC0 Public Domain, mirror: shorepine/kenney)")
+
+    if source in ("all", "polyhaven"):
+        assets = _http_json("https://api.polyhaven.com/assets?t=models")
+        hits = []
+        for aid, meta in assets.items():
+            name = str(meta.get("name", aid))
+            cats = " ".join(meta.get("categories") or [])
+            tags = " ".join(meta.get("tags") or [])
+            hay = f"{aid} {name} {cats} {tags}".lower()
+            if query and query not in hay:
+                continue
+            hits.append({
+                "asset_id": aid,
+                "name": name,
+                "categories": meta.get("categories") or [],
+                "download_count": meta.get("download_count", 0),
+                "license": "CC0",
+            })
+        hits.sort(key=lambda x: -x["download_count"])
+        results["polyhaven"] = hits[:limit]
+        results["attributions"].append("Powered by Poly Haven (https://polyhaven.com, CC0)")
+
+    return results
+
+
+def tool_fetch_cc0_kit_model(args: dict) -> dict:
+    """Download a Kenney CC0 .glb model AND auto-fetch all external GLB texture/buffer URIs (e.g. Textures/colormap.png)."""
+    models_dir = os.path.abspath(args["models_dir"])
+    kit = str(args["kit"]).strip().lower()
+    filename = os.path.basename(str(args["filename"]).strip())
+    max_bytes = int(float(args.get("max_mb", 15.0)) * 1024 * 1024)
+    if not kit or not re.match(r"^[a-z0-9_-]+$", kit):
+        raise ValueError(f"Invalid kit name: {kit!r}")
+    if not filename.lower().endswith(".glb"):
+        raise ValueError("filename must end with .glb")
+
+    kit_dir = os.path.join(models_dir, f"kenney_{kit}")
+    os.makedirs(kit_dir, exist_ok=True)
+    glb_url = f"{KENNEY_RAW_ROOT}/{kit}/{filename}"
+    req = urllib.request.Request(glb_url, headers={"User-Agent": "AnimationStudio-MCP/2.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = r.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"GLB exceeds max_mb ({max_bytes} bytes).")
+
+    ext_uris = _parse_glb_external_uris(data)
+    glb_dst = os.path.join(kit_dir, filename)
+    with open(glb_dst, "wb") as f:
+        f.write(data)
+
+    fetched_deps = []
+    for uri in ext_uris:
+        safe_rel = _safe_rel_path(uri)
+        dep_dst = os.path.join(kit_dir, safe_rel)
+        if not os.path.isfile(dep_dst):
+            dep_url = f"{KENNEY_RAW_ROOT}/{kit}/{safe_rel}"
+            sz = _download(dep_url, dep_dst)
+            fetched_deps.append({"rel_path": safe_rel, "bytes": sz})
+        else:
+            fetched_deps.append({"rel_path": safe_rel, "bytes": os.path.getsize(dep_dst), "cached": True})
+
+    rel_model_path = f"kenney_{kit}/{filename}"
+    manifest_path = os.path.join(models_dir, "manifest.json")
+    manifest = json.load(open(manifest_path, "r", encoding="utf-8")) if os.path.isfile(manifest_path) else []
+    manifest = [m for m in manifest if m.get("file") != rel_model_path]
+    manifest.append({
+        "file": rel_model_path,
+        "source": "kenney",
+        "kit": kit,
+        "url": glb_url,
+        "dependencies": [d["rel_path"] for d in fetched_deps],
+        "license": "CC0",
+        "bytes": len(data),
+    })
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+
+    return {
+        "ok": True,
+        "path": glb_dst,
+        "rel_path": f"models/{rel_model_path}",
+        "bytes": len(data),
+        "dependencies": fetched_deps,
+        "license": "CC0",
+        "attribution": "Kenney 3D kit (CC0, shorepine/kenney)",
+    }
+
+
+def tool_fetch_polyhaven_model(args: dict) -> dict:
+    """Download a Poly Haven CC0 .gltf model plus EVERY referenced include (.bin + textures/...) preserving relative paths."""
+    models_dir = os.path.abspath(args["models_dir"])
+    asset_id = str(args["asset_id"]).strip()
+    resolution = str(args.get("resolution", "1k")).strip().lower()
+    if not re.match(r"^[A-Za-z0-9_-]+$", asset_id):
+        raise ValueError(f"Invalid Poly Haven asset_id: {asset_id!r}")
+
+    meta = _http_json(f"https://api.polyhaven.com/files/{asset_id}")
+    gltf_root = meta.get("gltf") or {}
+    tier_block = gltf_root.get(resolution) or gltf_root.get("1k") or gltf_root.get("2k")
+    entry = tier_block.get("gltf") if isinstance(tier_block, dict) else None
+    if not entry or "url" not in entry:
+        raise ValueError(f"Poly Haven asset {asset_id!r} missing gltf/{resolution} download entry.")
+
+    asset_dir = os.path.join(models_dir, asset_id)
+    os.makedirs(asset_dir, exist_ok=True)
+    main_name = os.path.basename(entry["url"].split("?")[0])
+    main_dst = os.path.join(asset_dir, main_name)
+    main_bytes = _download(entry["url"], main_dst)
+
+    fetched_deps = []
+    for rel_key, inc in (entry.get("include") or {}).items():
+        if not isinstance(inc, dict) or "url" not in inc:
+            continue
+        safe_rel = _safe_rel_path(rel_key)
+        dep_dst = os.path.join(asset_dir, safe_rel)
+        sz = _download(inc["url"], dep_dst)
+        fetched_deps.append({"rel_path": safe_rel, "bytes": sz})
+
+    rel_model_path = f"{asset_id}/{main_name}"
+    manifest_path = os.path.join(models_dir, "manifest.json")
+    manifest = json.load(open(manifest_path, "r", encoding="utf-8")) if os.path.isfile(manifest_path) else []
+    manifest = [m for m in manifest if m.get("file") != rel_model_path]
+    manifest.append({
+        "file": rel_model_path,
+        "source": "polyhaven",
+        "asset_id": asset_id,
+        "resolution": resolution,
+        "url": entry["url"],
+        "dependencies": [d["rel_path"] for d in fetched_deps],
+        "license": "CC0",
+        "attribution": "Powered by Poly Haven (https://polyhaven.com)",
+        "bytes": main_bytes,
+    })
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+
+    return {
+        "ok": True,
+        "path": main_dst,
+        "rel_path": f"models/{rel_model_path}",
+        "bytes": main_bytes,
+        "dependencies": fetched_deps,
+        "license": "CC0",
+        "attribution": "Powered by Poly Haven (https://polyhaven.com)",
+    }
 
 
 def tool_fetch_polyhaven_pbr(args: dict) -> dict:
@@ -901,8 +1176,12 @@ def tool_audit_scene(args: dict) -> dict:
             "(move character along a CatmullRomCurve3 or world path so background scrolls via camera parallax)."
         )
 
+    # Avoid false positive when a helper function (e.g. pbrMat()) attaches roughnessMap/normalMap/bumpMap centrally
+    has_pbr_helper = bool(re.search(r"function\s+pbr\w*\s*\([\s\S]{0,600}?(?:roughnessMap|normalMap|bumpMap)", js, re.IGNORECASE))
     for mm in re.finditer(r"metalness\s*:\s*(0\.[5-9]\d*|1(?:\.0+)?)", js):
         ctx_win = js[max(0, mm.start() - 250):min(len(js), mm.end() + 250)]
+        if has_pbr_helper and re.search(r"\bpbr\w*\s*\(", ctx_win, re.IGNORECASE):
+            continue
         if not any(k in ctx_win for k in ("roughnessMap", "bumpMap", "normalMap")):
             warnings.append(
                 f"[RULE-003] Plastic-metal risk: high metalness ({mm.group(1)}) without correlated roughnessMap/bumpMap/normalMap "
@@ -988,12 +1267,44 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     dur_match = re.search(r'name=["\']duration["\']\s+content=["\']([0-9.]+)["\']', html)
-    if dur_match and float(dur_match.group(1)) >= 10.0:
+    dur_val = float(dur_match.group(1)) if dur_match else 0.0
+    if dur_val >= 10.0:
         bp_path = os.path.join(project_dir, "director_blueprint.json")
         if not os.path.isfile(bp_path) and "scene_validator" not in js:
             warnings.append(
                 "[RULE-015] Multi-shot continuity risk: reel >= 10s without director_blueprint.json or vendor/scene_validator.js "
                 "(plan shots/portals/layers via studio_plan_film_storyboard first)."
+            )
+
+    # Guardrail Code Hooks ([RULE-016]..[RULE-018]): style cohesion, stylized foliage & cinema post/camera grammar
+    uses_2d_chars = bool(re.search(r"character360|characters2d|createCharacter(?:360)?Billboard", js))
+    uses_raw_photo_pbr = bool(re.search(r"(?:concrete|asphalt|brick|plaster)[^'\"\s]*_(?:diff|nor|rough)\.", js, re.IGNORECASE))
+    has_style_harmonizer = any(k in js for k in ("cinema_post", "createCinemaPostPipeline", "MeshToonMaterial", "colorScript", "stylized_3d", "illustrated_25d"))
+    if uses_2d_chars and uses_raw_photo_pbr and not has_style_harmonizer:
+        warnings.append(
+            "[RULE-016] Style-clash risk: outlined 2D characters mixed with raw photogrammetry PBR textures (concrete/asphalt/brick) "
+            "without cinema_post color-script grading or stylized toon harmonization."
+        )
+
+    if re.search(r"(?:tree|canopy|foliage|bush)\w*[\s\S]{0,220}?(?:DodecahedronGeometry|IcosahedronGeometry|SphereGeometry)", js, re.IGNORECASE):
+        if "stylized_foliage" not in js and "createStylizedTree" not in js and ".glb" not in js:
+            warnings.append(
+                "[RULE-017] Broomstick-tree risk: primitive Sphere/Dodecahedron/Icosahedron foliage detected — "
+                "use createStylizedTree() (vendor/stylized_foliage.js normal-bent leaf cards) or CC0 .glb trees."
+            )
+
+    if dur_val >= 8.0:
+        has_post = any(k in js for k in ("cinema_post", "createCinemaPostPipeline", "CrispCinemaPostPipeline", "EffectComposer"))
+        has_cam_grammar = any(k in js for k in ("cinema_camera", "applyRuleOfThirds", "lensMmToFov"))
+        if not has_post or not has_cam_grammar:
+            missing = []
+            if not has_post:
+                missing.append("cinema_post.js")
+            if not has_cam_grammar:
+                missing.append("cinema_camera.js")
+            warnings.append(
+                f"[RULE-018] Cinema polish gap: reel >= 8s missing {', '.join(missing)} "
+                "(add split-tone color-script grading/bloom/vignette and Rule-of-Thirds/lens-mm camera grammar)."
             )
 
     # Verify every imported ./vendor/*.js module exists and passes node --check
@@ -1111,6 +1422,46 @@ TOOLS = [
         },
     },
     {
+        "name": "studio_search_cc0_assets",
+        "description": "Live discovery across Kenney's 50 CC0 3D .glb kits (shorepine/kenney mirror: car, city-suburban, city-commercial, city-roads, furniture, nature, etc.) and Poly Haven's 522 CC0 .gltf 3D models.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keyword filter (e.g. 'sedan', 'building', 'chair', 'tree')"},
+                "source": {"type": "string", "enum": ["all", "kenney", "polyhaven"], "description": "Asset catalog source (default 'all')"},
+                "kenney_kit": {"type": "string", "description": "Optional specific Kenney kit name (e.g. 'car', 'city-suburban', 'city-commercial', 'city-roads', 'furniture', 'nature') to list .glb files"},
+                "limit": {"type": "number", "description": "Max results per source (default 25, max 60)"},
+            },
+        },
+    },
+    {
+        "name": "studio_fetch_cc0_kit_model",
+        "description": "Download a Kenney CC0 .glb model into models/kenney_<kit>/ AND automatically inspect its GLB JSON chunk to fetch external Textures/colormap.png or .bin sidecars so textures never render blank.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "models_dir": {"type": "string", "description": "Absolute target models/ directory"},
+                "kit": {"type": "string", "description": "Kenney 3D kit folder (e.g. 'car', 'city-suburban', 'city-commercial', 'city-roads', 'furniture', 'nature')"},
+                "filename": {"type": "string", "description": "GLB filename inside the kit (e.g. 'sedan.glb', 'building-type-a.glb')"},
+                "max_mb": {"type": "number", "description": "Max GLB size in MB (default 15.0)"},
+            },
+            "required": ["models_dir", "kit", "filename"],
+        },
+    },
+    {
+        "name": "studio_fetch_polyhaven_model",
+        "description": "Download a Poly Haven CC0 .gltf 3D model (1k/2k) AND every referenced include file (.bin + textures/...) preserving relative paths into models/<asset_id>/ with manifest.json attribution.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "models_dir": {"type": "string", "description": "Absolute target models/ directory"},
+                "asset_id": {"type": "string", "description": "Poly Haven model asset ID (e.g. 'ArmChair_01')"},
+                "resolution": {"type": "string", "description": "Resolution tier ('1k' default, or '2k')"},
+            },
+            "required": ["models_dir", "asset_id"],
+        },
+    },
+    {
         "name": "studio_fetch_polyhaven_pbr",
         "description": "Download 1K CC0 photogrammetry PBR maps (Diffuse, Normal GL, Roughness, AO) from Poly Haven plus Three.js waternormals.jpg and 1K sunset equirectangular sky.",
         "inputSchema": {
@@ -1175,6 +1526,9 @@ DISPATCH = {
     "studio_scaffold_project": tool_scaffold_project,
     "studio_plan_film_storyboard": tool_plan_film_storyboard,
     "studio_fetch_cc0_model": tool_fetch_cc0_model,
+    "studio_search_cc0_assets": tool_search_cc0_assets,
+    "studio_fetch_cc0_kit_model": tool_fetch_cc0_kit_model,
+    "studio_fetch_polyhaven_model": tool_fetch_polyhaven_model,
     "studio_fetch_polyhaven_pbr": tool_fetch_polyhaven_pbr,
     "studio_generate_audio_soundscape": tool_generate_audio_soundscape,
     "studio_audit_scene": tool_audit_scene,
@@ -1194,7 +1548,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "1.0.0"},
+                "serverInfo": {"name": "animation-studio", "version": "2.0.0"},
             },
         }
     if method == "notifications/initialized":

@@ -42,6 +42,9 @@ def main():
             "studio_scaffold_project",
             "studio_plan_film_storyboard",
             "studio_fetch_cc0_model",
+            "studio_search_cc0_assets",
+            "studio_fetch_cc0_kit_model",
+            "studio_fetch_polyhaven_model",
             "studio_fetch_polyhaven_pbr",
             "studio_generate_audio_soundscape",
             "studio_audit_scene",
@@ -158,28 +161,42 @@ def main():
         audit_hyb_data = json.loads(audit_hyb["result"]["content"][0]["text"])
         assert audit_hyb_data["ok"] is True and not audit_hyb_data["warnings"], f"Expected clean hybrid audit, got: {audit_hyb_data}"
 
-        # 4f2. Director Blueprint validator passes valid storyboard and rejects blocked portals & boxy vehicles
+        # 4f2. Director Blueprint validator checks style_bible, 30°-rule, portals & boxy vehicles
         bp_good = {
             "title": "Blueprint Test",
+            "style_bible": {"mode": "illustrated_25d", "color_script": ["warm_morning", "golden_hour"], "key_to_fill": "3:1"},
             "locations": [{"id": "loc_a", "kind": "exterior_street", "portals": [{"id": "door_1", "leads_to": "loc_b"}]}, {"id": "loc_b", "kind": "interior"}],
-            "assets": [{"id": "car_1", "kind": "vehicle", "builder": "procedural_loft"}],
-            "shots": [{"id": "s1", "shot_type": "establishing_ws", "location_id": "loc_a", "t_start": 0.0, "t_end": 4.0, "lens_mm": 24, "fg_layer": "curb", "mg_layer": "hero", "bg_layer": "skyline", "time_mode": "realtime", "action": "walk"}],
+            "assets": [{"id": "car_1", "kind": "vehicle", "builder": "glb"}],
+            "shots": [
+                {"id": "s1", "shot_type": "establishing_ws", "location_id": "loc_a", "t_start": 0.0, "t_end": 4.0, "lens_mm": 24, "camera_yaw_deg": 0, "camera_dist": 8, "composition": "rule_of_thirds_left", "fg_layer": "curb", "mg_layer": "hero", "bg_layer": "skyline", "time_mode": "realtime", "action": "walk"},
+                {"id": "s2", "shot_type": "action_ms", "location_id": "loc_a", "t_start": 4.0, "t_end": 8.0, "lens_mm": 50, "camera_yaw_deg": 45, "camera_dist": 4, "composition": "rule_of_thirds_right", "fg_layer": "pole", "mg_layer": "hero", "bg_layer": "buildings", "time_mode": "realtime", "action": "turn"},
+            ],
         }
         bp_ok = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_good}}, req_id=16)
         bp_ok_data = json.loads(bp_ok["result"]["content"][0]["text"])
-        assert bp_ok_data["ok"] is True and os.path.isfile(bp_ok_data["blueprint_path"]), f"Expected valid blueprint: {bp_ok_data}"
+        assert bp_ok_data["ok"] is True and not bp_ok_data["warnings"] and os.path.isfile(bp_ok_data["blueprint_path"]), f"Expected clean valid blueprint: {bp_ok_data}"
+
+        bp_jump = dict(bp_good, shots=[
+            bp_good["shots"][0],
+            dict(bp_good["shots"][1], camera_yaw_deg=10, camera_dist=7.2),
+        ], assets=[{"id": "car_1", "kind": "vehicle", "builder": "procedural_loft"}])
+        bp_jw = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_jump}}, req_id=161)
+        bp_jw_data = json.loads(bp_jw["result"]["content"][0]["text"])
+        assert bp_jw_data["ok"] is True and any("CUT_30_DEG_VIOLATION" in w for w in bp_jw_data["warnings"]), f"Expected 30-deg warning: {bp_jw_data}"
+        assert any("procedural_loft" in w for w in bp_jw_data["warnings"]), f"Expected CC0 GLB preference warning: {bp_jw_data}"
 
         bp_bad = {
             "title": "Bad Blueprint",
+            "style_bible": {"mode": "invalid_style"},
             "locations": [{"id": "loc_a", "kind": "interior", "portals": [{"id": "door_1", "leads_to": "wall"}]}],
             "assets": [{"id": "car_1", "kind": "vehicle", "builder": "extrude"}],
             "shots": [{"id": "s1", "shot_type": "bad_type", "location_id": "missing_loc", "t_start": 2.0, "t_end": 1.0, "fg_layer": "", "mg_layer": "hero", "bg_layer": "", "action": "stand"}],
         }
         bp_fail = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_bad}}, req_id=17)
         bp_fail_data = json.loads(bp_fail["result"]["content"][0]["text"])
-        assert bp_fail_data["ok"] is False and len(bp_fail_data["errors"]) >= 5, f"Expected blueprint rejections: {bp_fail_data}"
+        assert bp_fail_data["ok"] is False and len(bp_fail_data["errors"]) >= 6, f"Expected blueprint rejections: {bp_fail_data}"
 
-        # 4f3. Audit catches [RULE-012], [RULE-013], [RULE-014], [RULE-015]
+        # 4f3. Audit catches [RULE-012]..[RULE-018]
         r12_dir = os.path.join(tmp, "r12_reel")
         shutil.copytree(proj, r12_dir)
         with open(os.path.join(r12_dir, "index.html"), "r", encoding="utf-8") as f:
@@ -194,11 +211,40 @@ def main():
                 + "\nfunction makeCar() { return new THREE.ExtrudeGeometry(); }\n"
                 "const secA = (totalMins * 60) % 60;\n"
                 "const street = new THREE.Group();\n"
+                "const hero2 = createCharacter360Billboard(THREE); const wallT = 'concrete_diff.jpg';\n"
+                "const treeCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5), mat);\n"
             )
         r12_aud = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": r12_dir}}, req_id=18)
         r12_data = json.loads(r12_aud["result"]["content"][0]["text"])
-        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]"):
+        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]", "[RULE-016]", "[RULE-017]", "[RULE-018]"):
             assert any(rule in w for w in r12_data["warnings"]), f"Expected {rule} warning, got: {r12_data}"
+
+        # 4f4. Verify [RULE-003] does not false-positive when pbrMat() helper attaches maps centrally
+        pbr_dir = os.path.join(tmp, "pbr_helper_reel")
+        shutil.copytree(proj, pbr_dir)
+        with open(os.path.join(pbr_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write(
+                "\nfunction pbrMat(opts) { return new THREE.MeshStandardMaterial({ ...opts, roughnessMap: rMap, normalMap: nMap }); }\n"
+                "const rail = pbrMat({ metalness: 0.85, roughness: 0.3 });\n"
+            )
+        pbr_aud = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": pbr_dir}}, req_id=19)
+        pbr_data = json.loads(pbr_aud["result"]["content"][0]["text"])
+        assert not any("[RULE-003]" in w for w in pbr_data["warnings"]), f"False positive [RULE-003] on pbrMat helper: {pbr_data}"
+
+        # 4f5. Unit-test GLB external URI parser & path-traversal guard directly
+        sys.path.insert(0, os.path.dirname(SERVER))
+        import server as srv
+        import struct as st
+        gj = json.dumps({"images": [{"uri": "Textures/colormap.png"}], "buffers": [{"uri": "data:application/octet-stream;base64,AA=="}]}).encode("utf-8")
+        pad = (4 - (len(gj) % 4)) % 4
+        gj_p = gj + b" " * pad
+        fake_glb = b"glTF" + st.pack("<II", 2, 20 + len(gj_p)) + st.pack("<II", len(gj_p), 0x4E4F534A) + gj_p
+        assert srv._parse_glb_external_uris(fake_glb) == ["Textures/colormap.png"]
+        try:
+            srv._safe_rel_path("../secret.png")
+            raise AssertionError("Expected ValueError on traversal path")
+        except ValueError:
+            pass
 
         # 4g. Audit catches [RULE-008], [RULE-009], [RULE-010], [RULE-011]
         hyb_bad = os.path.join(tmp, "hybrid_bad")

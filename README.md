@@ -18,19 +18,26 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 2. **Offline Zero-CDN Studio Kit (`vendor/`)**
    - `characters2d.js` — Volumetric 2D-in-3D character & pillowy shading kit.
    - `character360.js` — **True 360° 5-view / 8-direction `atan2` turnaround rig** (Front, 3/4 Front, Side, 3/4 Back, Back + mirror with hysteresis).
-   - `world_enclosure.js` — Atmospheric Sky Dome shader, horizon-matched `FogExp2`, camera-tracking 360° silhouette ring & `InstancedMesh` scatter ring.
-   - `vehicles3d.js` — Multi-part cross-section lofted vehicle builder with recessed clear-lens headlights & spinning alloy wheels (zero boxy `ExtrudeGeometry`).
-   - `scene_validator.js` — Automated runtime QA (`PORTAL_BLOCKED`, `FLOATING_OBJECT`/`SUNKEN_OBJECT`, `COLLISION`, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`, plus top-down BEV previs).
+   - `world_enclosure.js` — Atmospheric Sky Dome shader, horizon-matched `FogExp2`, multi-depth 360° skyline silhouette ring & `InstancedMesh` scatter ring.
+   - `arch_kit.js` — Depth-layered recessed windows, hollow 4-piece hinged doorways, balconies, awnings, curved gooseneck streetlamps, hooded gantry traffic signals & catenary utility wires.
+   - `stylized_foliage.js` — Ghibli-style normal-bent layered foliage cards on curved forked trunks with deterministic wind sway.
+   - `cinema_camera.js` — Lens-mm-to-FOV math, Rule-of-Thirds offset framing, deterministic Steadicam drift, foreground anchors & 30°-rule cut validator.
+   - `cinema_post.js` — Zero-dependency Three.js `r170` supersampled post-processor (2-pass bloom, luma FXAA-lite, split-tone Color Scripts, vignette, `'aces' | 'none'` tone mapping).
+   - `vehicles3d.js` — Offline fallback cross-section lofted vehicle builder with outward CCW winding, recessed clear-lens headlights & spinning alloy wheels.
+   - `scene_validator.js` — Automated runtime QA (`PORTAL_BLOCKED`, `FLOATING_OBJECT`/`SUNKEN_OBJECT`, `COLLISION`, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`, `DEAD_CENTER_MONOTONY`, `CUT_30_DEG_VIOLATION`, `STYLE_MISMATCH`, `PRIMITIVE_TREE_RISK`, plus top-down BEV previs).
    - `asset_loader.js` + exact Three.js `r170` `GLTFLoader.js`, `BufferGeometryUtils.js`, `meshopt_decoder.module.js` — Offline CC0 `.glb`/`.gltf` loading.
 3. **Zero-Dependency Python MCP Server ([`mcp_server/server.py`](mcp_server/server.py))**
    - Pure Python 3 standard library JSON-RPC stdio server (`tools/list`, `tools/call`) — works on Termux, Android, Linux, macOS, and Windows with zero `pip install`.
-   - **7 Tools:**
-     - `studio_scaffold_project` — Scaffolds `photoreal_3d` or `hybrid_2d_in_3d` (default `character_mode: "character360"` + full offline Studio Kit + `window.__validateScene()`).
-     - `studio_plan_film_storyboard` — Validates & writes `director_blueprint.json` (Shot Grammar DSL, `portals[]`, 180° rule, FG/MG/BG layers, non-boxy vehicle builders, `time_mode`).
-     - `studio_fetch_cc0_model` — Downloads & verifies free CC0 `.glb`/`.gltf` assets into `models/` with `manifest.json` license tracking.
+   - **10 Tools:**
+     - `studio_scaffold_project` — Scaffolds `photoreal_3d` or `hybrid_2d_in_3d` (default `character_mode: "character360"` + full 13-module offline Studio Kit + `cinema_post` + `cinema_camera` + `stylized_foliage` + `window.__validateScene()`).
+     - `studio_plan_film_storyboard` — Validates & writes `director_blueprint.json` (`style_bible`, `color_script`, Shot Grammar DSL, `portals[]`, 180°/30° rules, FG/MG/BG layers, CC0 `.glb` vehicle preference, `time_mode`).
+     - `studio_search_cc0_assets` — Live search across **Kenney's 50 CC0 3D `.glb` kits** (`shorepine/kenney`) and **Poly Haven's 522 CC0 `.gltf` models**.
+     - `studio_fetch_cc0_kit_model` — Downloads a Kenney `.glb` AND parses its JSON chunk to auto-fetch external `Textures/colormap.png` / `.bin` sidecars into `models/kenney_<kit>/`.
+     - `studio_fetch_polyhaven_model` — Downloads a Poly Haven CC0 `.gltf` AND every `include` texture/`.bin` file preserving relative paths into `models/<asset_id>/`.
+     - `studio_fetch_cc0_model` — Downloads & verifies any direct CC0 `.glb`/`.gltf` URL into `models/` with `manifest.json` license tracking.
      - `studio_fetch_polyhaven_pbr` — Downloads real CC0 1K photogrammetry PBR texture packs from Poly Haven + Three.js `waternormals.jpg` + `sunset_sky_1k.jpg`.
      - `studio_generate_audio_soundscape` — Synthesizes 48kHz stereo `.m4a`/`.wav` ambient soundscapes (`waterfall`, `forest_wind`, `cinematic_drone`).
-     - `studio_audit_scene` — Static + syntax audit enforcing `[RULE-001]`..`[RULE-015]` + auto-checking every imported `./vendor/*.js` module.
+     - `studio_audit_scene` — Static + syntax audit enforcing `[RULE-001]`..`[RULE-018]` + auto-checking every imported `./vendor/*.js` module.
      - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
 
 ---
@@ -68,8 +75,8 @@ python3 tests/test_mcp_and_audit.py
 
 ## Quick Workflow for Any AI Agent
 
-1. Plan shots, portals, locations, assets & time rules via `studio_plan_film_storyboard(project_dir, blueprint)` → writes validated `director_blueprint.json`.
+1. Plan `style_bible`, `color_script`, shots, portals, locations, assets & time rules via `studio_plan_film_storyboard(project_dir, blueprint)` → writes validated `director_blueprint.json`.
 2. Call `studio_scaffold_project(project_dir, title, duration_sec=30.0, style_mode="photoreal_3d"|"hybrid_2d_in_3d", aspect="9:16"|"16:9", fps=30)`.
-3. Fetch CC0 PBR maps (`studio_fetch_polyhaven_pbr`) and optional offline CC0 `.glb` models (`studio_fetch_cc0_model`).
+3. Discover & download real CC0 3D models (`studio_search_cc0_assets` -> `studio_fetch_cc0_kit_model` / `studio_fetch_polyhaven_model`) plus PBR maps (`studio_fetch_polyhaven_pbr`) where needed.
 4. Call `studio_generate_audio_soundscape(output_path, preset="...", duration_sec=30.0)`.
-5. Build scenes using `world_enclosure.js`, `character360.js`, `vehicles3d.js`, and `asset_loader.js`, then verify `studio_audit_scene` (`[RULE-001]`..`[RULE-015]`) + `window.__validateScene()` + multi-angle keyframe sheet before rendering & packaging via `studio_package_toonforge_zip`.
+5. Compose scenes with `arch_kit.js`, `stylized_foliage.js`, `world_enclosure.js`, `character360.js`, `cinema_camera.js`, and `cinema_post.js`, then verify `studio_audit_scene` (`[RULE-001]`..`[RULE-018]`) + `window.__validateScene()` + multi-angle keyframe sheet before rendering & packaging via `studio_package_toonforge_zip`.

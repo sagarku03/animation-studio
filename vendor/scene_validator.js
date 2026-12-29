@@ -186,7 +186,110 @@ export function createSceneValidator(THREE, opts = {}) {
     renderer.render(scene, cam);
   }
 
-  function validate({ portals = [], obstacles = [], actors = [], grounds = [], solids = [], camera = null, heroes = [], timeProps = [], stageCanvas = null } = {}) {
+  function checkCompositionQuality({ camera = null, heroes = [], samples = [], shots = [] } = {}, errors = []) {
+    // Flag dead-center monotony if caller passes hero NDC samples across multiple shots
+    if (samples.length >= 3) {
+      const deadCenter = samples.filter((ndc) => Math.abs(ndc[0]) < 0.06 && !ndc.intentionalSymmetry).length;
+      if (deadCenter / samples.length >= 0.75) {
+        errors.push({
+          type: 'DEAD_CENTER_MONOTONY',
+          deadCenterCount: deadCenter,
+          sampleCount: samples.length,
+          message: `${deadCenter}/${samples.length} sampled frames place hero dead-center (|ndc.x| < 0.06); apply Rule of Thirds offset via cinema_camera.js.`,
+        });
+      }
+    } else if (camera && heroes.length === 1) {
+      camera.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(heroes[0]);
+      if (!box.isEmpty()) {
+        const c = box.getCenter(new THREE.Vector3()).project(camera);
+        if (Math.abs(c.x) < 0.03) {
+          errors.push({
+            type: 'DEAD_CENTER_WARNING',
+            ndcX: Number(c.x.toFixed(3)),
+            message: `Single hero centered at ndc.x=${c.x.toFixed(3)} — consider slight Rule of Thirds shift for editorial composition unless intentional symmetry.`,
+          });
+        }
+      }
+    }
+    // Check 30-degree rule across consecutive shots if camera_yaw_deg / camera_dist supplied
+    for (let i = 1; i < shots.length; i++) {
+      const a = shots[i - 1], b = shots[i];
+      if (a.location_id && b.location_id && a.location_id !== b.location_id) continue;
+      if (typeof a.camera_yaw_deg !== 'number' || typeof b.camera_yaw_deg !== 'number') continue;
+      const yawDiff = Math.abs((((b.camera_yaw_deg - a.camera_yaw_deg) % 360) + 540) % 360 - 180);
+      const distRatio = a.camera_dist > 0 && b.camera_dist > 0
+        ? Math.max(a.camera_dist, b.camera_dist) / Math.min(a.camera_dist, b.camera_dist)
+        : 1.0;
+      if (yawDiff < 30 && distRatio < 1.35) {
+        errors.push({
+          type: 'CUT_30_DEG_VIOLATION',
+          from: a.id || `shot_${i}`,
+          to: b.id || `shot_${i + 1}`,
+          yawDeltaDeg: Number(yawDiff.toFixed(1)),
+          distanceRatio: Number(distRatio.toFixed(2)),
+          message: `Jump-cut risk: ${a.id || i} -> ${b.id || i + 1} shifts only ${yawDiff.toFixed(1)}° (dist ratio ${distRatio.toFixed(2)}x).`,
+        });
+      }
+    }
+    return errors;
+  }
+
+  function checkStyleCohesion(scene, opts = {}, errors = []) {
+    if (!scene || !scene.traverse) return errors;
+    const { hasColorGrade = false } = opts;
+    let unlitBillboardCount = 0;
+    let highFreqPbrCount = 0;
+    let primitiveTreeCount = 0;
+    scene.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (!m) continue;
+        if (m.isMeshBasicMaterial && m.alphaTest > 0 && m.map) unlitBillboardCount++;
+        if (m.isMeshStandardMaterial && m.normalMap && m.roughnessMap) highFreqPbrCount++;
+      }
+      const gType = obj.geometry && obj.geometry.type;
+      const nm = (obj.name || '').toLowerCase();
+      if ((nm.includes('tree') || nm.includes('canopy') || nm.includes('foliage')) &&
+          (gType === 'SphereGeometry' || gType === 'DodecahedronGeometry' || gType === 'IcosahedronGeometry')) {
+        primitiveTreeCount++;
+      }
+    });
+    if (unlitBillboardCount > 0 && highFreqPbrCount > 0 && !hasColorGrade) {
+      errors.push({
+        type: 'STYLE_MISMATCH',
+        unlitBillboards: unlitBillboardCount,
+        pbrMeshes: highFreqPbrCount,
+        message: 'Flat unlit 2D cutout billboards mixed with high-frequency PBR normal/roughness meshes without color-script grading.',
+      });
+    }
+    if (primitiveTreeCount > 0) {
+      errors.push({
+        type: 'PRIMITIVE_TREE_RISK',
+        count: primitiveTreeCount,
+        message: `Detected ${primitiveTreeCount} primitive Sphere/Dodecahedron/Icosahedron foliage mesh(es); use createStylizedTree() or CC0 .glb trees.`,
+      });
+    }
+    return errors;
+  }
+
+  function validate({
+    portals = [],
+    obstacles = [],
+    actors = [],
+    grounds = [],
+    solids = [],
+    camera = null,
+    heroes = [],
+    timeProps = [],
+    stageCanvas = null,
+    scene = null,
+    shots = [],
+    compositionSamples = [],
+    hasColorGrade = false,
+    checkComposition = false,
+  } = {}) {
     const errors = [];
     if (portals.length && obstacles.length) checkPortalClearance(portals, obstacles, errors);
     if (actors.length && grounds.length) checkGroundContact(actors, grounds, errors);
@@ -194,6 +297,10 @@ export function createSceneValidator(THREE, opts = {}) {
     if (camera && heroes.length) checkFrustumCoverage(camera, heroes, errors);
     if (timeProps.length) checkTimePhysics(timeProps, errors);
     if (stageCanvas) checkVoidRatio(stageCanvas, 0.72, errors);
+    if (checkComposition || shots.length || compositionSamples.length) {
+      checkCompositionQuality({ camera, heroes, samples: compositionSamples, shots }, errors);
+    }
+    if (scene) checkStyleCohesion(scene, { hasColorGrade }, errors);
     return { ok: errors.length === 0, errorCount: errors.length, errors };
   }
 
@@ -205,6 +312,8 @@ export function createSceneValidator(THREE, opts = {}) {
     checkFrustumCoverage,
     checkTimePhysics,
     checkVoidRatio,
+    checkCompositionQuality,
+    checkStyleCohesion,
     renderBirdEyeMap,
   };
 }

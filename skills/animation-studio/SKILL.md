@@ -78,12 +78,16 @@ Whenever a visual bug is found and fixed, append its invariant guardrail rule he
 - **[RULE-012] No Boxy `ExtrudeGeometry` Vehicles:** Replace flat extruded vehicles with `createProceduralVehicle()` (`vendor/vehicles3d.js` cross-section lofting + recessed clear-lens headlights + spinning alloy wheels) or offline CC0 `.glb` models via `vendor/asset_loader.js`.
 - **[RULE-013] Real Physics-Time Clock/Wheel Rates:** Never drive analog clock second hands from fast-forwarded `totalMinutes * 60` unless explicit `time_mode: "timelapse"` is declared; couple wheel spin to distance traveled (`θ = dist / r`).
 - **[RULE-014] Zero-Void Outdoor Enclosure:** Every outdoor location MUST include `createAtmosphericSkyDome`, `applyMatchedHorizonFog`, and `createHorizonSilhouetteRing` (`vendor/world_enclosure.js`) plus `scatterInstancedRing` perimeter dressing.
-- **[RULE-015] Director Blueprint & Runtime QA Gate:** Multi-shot reels (`>= 10s`) MUST pass `studio_plan_film_storyboard` (`director_blueprint.json` validating portals, Shot Grammar DSL, 180° axis, FG/MG/BG layers) and runtime `vendor/scene_validator.js` checks (`PORTAL_BLOCKED`, `FLOATING_OBJECT`, `COLLISION`, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`).
+- **[RULE-015] Director Blueprint & Runtime QA Gate:** Multi-shot reels (`>= 10s`) MUST pass `studio_plan_film_storyboard` (`director_blueprint.json` validating `style_bible`, `color_script`, portals, Shot Grammar DSL, 180° axis, 30° cut rule, FG/MG/BG layers) and runtime `vendor/scene_validator.js` checks (`PORTAL_BLOCKED`, `FLOATING_OBJECT`, `COLLISION`, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`, `DEAD_CENTER_MONOTONY`, `STYLE_MISMATCH`, `PRIMITIVE_TREE_RISK`).
+- **[RULE-016] Style Cohesion (No Sticker-on-Photo Clash):** Never pair thick-outlined flat 2D characters (`character360` / `characters2d`) with raw noisy photogrammetry PBR `concrete`/`asphalt`/`brick` textures without unifying them through `vendor/cinema_post.js` color-script grading or `stylized_3d`/`illustrated_25d` toon/low-frequency shading.
+- **[RULE-017] No Broomstick Sphere/Dodecahedron Trees:** Replace sphere/dodecahedron canopy balls on cylinder sticks with `createStylizedTree()` (`vendor/stylized_foliage.js` normal-bent leaf cards on curved forked trunks) or real CC0 `.glb` trees.
+- **[RULE-018] Cinema Post & Rule-of-Thirds Grammar:** Multi-beat reels (`>= 8s`) MUST use `vendor/cinema_post.js` (split-tone color script, gentle bloom, FXAA-lite, vignette) and `vendor/cinema_camera.js` (`lensMmToFov`, `applyRuleOfThirds`, `addMotivatedHandheld`, `check30DegreeRule`) instead of dead-centered static framing.
 
-### 10. Hybrid 2.5D Mode (3D World + True 360° Volumetric 2D Characters)
-Keep the full `photoreal_3d` engine intact for pure-3D videos, and opt into `style_mode: "hybrid_2d_in_3d"` (default `character_mode: "character360"`) for **5-view / 8-direction `atan2` turnaround 2D characters** living physically inside zero-void 3D worlds:
-- Scaffold with `studio_scaffold_project(..., style_mode="hybrid_2d_in_3d", aspect="9:16"|"16:9", fps=30)` — auto-bundles the full offline Studio Kit (`characters2d.js`, `character360.js`, `world_enclosure.js`, `vehicles3d.js`, `scene_validator.js`, `asset_loader.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, `meshopt_decoder.module.js`).
-- Plan first via `studio_plan_film_storyboard` (`director_blueprint.json`), fetch optional CC0 `.glb` assets via `studio_fetch_cc0_model`, validate live via `window.__validateScene()`.
+### 10. Real CC0 3D Asset Pipeline & Hybrid 2.5D Mode
+- **Real CC0 3D Assets FIRST (Offline Fallback Only):** Discover real sculpted models via `studio_search_cc0_assets` (Kenney **50 CC0 `.glb` kits** + Poly Haven **522 CC0 `.gltf` models**). Fetch with:
+  - `studio_fetch_cc0_kit_model` — auto-parses GLB JSON chunk and downloads `Textures/colormap.png` / `.bin` sidecars into `models/kenney_<kit>/`.
+  - `studio_fetch_polyhaven_model` — downloads `.gltf` + every `include` texture/buffer preserving relative paths into `models/<asset_id>/` (preserve visible *"Powered by Poly Haven"* attribution!).
+- **Hybrid 2.5D Mode (`style_mode: "hybrid_2d_in_3d"`):** Default `character_mode: "character360"` scaffolds the complete offline Studio Kit (`characters2d.js`, `character360.js`, `world_enclosure.js`, `vehicles3d.js`, `cinema_camera.js`, `cinema_post.js`, `arch_kit.js`, `stylized_foliage.js`, `scene_validator.js`, `asset_loader.js`, `GLTFLoader.js`, `BufferGeometryUtils.js`, `meshopt_decoder.module.js`) wired with `NoToneMapping` color lock + split-tone grading.
 - Full references: [references/hybrid_2d_in_3d_guide.md](references/hybrid_2d_in_3d_guide.md) & [references/film_director_and_360_guide.md](references/film_director_and_360_guide.md).
 
 ### 9. High-End Real-Time Shader & Environment Stack
@@ -98,7 +102,7 @@ For photorealistic city, marine, or landscape reels without frame flicker:
 ## Mandatory Render-Watch-Fix Loop (Do NOT Skip!)
 
 Every time you build or update a 3D or Hybrid 2D-in-3D Reel:
-1. Run `studio_audit_scene` to verify syntax, math bounds (`smoothstep`, `Math.pow`), anisotropy, preload gates, lighting balance, ToonForge hooks, and `[RULE-001]`..`[RULE-011]`.
+1. Run `studio_audit_scene` to verify syntax, math bounds (`smoothstep`, `Math.pow`), anisotropy, preload gates, lighting balance, ToonForge hooks, and `[RULE-001]`..`[RULE-018]`.
 2. **Fast Keyframe-First Pre-Check (10–14 timestamps):** Render 1 frame per shot/beat into a contact sheet (checking luma/MAE if matching a reference) and fix tone mapping, depth occlusion, limb alignment, and framing **before** investing in a full render.
 3. Render the **full frame sequence (`0 .. duration*fps - 1`)** into an MP4 (`ffmpeg -framerate <fps> ... + audio.m4a`) via browser WebGL2 verification.
 4. **Actually watch the rendered MP4** (`read_file` with `VideoOptions`) across the whole timeline (`FPS: 3`, `high` resolution) checking for:

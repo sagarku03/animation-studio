@@ -119,8 +119,9 @@ export function applyMatchedHorizonFog(THREE, scene, horizonHex, density = 0.008
 }
 
 /**
- * Generates a seamless 360° panoramic distant silhouette ring that prevents exposed flat horizon voids.
+ * Generates a seamless 360° panoramic multi-depth silhouette ring that prevents exposed flat horizon voids.
  * Preset types: 'city_skyline' | 'suburban_rooftops' | 'hills_trees' | 'mountains'
+ * Draws 2 atmospheric depth bands + rooftop water tanks/spires/windows so silhouettes never read as flat rectangles.
  */
 export function createHorizonSilhouetteRing(THREE, opts = {}) {
   const {
@@ -128,6 +129,8 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
     height = 24,
     preset = 'suburban_rooftops',
     tintColor = '#9cb0c8',
+    farTintColor = null,
+    windowGlowColor = null,
     seed = 2026,
     maxAniso = 4,
   } = opts;
@@ -135,55 +138,134 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 256;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 1024, 256);
-  ctx.fillStyle = tintColor;
 
-  if (preset === 'city_skyline') {
+  const baseCol = new THREE.Color(tintColor);
+  const farColHex = farTintColor || '#' + baseCol.clone().lerp(new THREE.Color('#dce6f2'), 0.42).getHexString();
+  const trimColHex = '#' + baseCol.clone().multiplyScalar(0.84).getHexString();
+  const winHex = windowGlowColor || '#' + baseCol.clone().lerp(new THREE.Color('#ffe9bc'), 0.65).getHexString();
+
+  function drawCityLayer(col, minH, maxH, drawDetails) {
+    ctx.fillStyle = col;
     let x = 0;
     while (x < 1024) {
       const bw = 22 + Math.floor(rng() * 44);
-      const bh = 48 + Math.floor(rng() * 140);
-      ctx.fillRect(x, 256 - bh, bw - 2, bh);
-      // Subtle roof crown / antenna variety
-      if (rng() > 0.65) ctx.fillRect(x + bw * 0.25, 256 - bh - 12, bw * 0.5, 12);
+      const bh = minH + Math.floor(rng() * (maxH - minH));
+      const top = 256 - bh;
+      ctx.fillRect(x, top, bw - 2, bh);
+      // Varied stepped setbacks, sloped penthouses, antennas & rooftop water tanks
+      const roofRoll = rng();
+      if (roofRoll > 0.72) {
+        ctx.fillRect(x + bw * 0.18, top - 14, bw * 0.64, 14);
+        ctx.fillRect(x + bw * 0.47, top - 34, 2, 20);
+      } else if (roofRoll > 0.46) {
+        // Rooftop water tank / AC bulkhead silhouette
+        ctx.fillRect(x + bw * 0.25, top - 10, bw * 0.32, 10);
+      } else if (roofRoll > 0.26) {
+        ctx.beginPath();
+        ctx.moveTo(x, top);
+        ctx.lineTo(x + bw * 0.5, top - 12);
+        ctx.lineTo(x + bw - 2, top);
+        ctx.closePath(); ctx.fill();
+      }
+      if (drawDetails && bw >= 26 && bh >= 52) {
+        ctx.fillStyle = winHex;
+        const cols = Math.max(2, Math.floor((bw - 10) / 8));
+        const rows = Math.max(2, Math.floor((bh - 18) / 14));
+        for (let r = 0; r < rows; r++) {
+          for (let k = 0; k < cols; k++) {
+            if (rng() > 0.58) continue;
+            ctx.fillRect(x + 4 + k * 8, top + 10 + r * 14, 4, 6);
+          }
+        }
+        ctx.fillStyle = col;
+      }
       x += bw;
     }
+  }
+
+  if (preset === 'city_skyline') {
+    // Far hazy skyline plane
+    drawCityLayer(farColHex, 78, 178, false);
+    // Closer darker detailed mid-skyline with subtle tiny window grid
+    drawCityLayer(tintColor, 42, 128, true);
   } else if (preset === 'suburban_rooftops') {
+    // Distant rolling hills band behind rooftops
+    ctx.fillStyle = farColHex;
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    for (let x = 0; x <= 1024; x += 24) {
+      ctx.lineTo(x, 152 - Math.sin(x * 0.015) * 24 - Math.cos(x * 0.041) * 14);
+    }
+    ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
+
     let x = 0;
     while (x < 1024) {
-      if (rng() > 0.42) {
-        // Distant house with pitched roof
+      ctx.fillStyle = tintColor;
+      if (rng() > 0.38) {
         const bw = 34 + Math.floor(rng() * 34);
-        const bh = 40 + Math.floor(rng() * 34);
-        ctx.fillRect(x, 256 - bh, bw, bh);
+        const bh = 40 + Math.floor(rng() * 36);
+        const top = 256 - bh;
+        ctx.fillRect(x, top, bw, bh);
+        // Chimney + pitched roof overhang
+        if (rng() > 0.5) ctx.fillRect(x + bw * 0.7, top - 24, 6, 20);
+        ctx.fillStyle = trimColHex;
         ctx.beginPath();
-        ctx.moveTo(x - 4, 256 - bh);
-        ctx.lineTo(x + bw * 0.5, 256 - bh - 18 - rng() * 16);
-        ctx.lineTo(x + bw + 4, 256 - bh);
+        ctx.moveTo(x - 4, top);
+        ctx.lineTo(x + bw * 0.5, top - 16 - rng() * 14);
+        ctx.lineTo(x + bw + 4, top);
         ctx.closePath(); ctx.fill();
+        // Distant sunlit/warm tiny windows
+        ctx.fillStyle = winHex;
+        ctx.fillRect(x + 8, top + 12, 6, 8);
+        if (bw > 44) ctx.fillRect(x + bw - 16, top + 12, 6, 8);
         x += bw + 6 + Math.floor(rng() * 14);
       } else {
-        // Distant tree cluster
-        const r = 24 + rng() * 24;
-        ctx.beginPath(); ctx.arc(x + r, 256 - 26 - r * 0.5, r, 0, Math.PI * 2); ctx.fill();
-        ctx.fillRect(x, 256 - 30, r * 2, 30);
-        x += r * 1.7;
+        // Multi-puff rounded tree cluster (never one lonely circle)
+        const base = 256 - 26;
+        for (let p = 0; p < 3; p++) {
+          const r = 16 + rng() * 18;
+          ctx.beginPath();
+          ctx.arc(x + r + p * 14, base - r * 0.45 - (p === 1 ? 10 : 0), r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillRect(x + 4, base, 42, 26);
+        x += 48 + rng() * 18;
       }
     }
   } else if (preset === 'mountains') {
+    // Far ridge
+    ctx.fillStyle = farColHex;
     ctx.beginPath();
     ctx.moveTo(0, 256);
-    for (let x = 0; x <= 1024; x += 32) {
-      const n = Math.sin(x * 0.012) * 52 + Math.sin(x * 0.031 + 1.4) * 26 + (rng() - 0.5) * 14;
-      ctx.lineTo(x, 148 - Math.abs(n));
+    for (let x = 0; x <= 1024; x += 24) {
+      const n = Math.sin(x * 0.011 + 0.8) * 62 + Math.sin(x * 0.029) * 28 + (rng() - 0.5) * 10;
+      ctx.lineTo(x, 128 - Math.abs(n));
+    }
+    ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
+    // Near darker ridge
+    ctx.fillStyle = tintColor;
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    for (let x = 0; x <= 1024; x += 24) {
+      const n = Math.sin(x * 0.016) * 44 + Math.sin(x * 0.037 + 1.4) * 22 + (rng() - 0.5) * 12;
+      ctx.lineTo(x, 174 - Math.abs(n));
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
   } else {
-    // 'hills_trees' rolling horizon + rounded canopy mounds
+    // 'hills_trees' multi-layer rolling hills + tree crown tufts
+    ctx.fillStyle = farColHex;
     ctx.beginPath();
     ctx.moveTo(0, 256);
     for (let x = 0; x <= 1024; x += 16) {
-      const y = 186 - Math.sin(x * 0.018) * 28 - Math.abs(Math.sin(x * 0.07 + 0.5)) * 22;
-      ctx.lineTo(x, y);
+      ctx.lineTo(x, 148 - Math.sin(x * 0.014 + 1.2) * 32 - Math.abs(Math.sin(x * 0.05)) * 14);
+    }
+    ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = tintColor;
+    ctx.beginPath();
+    ctx.moveTo(0, 256);
+    for (let x = 0; x <= 1024; x += 16) {
+      ctx.lineTo(x, 186 - Math.sin(x * 0.018) * 26 - Math.abs(Math.sin(x * 0.07 + 0.5)) * 22);
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
   }
