@@ -161,9 +161,116 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
   return { mesh, material: mat, horizonColor: pal.horizon, setMood };
 }
 
+export const LIGHT_RIG_PRESETS = {
+  warm_morning: {
+    skyMood: 'morning',
+    skyColor: '#e4efff',
+    groundColor: '#827362',
+    hemiIntensity: 0.82,
+    sunColor: '#fff1d6',
+    sunIntensity: 2.35,
+    sunDir: [-0.46, 0.62, 0.64],
+    fogDensity: 0.0072,
+  },
+  daylight: {
+    skyMood: 'noon',
+    skyColor: '#e8f3ff',
+    groundColor: '#7a7e85',
+    hemiIntensity: 0.84,
+    sunColor: '#ffffff',
+    sunIntensity: 2.55,
+    sunDir: [-0.36, 0.78, 0.51],
+    fogDensity: 0.0058,
+  },
+  golden_hour: {
+    skyMood: 'golden',
+    skyColor: '#c4d8f2',
+    groundColor: '#7c5d46',
+    hemiIntensity: 0.68,
+    sunColor: '#ffd49e',
+    sunIntensity: 2.65,
+    sunDir: [-0.72, 0.34, 0.60],
+    fogDensity: 0.0078,
+  },
+  cool_mystery: {
+    skyMood: 'dusk',
+    skyColor: '#9db4d8',
+    groundColor: '#4c5263',
+    hemiIntensity: 0.72,
+    sunColor: '#d9e4ff',
+    sunIntensity: 1.95,
+    sunDir: [-0.48, 0.56, 0.67],
+    fogDensity: 0.0085,
+  },
+  blue_hour: {
+    skyMood: 'dusk',
+    skyColor: '#6d8ac2',
+    groundColor: '#363d52',
+    hemiIntensity: 0.65,
+    sunColor: '#b9ceff',
+    sunIntensity: 1.45,
+    sunDir: [-0.55, 0.42, 0.72],
+    fogDensity: 0.0092,
+  },
+  sunset_warm: {
+    skyMood: 'golden',
+    skyColor: '#b5a8cc',
+    groundColor: '#6b4d3e',
+    hemiIntensity: 0.64,
+    sunColor: '#ffbc7c',
+    sunIntensity: 2.55,
+    sunDir: [-0.78, 0.26, 0.57],
+    fogDensity: 0.0082,
+  },
+};
+
 export function applyMatchedHorizonFog(THREE, scene, horizonHex, density = 0.0085) {
   scene.fog = new THREE.FogExp2(horizonHex, density);
   scene.background = new THREE.Color(horizonHex);
+}
+
+/**
+ * Shared locked lighting + sky + horizon-fog rig across ALL locations in the same time-of-day.
+ * Eliminates cut-to-cut brightness/tint jumps between rooms and outdoor worlds.
+ */
+export function createUnifiedLightRig(THREE, scene, mood = 'warm_morning', opts = {}) {
+  const p = LIGHT_RIG_PRESETS[mood] || LIGHT_RIG_PRESETS.warm_morning;
+  const {
+    span = 22,
+    sunDist = 28,
+    includeSky = true,
+    includeFog = true,
+    rayMarchedClouds = true,
+    fogDensity = p.fogDensity,
+    shadowMapSize = 2048,
+  } = opts;
+  const sDir = new THREE.Vector3(...(opts.sunDir || p.sunDir)).normalize();
+  let sky = null;
+  let horizonColor = (SKY_MOODS[p.skyMood] || SKY_MOODS.morning).horizon;
+  if (includeSky) {
+    sky = createAtmosphericSkyDome(THREE, { mood: p.skyMood, sunDir: [sDir.x, sDir.y, sDir.z], rayMarchedClouds });
+    scene.add(sky.mesh);
+    horizonColor = sky.horizonColor;
+  }
+  if (includeFog) {
+    applyMatchedHorizonFog(THREE, scene, horizonColor, fogDensity);
+  }
+  const hemi = new THREE.HemisphereLight(p.skyColor, p.groundColor, p.hemiIntensity);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(p.sunColor, p.sunIntensity);
+  sun.position.copy(sDir).multiplyScalar(sunDist);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.032;
+  sun.shadow.camera.left = -span;
+  sun.shadow.camera.right = span;
+  sun.shadow.camera.top = span;
+  sun.shadow.camera.bottom = -span;
+  sun.shadow.camera.near = 1.0;
+  sun.shadow.camera.far = Math.max(70, sunDist * 2.6);
+  scene.add(sun);
+  return { hemi, sun, sky, horizonColor, preset: p };
 }
 
 /**

@@ -125,37 +125,51 @@ export function createLoftedBodyGeometry(THREE, rawStations, opts = {}) {
 export function createWheelAssembly(THREE, opts = {}) {
   const { radius = 0.34, width = 0.24, spokes = 10, caliperColor = '#d93840' } = opts;
   const g = new THREE.Group();
-  const tireMat = new THREE.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.90, metalness: 0.05 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#dbe1ea', roughness: 0.18, metalness: 0.92 });
-  const rotorMat = new THREE.MeshStandardMaterial({ color: '#6b707a', roughness: 0.38, metalness: 0.80 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: '#1b1d22', roughness: 0.92, metalness: 0.04, side: THREE.DoubleSide });
+  const rimMat = new THREE.MeshStandardMaterial({ color: '#dbe1ea', roughness: 0.20, metalness: 0.90 });
+  const barrelMat = new THREE.MeshStandardMaterial({ color: '#2b303a', roughness: 0.45, metalness: 0.65, side: THREE.DoubleSide });
+  const rotorMat = new THREE.MeshStandardMaterial({ color: '#7b828e', roughness: 0.34, metalness: 0.82 });
 
-  // Rounded tire tread + torus sidewall bevel (zero sharp cylinder edge!)
-  const tire = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width * 0.86, 32), tireMat);
-  tire.rotation.z = Math.PI * 0.5; tire.castShadow = true; g.add(tire);
-  for (const sx of [-1, 1]) {
-    const sw = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.82, width * 0.24, 12, 32), tireMat);
-    sw.rotation.y = Math.PI * 0.5;
-    sw.position.x = sx * width * 0.30;
-    g.add(sw);
-  }
-  const rimLip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.64, 0.025, 10, 28), rimMat);
-  rimLip.rotation.y = Math.PI * 0.5; rimLip.position.x = width * 0.42; g.add(rimLip);
-  const rimBarrel = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.63, radius * 0.63, width * 0.72, 28), new THREE.MeshStandardMaterial({ color: '#2b303a', roughness: 0.5, metalness: 0.6 }));
+  // Continuous hollow LatheGeometry rubber tire (zero solid cap hiding the alloy spokes!)
+  const hw = width * 0.5;
+  const tireProfile = [
+    new THREE.Vector2(radius * 0.63, -hw * 0.84),
+    new THREE.Vector2(radius * 0.72, -hw * 0.96),
+    new THREE.Vector2(radius * 0.84, -hw * 1.00),
+    new THREE.Vector2(radius * 0.95, -hw * 0.94),
+    new THREE.Vector2(radius * 1.00, -hw * 0.76),
+    new THREE.Vector2(radius * 1.00,  hw * 0.76),
+    new THREE.Vector2(radius * 0.95,  hw * 0.94),
+    new THREE.Vector2(radius * 0.84,  hw * 1.00),
+    new THREE.Vector2(radius * 0.72,  hw * 0.96),
+    new THREE.Vector2(radius * 0.63,  hw * 0.84),
+  ];
+  const tireGeo = new THREE.LatheGeometry(tireProfile, 36);
+  tireGeo.rotateZ(Math.PI * 0.5);
+  const tire = new THREE.Mesh(tireGeo, tireMat);
+  tire.castShadow = true; tire.receiveShadow = true; g.add(tire);
+
+  const rimBarrel = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.635, radius * 0.635, width * 0.82, 28, 1, true), barrelMat);
   rimBarrel.rotation.z = Math.PI * 0.5; g.add(rimBarrel);
-  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, width * 0.56, 24), rotorMat);
+  const rotor = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.49, radius * 0.49, width * 0.28, 24), rotorMat);
   rotor.rotation.z = Math.PI * 0.5; g.add(rotor);
-  const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.16, 0.10), new THREE.MeshStandardMaterial({ color: caliperColor, roughness: 0.32, metalness: 0.4 }));
-  caliper.position.set(width * 0.14, 0.06, -radius * 0.38); g.add(caliper);
 
-  for (let i = 0; i < spokes; i++) {
-    const a = (i / spokes) * Math.PI * 2;
-    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.04, radius * 0.62, 0.036), rimMat);
-    sp.position.set(width * 0.38, Math.sin(a) * radius * 0.31, Math.cos(a) * radius * 0.31);
-    sp.rotation.x = -a + Math.PI * 0.5;
-    g.add(sp);
+  // Symmetric outer alloy faces so left & right wheels both show sculpted 10-spoke rims + calipers
+  for (const sx of [-1, 1]) {
+    const rimLip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.635, 0.022, 10, 32), rimMat);
+    rimLip.rotation.y = Math.PI * 0.5; rimLip.position.x = sx * hw * 0.84; g.add(rimLip);
+    const caliper = new THREE.Mesh(new THREE.BoxGeometry(width * 0.18, radius * 0.36, radius * 0.24), new THREE.MeshStandardMaterial({ color: caliperColor, roughness: 0.32, metalness: 0.4 }));
+    caliper.position.set(sx * hw * 0.34, radius * 0.16, -radius * 0.36); g.add(caliper);
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      const sp = new THREE.Mesh(new THREE.BoxGeometry(0.028, radius * 0.56, 0.032), rimMat);
+      sp.position.set(sx * hw * 0.72, Math.sin(a) * radius * 0.34, Math.cos(a) * radius * 0.34);
+      sp.rotation.x = Math.PI * 0.5 - a;
+      g.add(sp);
+    }
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.20, radius * 0.22, width * 0.16, 18), rimMat);
+    hub.rotation.z = Math.PI * 0.5; hub.position.x = sx * hw * 0.78; g.add(hub);
   }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, width * 0.88, 16), rimMat);
-  hub.rotation.z = Math.PI * 0.5; g.add(hub);
   return g;
 }
 
@@ -212,8 +226,8 @@ export function createProceduralVehicle(THREE, opts = {}) {
     bodyType = 'sedan',
     paintColor = '#257ee0',
     plateText = null,
-    roughness = 0.17,
-    metalness = 0.56,
+    roughness = 0.24,
+    metalness = 0.48,
     maxAniso = 4,
     shadowTexture = null,
   } = opts;
@@ -231,22 +245,22 @@ export function createProceduralVehicle(THREE, opts = {}) {
     color: paintColor,
     roughness,
     metalness,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
-    envMapIntensity: 1.45,
+    clearcoat: 0.82,
+    clearcoatRoughness: 0.17,
+    envMapIntensity: 0.88,
   });
   const bodyMesh = new THREE.Mesh(bodyGeo, paintMat);
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   group.add(bodyMesh);
 
-  const skirtMat = new THREE.MeshStandardMaterial({ color: '#181a21', roughness: 0.78, metalness: 0.25 });
-  const chromeMat = new THREE.MeshStandardMaterial({ color: '#dfe5ee', roughness: 0.14, metalness: 0.96 });
+  const skirtMat = new THREE.MeshStandardMaterial({ color: '#181a21', roughness: 0.84, metalness: 0.18 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: '#dfe5ee', roughness: 0.16, metalness: 0.94 });
   const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.12, 4.18), skirtMat);
   skirt.position.set(0, 0.27, 0.02); group.add(skirt);
 
   // Flush trapezoidal side greenhouse glass + exact slope-matched front/rear windshields
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: '#182b42', roughness: 0.05, metalness: 0.25, clearcoat: 1.0, reflectivity: 0.92,
+    color: '#182b42', roughness: 0.10, metalness: 0.18, clearcoat: 0.72, clearcoatRoughness: 0.14, reflectivity: 0.65, envMapIntensity: 0.72,
   });
   const winShape = new THREE.Shape();
   if (bodyType === 'suv') {

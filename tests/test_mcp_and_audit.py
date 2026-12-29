@@ -237,11 +237,21 @@ def main():
                 "const bt = { bloomThreshold: 0.72 };\n"
                 "const mp = createParticleSystem(THREE, { mode: 'motes', count: 90, spread: 14 });\n"
                 "post.setColorScript('warm_morning'); post.setColorScript('golden_hour');\n"
+                "makeLightRig(sA, '#e8f1ff', '#8f745c', 0.76); makeLightRig(sB, '#dceeff', '#6f798c', 0.92);\n"
             )
         r12_aud = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": r12_dir}}, req_id=18)
         r12_data = json.loads(r12_aud["result"]["content"][0]["text"])
         for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]", "[RULE-016]", "[RULE-017]", "[RULE-018]", "[RULE-019]", "[RULE-020]", "[RULE-021]", "[RULE-022]", "[RULE-023]"):
             assert any(rule in w for w in r12_data["warnings"]), f"Expected {rule} warning, got: {r12_data}"
+        assert sum(1 for w in r12_data["warnings"] if "[RULE-023]" in w) >= 2, f"Expected both colorScript and lightRig [RULE-023] warnings, got: {r12_data}"
+
+        # 4f3b. Audit catches marble/wood roughnessMap multiplier trap ([RULE-021])
+        mr_dir = os.path.join(tmp, "mr_reel")
+        shutil.copytree(proj, mr_dir)
+        with open(os.path.join(mr_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nscene.environment = env; if (name === 'marble') { m.roughness = 0.42; }\n")
+        mr_data = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": mr_dir}}, req_id=185)["result"]["content"][0]["text"])
+        assert any("[RULE-021]" in w for w in mr_data["warnings"]), f"Expected [RULE-021] marble multiplier warning, got: {mr_data}"
 
         # 4f4. Verify [RULE-003] does not false-positive when pbrMat() helper attaches maps centrally
         pbr_dir = os.path.join(tmp, "pbr_helper_reel")

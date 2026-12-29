@@ -37,34 +37,54 @@ export function createRoundedBox(THREE, w, h, d, r = 0.025, seg = 2) {
 // Physical matte dielectric presets prevent shiny plastic floors, walls, grass, bark, brick, and roads
 // when scene.environment (PMREM HDRI) is active. Remember: Three.js multiplies roughness * roughnessMap.g!
 export const DIELECTRIC_PRESETS = {
-  plaster:   { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.08 },
-  brick:     { roughness: 0.95, metalness: 0.0, envMapIntensity: 0.08 },
-  concrete:  { roughness: 0.94, metalness: 0.0, envMapIntensity: 0.09 },
-  stucco:    { roughness: 0.95, metalness: 0.0, envMapIntensity: 0.08 },
-  fabric:    { roughness: 0.98, metalness: 0.0, envMapIntensity: 0.06 },
-  bark:      { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.07 },
-  soil:      { roughness: 0.97, metalness: 0.0, envMapIntensity: 0.06 },
-  grass:     { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.08 },
-  asphalt:   { roughness: 0.93, metalness: 0.0, envMapIntensity: 0.12 },
-  stone:     { roughness: 0.92, metalness: 0.0, envMapIntensity: 0.12 },
-  cobble:    { roughness: 0.91, metalness: 0.0, envMapIntensity: 0.13 },
-  wood:      { roughness: 0.84, metalness: 0.0, envMapIntensity: 0.18 },
-  tile:      { roughness: 0.78, metalness: 0.0, envMapIntensity: 0.22 },
+  plaster:   { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.06, roughRange: [0.90, 0.99] },
+  brick:     { roughness: 0.95, metalness: 0.0, envMapIntensity: 0.06, roughRange: [0.88, 0.98] },
+  concrete:  { roughness: 0.94, metalness: 0.0, envMapIntensity: 0.07, roughRange: [0.88, 0.98] },
+  stucco:    { roughness: 0.95, metalness: 0.0, envMapIntensity: 0.06, roughRange: [0.90, 0.99] },
+  fabric:    { roughness: 0.98, metalness: 0.0, envMapIntensity: 0.05, roughRange: [0.94, 1.00] },
+  bark:      { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.05, roughRange: [0.90, 0.99] },
+  soil:      { roughness: 0.97, metalness: 0.0, envMapIntensity: 0.05, roughRange: [0.92, 1.00] },
+  grass:     { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.06, roughRange: [0.88, 0.98] },
+  asphalt:   { roughness: 0.93, metalness: 0.0, envMapIntensity: 0.08, roughRange: [0.84, 0.97] },
+  stone:     { roughness: 0.92, metalness: 0.0, envMapIntensity: 0.09, roughRange: [0.84, 0.96] },
+  cobble:    { roughness: 0.91, metalness: 0.0, envMapIntensity: 0.10, roughRange: [0.82, 0.95] },
+  wood:      { roughness: 0.88, metalness: 0.0, envMapIntensity: 0.10, roughRange: [0.80, 0.94] },
+  tile:      { roughness: 0.82, metalness: 0.0, envMapIntensity: 0.14, roughRange: [0.74, 0.89] },
+  marble:    { roughness: 0.68, metalness: 0.0, envMapIntensity: 0.22, roughRange: [0.60, 0.76] },
   metal:     { roughness: 0.24, metalness: 0.90, envMapIntensity: 1.35 },
   glass:     { roughness: 0.06, metalness: 0.15, envMapIntensity: 1.40 },
-  car_paint: { roughness: 0.16, metalness: 0.55, envMapIntensity: 1.45 },
+  car_paint: { roughness: 0.22, metalness: 0.48, envMapIntensity: 0.95 },
 };
 
 /**
  * Enforces realistic matte roughness & low HDRI env bounce on non-shiny materials.
- * When roughnessMap is attached, keeps scalar roughness = 1.0 (never multiplies down to glossy plastic!).
+ * Three.js multiplies roughness * roughnessMap.g, so Poly Haven maps (wood ~0.47, brick ~0.53,
+ * grass ~0.69, asphalt min 0.37) stay shiny even at roughness = 1.0!
+ * This injects a safe GLSL roughnessMap remap via onBeforeCompile so EVERY texel sits inside roughRange.
  */
-export function enforceDielectricMatte(mat, surfaceKind = 'plaster') {
+export function enforceDielectricMatte(mat, surfaceKind = 'plaster', opts = {}) {
   if (!mat) return mat;
   const preset = DIELECTRIC_PRESETS[surfaceKind] || DIELECTRIC_PRESETS.plaster;
   mat.metalness = preset.metalness;
   mat.roughness = mat.roughnessMap ? Math.max(1.0, preset.roughness) : preset.roughness;
-  mat.envMapIntensity = preset.envMapIntensity;
+  mat.envMapIntensity = opts.envMapIntensity !== undefined ? opts.envMapIntensity : preset.envMapIntensity;
+  const range = opts.roughRange || preset.roughRange;
+  if (mat.roughnessMap && range && preset.metalness < 0.2 && !mat.userData?.__matteClamped) {
+    const minR = Math.max(0.05, Math.min(0.99, range[0]));
+    const maxR = Math.max(minR, Math.min(1.0, range[1]));
+    const cacheKey = `matte_clamp_${minR.toFixed(2)}_${maxR.toFixed(2)}`;
+    const prevHook = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      if (typeof prevHook === 'function') prevHook(shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `float roughnessFactor = roughness;\n#ifdef USE_ROUGHNESSMAP\n\tvec4 texelRoughness = texture2D( roughnessMap, vRoughnessMapUv );\n\troughnessFactor = mix( ${minR.toFixed(3)}, ${maxR.toFixed(3)}, clamp( texelRoughness.g, 0.0, 1.0 ) );\n#endif`
+      );
+    };
+    mat.customProgramCacheKey = () => cacheKey;
+    mat.userData = { ...(mat.userData || {}), __matteClamped: true, __matteRange: [minR, maxR] };
+    mat.needsUpdate = true;
+  }
   return mat;
 }
 

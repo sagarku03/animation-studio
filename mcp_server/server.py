@@ -1354,11 +1354,16 @@ def tool_audit_scene(args: dict) -> dict:
             js,
             re.IGNORECASE,
         )
+        marble_mul = re.search(
+            r"(?:marble|wood|brick|plaster|grass|asphalt|tile)[\s\S]{0,140}?\.roughness\s*=\s*(0?\.[0-5]\d*)",
+            js,
+            re.IGNORECASE,
+        )
         has_env_clamp = "envMapIntensity" in js or "enforceDielectricMatte" in js
-        if shiny_matte or (not has_env_clamp and re.search(r"pbrMat\([^)]*['\"](?:plaster|brick|concrete|grass|wood)['\"]", js, re.IGNORECASE)):
+        if shiny_matte or marble_mul or (not has_env_clamp and re.search(r"pbrMat\([^)]*['\"](?:plaster|brick|concrete|grass|wood)['\"]", js, re.IGNORECASE)):
             warnings.append(
-                "[RULE-021] Shiny-matte surface risk: matte dielectric material (plaster/brick/grass/wood/asphalt/fabric) lacks "
-                "roughness >= 0.78 + low envMapIntensity (0.06..0.22) or enforceDielectricMatte() while scene.environment is set (causes wet plastic shine!)."
+                "[RULE-021] Shiny-matte surface risk: matte dielectric material (plaster/brick/grass/wood/asphalt/fabric/marble) lacks "
+                "roughnessMap remap via enforceDielectricMatte() (never multiply roughnessMap by roughness < 0.60!) while scene.environment is set."
             )
     bt_match = re.search(r"bloomThreshold\s*:\s*(0?\.\d+)", js)
     if bt_match and float(bt_match.group(1)) < 0.95:
@@ -1384,6 +1389,13 @@ def tool_audit_scene(args: dict) -> dict:
             f"[RULE-023] Color-script continuity risk: multiple post.setColorScript presets {sorted(cs_presets)} switched inside one video "
             "without an explicit time_jump/flashback marker — keep ONE locked color script per time-of-day!"
         )
+    if "createUnifiedLightRig" not in js and not re.search(r"time_jump|timeJump|flashback", js):
+        rig_calls = re.findall(r"makeLightRig\s*\(\s*[^,]+,\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*,\s*([0-9.]+)", js)
+        if len(set(rig_calls)) >= 2:
+            warnings.append(
+                f"[RULE-023] Inconsistent per-scene lighting rigs {sorted(set(rig_calls))}: use createUnifiedLightRig() "
+                "(world_enclosure.js) so every location in the same time-of-day shares identical sky/ground/sun/fog color & intensity!"
+            )
 
     # Verify every imported ./vendor/*.js module exists and passes node --check
     imported_vendor = sorted(set(re.findall(r"from\s+['\"]\./vendor/([a-zA-Z0-9._-]+\.js)['\"]", js)))
