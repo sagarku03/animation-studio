@@ -222,7 +222,7 @@ export function createProceduralVehicle(THREE, opts = {}) {
   group.name = `highpoly_vehicle_${bodyType}`;
   const stations = bodyType === 'suv' ? DEFAULT_SUV_STATIONS : DEFAULT_SEDAN_STATIONS;
   const wheelRadius = bodyType === 'suv' ? 0.40 : 0.34;
-  const wheelTrack = bodyType === 'suv' ? 0.90 : 0.85;
+  const wheelTrack = bodyType === 'suv' ? 0.94 : 0.90;
   const wheelZFront = bodyType === 'suv' ? 1.44 : 1.38;
   const wheelZRear = bodyType === 'suv' ? -1.42 : -1.36;
 
@@ -267,8 +267,8 @@ export function createProceduralVehicle(THREE, opts = {}) {
   const zFB = bodyType === 'suv' ? 0.56 : 0.48, yFB = bodyType === 'suv' ? 1.69 : 1.35;
   const fAng = Math.atan2(yFB - yFA, zFA - zFB);
   const fLen = Math.hypot(zFA - zFB, yFB - yFA);
-  const fWind = new THREE.Mesh(new THREE.PlaneGeometry(bodyType === 'suv' ? 1.38 : 1.24, fLen * 0.86), glassMat);
-  fWind.position.set(0, (yFA + yFB) * 0.5 + 0.015, (zFA + zFB) * 0.5 + 0.02);
+  const fWind = new THREE.Mesh(new THREE.PlaneGeometry(bodyType === 'suv' ? 1.44 : 1.24, fLen * 0.84), glassMat);
+  fWind.position.set(0, (yFA + yFB) * 0.5 + (bodyType === 'suv' ? 0.055 : 0.03), (zFA + zFB) * 0.5 + (bodyType === 'suv' ? 0.085 : 0.045));
   fWind.rotation.x = -(Math.PI * 0.5 - fAng);
   group.add(fWind);
   if (bodyType !== 'suv') {
