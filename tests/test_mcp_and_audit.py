@@ -132,14 +132,65 @@ def main():
         cam_data = json.loads(audit_cam["result"]["content"][0]["text"])
         assert sum(1 for w in cam_data["warnings"] if "[RULE-006]" in w) >= 2, f"Expected camera/mirror warnings, got: {cam_data}"
 
+        # 4f. Hybrid 2D-in-3D scaffold bundles vendor/characters2d.js and passes audit with 0 warnings
+        hyb_dir = os.path.join(tmp, "hybrid_reel")
+        hyb_res = rpc(proc, "tools/call", {
+            "name": "studio_scaffold_project",
+            "arguments": {
+                "project_dir": hyb_dir,
+                "title": "Hybrid Test",
+                "duration_sec": 6.0,
+                "style_mode": "hybrid_2d_in_3d",
+                "aspect": "16:9",
+                "fps": 25,
+            },
+        }, req_id=11)
+        hyb_data = json.loads(hyb_res["result"]["content"][0]["text"])
+        assert hyb_data["characters2d_bundled"] is True, f"Expected characters2d.js bundled: {hyb_data}"
+        assert hyb_data["style_mode"] == "hybrid_2d_in_3d" and hyb_data["aspect"] == "16:9" and hyb_data["fps"] == 25
+        audit_hyb = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": hyb_dir},
+        }, req_id=12)
+        audit_hyb_data = json.loads(audit_hyb["result"]["content"][0]["text"])
+        assert audit_hyb_data["ok"] is True and not audit_hyb_data["warnings"], f"Expected clean hybrid audit, got: {audit_hyb_data}"
+
+        # 4g. Audit catches [RULE-008], [RULE-009], [RULE-010], [RULE-011]
+        hyb_bad = os.path.join(tmp, "hybrid_bad")
+        shutil.copytree(proj, hyb_bad)
+        with open(os.path.join(hyb_bad, "app.js"), "a", encoding="utf-8") as f:
+            f.write(
+                "\nimport { createCharacterBillboard } from './vendor/characters2d.js';\n"
+                "const tex = new THREE.CanvasTexture(c); const m = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.1 });\n"
+                "const g = ctx.createRadialGradient(0,0,1,0,0,10); ctx.translate(10, 20);\n"
+                "ctx.filter = 'blur(8px)';\n"
+            )
+        audit_hbad = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": hyb_bad},
+        }, req_id=13)
+        hbad_data = json.loads(audit_hbad["result"]["content"][0]["text"])
+        assert hbad_data["ok"] is False and any("characters2d.js" in i for i in hbad_data["issues"]), f"Expected missing characters2d issue, got: {hbad_data}"
+        for rule in ("[RULE-008]", "[RULE-009]", "[RULE-010]", "[RULE-011]"):
+            assert any(rule in w for w in hbad_data["warnings"]), f"Expected {rule} warning, got: {hbad_data}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
             "name": "studio_package_toonforge_zip",
             "arguments": {"project_dir": proj, "output_zip": out_zip},
-        }, req_id=11)
+        }, req_id=14)
         pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
         assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
+
+        # 5b. Package valid hybrid project into ZIP (must include vendor/characters2d.js)
+        hyb_zip = os.path.join(tmp, "hybrid_reel.zip")
+        hyb_pkg = rpc(proc, "tools/call", {
+            "name": "studio_package_toonforge_zip",
+            "arguments": {"project_dir": hyb_dir, "output_zip": hyb_zip},
+        }, req_id=15)
+        hyb_pkg_data = json.loads(hyb_pkg["result"]["content"][0]["text"])
+        assert hyb_pkg_data["ok"] is True and hyb_pkg_data["files_count"] >= 4, f"Expected bundled hybrid zip, got: {hyb_pkg_data}"
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

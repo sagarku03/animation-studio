@@ -49,3 +49,13 @@ Plastic has `metalness = 0.0` and white specular glints; real iron/steel (`metal
 ## 9. Deterministic GPU Particle Systems (`THREE.Points` Radial Alpha Shaders)
 - **Ballistic Fluid Plumes:** Assign per-droplet `(phaseOffset, azimuth, radialSpeed, upSpeed)` attributes (`aSeed`), evaluate `life = fract(uTime * rate + aSeed.x)`, `t = life * dur`, and `p.y += vUp * t - 4.905 * t * t` purely in GLSL vertex space (`NormalBlending` light cyan-white drops with `sin(vLife * PI)` fade so droplets read crisply even over bright sunset water).
 - **Sunlit Dust Motes:** Drive gentle sinusoidal curl drift (`AdditiveBlending` warm amber radial-falloff disks, `1.5..6.0px`). Always `discard` outside `length(gl_PointCoord - 0.5) > 0.5` — never render harsh square quads.
+
+## 10. Unlit High-Key Pastel Corner AO, Sunbeams & Pleated Cloth Geometry (Hybrid 2D-in-3D)
+- Use `THREE.NoToneMapping` + `toneMapped: false` on `MeshBasicMaterial` stages when matching exact pastel Canvas2D character palettes.
+- Layer `makeCornerAOOverlayTexture` (`depthWrite: false`, `0.02..0.05m` in front of wall creases), `makeContactShadowTexture` (`y = 0.015` beneath actors/furniture), and `makeSunbeamTexture` angled along window shafts to give unlit rooms grounded depth without heavy directional shadow-map muddiness.
+- Build gathered curtains/drapes with `createPleatedCurtainGeo(THREE, width, height, waistPinch, topFlare)` pinching X around `v = 0.44` via `smoothstep` and adding sinusoidal Z pleats (`Math.sin(u * Math.PI * 3.5) * 0.14`) before `computeVertexNormals()`.
+
+## 11. Canvas2D Pillowy 3D-in-2D Volume & Downscaled Rack-Focus Bokeh (`vendor/characters2d.js`)
+- **Inner Volume AO (`strokeInnerVolumeAO`):** `ctx.save()` -> `drawPath()` -> `ctx.clip()` -> `ctx.shadowBlur` / `shadowOffsetX/Y` -> `ctx.stroke()` in cool lavender/plum or darkened garment tone. Follow with translucent specular ribbon pills and deep plum/espresso ink (`#2d194d` / `#4f3224`).
+- **Contact AO Under Digits/Props (`drawContactShadowShape`):** Render overlapping curled fingers/limbs with soft offset drop shadows onto the palm/surface beneath. Always call `ctx.translate()` / `ctx.rotate()` BEFORE `createRadialGradient()` / `createLinearGradient()`.
+- **Downscaled Rack-Focus Bokeh (`makeBlurredCopy`):** Copy the rendered WebGL background into a reusable offscreen canvas scaled to `0.36x` (`blurPx > 10`), `0.5x` (`5..10px`), or `0.72x` (`<5px`), draw with `4%` overscan padding and `blur(blurPx * scale)`, then composite crisp foreground 2D hero layers on top.

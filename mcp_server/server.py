@@ -23,6 +23,7 @@ import zipfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR_THREE = os.path.join(REPO_ROOT, "vendor", "three.module.js")
+VENDOR_CHARS2D = os.path.join(REPO_ROOT, "vendor", "characters2d.js")
 
 
 def _http_json(url: str) -> dict:
@@ -44,6 +45,18 @@ def tool_scaffold_project(args: dict) -> dict:
     project_dir = os.path.abspath(args["project_dir"])
     title = args.get("title", "Three.js Photorealistic Reel")
     duration_sec = float(args.get("duration_sec", 5.0))
+    style_mode = args.get("style_mode", "photoreal_3d")
+    if style_mode not in ("photoreal_3d", "hybrid_2d_in_3d"):
+        raise ValueError(f"Unsupported style_mode: {style_mode!r} (use 'photoreal_3d' or 'hybrid_2d_in_3d')")
+    aspect = args.get("aspect", "9:16")
+    if aspect not in ("9:16", "16:9"):
+        raise ValueError(f"Unsupported aspect: {aspect!r} (use '9:16' or '16:9')")
+    fps = int(args.get("fps", 30))
+    def_w, def_h = (1280, 720) if aspect == "16:9" else (1080, 1920)
+    prev_w, prev_h = (1280, 720) if aspect == "16:9" else (720, 1280)
+    cam_aspect = "16 / 9" if aspect == "16:9" else "9 / 16"
+    include_chars2d = bool(args.get("include_characters2d", style_mode == "hybrid_2d_in_3d"))
+
     os.makedirs(os.path.join(project_dir, "vendor"), exist_ok=True)
     os.makedirs(os.path.join(project_dir, "textures"), exist_ok=True)
 
@@ -51,6 +64,11 @@ def tool_scaffold_project(args: dict) -> dict:
     if os.path.isfile(VENDOR_THREE) and not os.path.exists(three_dst):
         shutil.copy2(VENDOR_THREE, three_dst)
 
+    chars2d_dst = os.path.join(project_dir, "vendor", "characters2d.js")
+    if include_chars2d and os.path.isfile(VENDOR_CHARS2D) and (not os.path.exists(chars2d_dst) or args.get("overwrite", False)):
+        shutil.copy2(VENDOR_CHARS2D, chars2d_dst)
+
+    bg_hex = "#e9dcc9" if style_mode == "hybrid_2d_in_3d" else "#07111e"
     index_html = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -62,7 +80,7 @@ def tool_scaffold_project(args: dict) -> dict:
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
 html, body {{
   position: fixed; left: 0; top: 0; right: 0; bottom: 0;
-  width: 100%; height: 100%; overflow: hidden; background: #07111e;
+  width: 100%; height: 100%; overflow: hidden; background: {bg_hex};
 }}
 canvas#stage {{
   position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: block;
@@ -82,7 +100,7 @@ window.renderFrame = function(fi, tSec, w, h, fps, dur) {{
   }}
 }};
 window.seekTo = function(tSec, fi, w, h) {{
-  window.renderFrame(fi || 0, tSec || 0, w || 1080, h || 1920, 30, {duration_sec});
+  window.renderFrame(fi || 0, tSec || 0, w || {def_w}, h || {def_h}, {fps}, {duration_sec});
 }};
 </script>
 <script type="module" src="./app.js"></script>
@@ -92,7 +110,163 @@ window.seekTo = function(tSec, fi, w, h) {{
     with open(os.path.join(project_dir, "index.html"), "w", encoding="utf-8") as f:
         f.write(index_html)
 
-    app_js = f"""import * as THREE from './vendor/three.module.js';
+    if style_mode == "hybrid_2d_in_3d":
+        app_js = f"""import * as THREE from './vendor/three.module.js';
+import {{
+  createCharacterBillboard,
+  drawVolumetricCharacter2D,
+  makeCornerAOOverlayTexture,
+  makeContactShadowTexture,
+  makeSunbeamTexture,
+  makeBlurredCopy,
+  smoothstep,
+}} from './vendor/characters2d.js';
+
+const DURATION = {duration_sec};
+
+async function init() {{
+  const outCanvas = document.getElementById('stage');
+  const outCtx = outCanvas.getContext('2d');
+  const glCanvas = document.createElement('canvas');
+  const blurCanvas = document.createElement('canvas');
+  const renderer = new THREE.WebGLRenderer({{
+    canvas: glCanvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance',
+  }});
+  renderer.setPixelRatio(1);
+  // Hybrid 2D-in-3D uses NoToneMapping + toneMapped:false so pastel hues match Canvas2D exactly
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#ebe0ce');
+
+  const camera = new THREE.PerspectiveCamera(42, {cam_aspect}, 0.2, 80);
+
+  // Generic unlit high-key room stage + baked corner AO + contact shadow (replace with your world)
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 14),
+    new THREE.MeshBasicMaterial({{ color: '#d7b48a', toneMapped: false }})
+  );
+  floor.rotation.x = -Math.PI * 0.5;
+  scene.add(floor);
+
+  const backWall = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 7),
+    new THREE.MeshBasicMaterial({{ color: '#f3ead9', toneMapped: false }})
+  );
+  backWall.position.set(0, 3.5, -4.5);
+  scene.add(backWall);
+
+  const cornerAo = new THREE.Mesh(
+    new THREE.PlaneGeometry(14, 7),
+    new THREE.MeshBasicMaterial({{
+      map: makeCornerAOOverlayTexture(THREE, maxAniso),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }})
+  );
+  cornerAo.position.set(0, 3.5, -4.46);
+  scene.add(cornerAo);
+
+  const sunbeam = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 6.2),
+    new THREE.MeshBasicMaterial({{
+      map: makeSunbeamTexture(THREE, maxAniso),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }})
+  );
+  sunbeam.position.set(-2.2, 3.0, -3.6);
+  sunbeam.rotation.z = -0.32;
+  scene.add(sunbeam);
+
+  const heroShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.9, 0.9),
+    new THREE.MeshBasicMaterial({{
+      map: makeContactShadowTexture(THREE, maxAniso),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }})
+  );
+  heroShadow.rotation.x = -Math.PI * 0.5;
+  heroShadow.position.set(0, 0.015, -0.5);
+  scene.add(heroShadow);
+
+  // Depth-sorted volumetric 2D character living physically inside the 3D world
+  const hero = createCharacterBillboard(THREE, {{
+    width: 1.9,
+    height: 2.4,
+    canvasW: 768,
+    canvasH: 960,
+    maxAniso,
+  }});
+  hero.mesh.position.set(0, 1.22, -0.5);
+  scene.add(hero.mesh);
+
+  let lastW = 0, lastH = 0;
+  function renderAtTime(fi, tSec, reqW, reqH) {{
+    const w = Math.max(128, reqW || outCanvas.clientWidth || {prev_w});
+    const h = Math.max(128, reqH || outCanvas.clientHeight || {prev_h});
+    const t = Math.max(0, Math.min(DURATION, tSec || 0));
+    const u = t / DURATION;
+    if (w !== lastW || h !== lastH) {{
+      lastW = w; lastH = h;
+      renderer.setSize(w, h, false);
+    }}
+
+    const ease = smoothstep(0.0, 1.0, u);
+    camera.position.set(-0.6 + ease * 1.2, 1.85, 5.4 - ease * 0.9);
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+    camera.lookAt(0, 1.25, -0.5);
+
+    const blink = (t % 3.2) > 3.06 ? 1 : 0;
+    const key = `${{blink}}:${{(t * 12) | 0}}`;
+    hero.update((ctx, cw, ch) => {{
+      ctx.save();
+      ctx.translate(cw * 0.5, ch * 0.44);
+      ctx.scale(0.84, 0.84);
+      drawVolumetricCharacter2D(ctx, {{
+        pose: 'waving',
+        expr: 'loving',
+        blink,
+        wavePhase: t * 3.4,
+      }});
+      ctx.restore();
+    }}, key);
+    hero.faceCamera(camera, true);
+
+    renderer.render(scene, camera);
+    outCanvas.width = w; outCanvas.height = h;
+    outCtx.clearRect(0, 0, w, h);
+    // Use makeBlurredCopy(glCanvas, w, h, blurPx, blurCanvas) during rack-focus transitions
+    const bgBlurPx = 0;
+    const src = bgBlurPx > 0.4 ? makeBlurredCopy(glCanvas, w, h, bgBlurPx, blurCanvas) : glCanvas;
+    outCtx.drawImage(src, 0, 0, w, h);
+  }}
+
+  window.__studioRenderAt = renderAtTime;
+  window.__toonforgeReady = true;
+  if (window.__pendingFrame) {{
+    const a = window.__pendingFrame;
+    window.__pendingFrame = null;
+    renderAtTime(...a);
+  }} else {{
+    renderAtTime(0, 0, outCanvas.clientWidth || {prev_w}, outCanvas.clientHeight || {prev_h});
+  }}
+}}
+
+init();
+"""
+    else:
+        app_js = f"""import * as THREE from './vendor/three.module.js';
 
 const DURATION = {duration_sec};
 
@@ -156,7 +330,7 @@ async function init() {{
   scene.background = new THREE.Color('#0c1726');
   scene.fog = new THREE.FogExp2('#3a5268', 0.012);
 
-  const camera = new THREE.PerspectiveCamera(48, 9 / 16, 0.4, 180);
+  const camera = new THREE.PerspectiveCamera(48, {cam_aspect}, 0.4, 180);
 
   // High-contrast lighting: low cool fill + strong warm oblique sun casting 2048px shadows
   scene.add(new THREE.HemisphereLight('#8cb8e8', '#111822', 0.30));
@@ -175,8 +349,8 @@ async function init() {{
 
   let lastW = 0, lastH = 0;
   function renderAtTime(fi, tSec, reqW, reqH) {{
-    const w = Math.max(128, reqW || outCanvas.clientWidth || 720);
-    const h = Math.max(128, reqH || outCanvas.clientHeight || 1280);
+    const w = Math.max(128, reqW || outCanvas.clientWidth || {prev_w});
+    const h = Math.max(128, reqH || outCanvas.clientHeight || {prev_h});
     const t = Math.max(0, Math.min(DURATION, tSec || 0));
     const u = t / DURATION;
     if (w !== lastW || h !== lastH) {{
@@ -202,21 +376,35 @@ async function init() {{
     window.__pendingFrame = null;
     renderAtTime(...a);
   }} else {{
-    renderAtTime(0, 0, outCanvas.clientWidth || 720, outCanvas.clientHeight || 1280);
+    renderAtTime(0, 0, outCanvas.clientWidth || {prev_w}, outCanvas.clientHeight || {prev_h});
   }}
 }}
 
 init();
 """
     app_path = os.path.join(project_dir, "app.js")
+    wrote_app = False
     if not os.path.exists(app_path) or args.get("overwrite", False):
         with open(app_path, "w", encoding="utf-8") as f:
             f.write(app_js)
+        wrote_app = True
+
+    files_created = ["index.html"]
+    if wrote_app:
+        files_created.append("app.js")
+    if os.path.isfile(three_dst):
+        files_created.append("vendor/three.module.js")
+    if include_chars2d and os.path.isfile(chars2d_dst):
+        files_created.append("vendor/characters2d.js")
 
     return {
         "project_dir": project_dir,
-        "files_created": ["index.html", "app.js" if args.get("overwrite", False) or os.path.isfile(app_path) else "", "vendor/three.module.js"],
+        "style_mode": style_mode,
+        "aspect": aspect,
+        "fps": fps,
+        "files_created": files_created,
         "threejs_bundled": os.path.isfile(three_dst),
+        "characters2d_bundled": os.path.isfile(chars2d_dst),
     }
 
 
@@ -452,10 +640,50 @@ def tool_audit_scene(args: dict) -> dict:
                 "[RULE-006] Mirror reflection FOV mismatch: camera.fov animates dynamically without updating reflCam.fov = camera.fov."
             )
 
+    # Guardrail Code Hooks ([RULE-008]..[RULE-011]): hybrid 2D-in-3D fidelity & fast WebView rack-focus
+    uses_hybrid_2d = bool(
+        re.search(r"characters2d|createCharacterBillboard|drawVolumetric(?:Character|Head)2D", js)
+    )
+    if uses_hybrid_2d and "ACESFilmicToneMapping" in js and "NoToneMapping" not in js:
+        warnings.append(
+            "[RULE-008] Hybrid 2D-in-3D tone mapping mismatch: ACESFilmicToneMapping darkens and shifts pastel "
+            "2D character/room colors — switch to THREE.NoToneMapping with toneMapped: false materials."
+        )
+
+    if re.search(r"new\s+THREE\.CanvasTexture\b", js) and "alphaTest" in js:
+        if "ClampToEdgeWrapping" not in js or "anisotropy" not in js:
+            warnings.append(
+                "[RULE-009] Cutout CanvasTexture billboard missing ClampToEdgeWrapping or anisotropy "
+                "(causes UV seam fringes or blurry oblique silhouettes; prefer createCharacterBillboard())."
+            )
+
+    if re.search(
+        r"create(?:Radial|Linear)Gradient\([^)]*\)(?:(?!ctx\.restore\(|ctx\.fill\(|ctx\.stroke\(|ctx\.fillRect\()[\s\S]){0,160}?ctx\.translate\(",
+        js,
+    ):
+        warnings.append(
+            "[RULE-010] Gradient created before ctx.translate() — local coordinate offset can lock the shape "
+            "into its dark outer stop; call ctx.translate()/ctx.rotate() BEFORE createRadialGradient/createLinearGradient."
+        )
+
+    if re.search(r"ctx\.filter\s*=\s*['\"`]\s*blur\(", js) and "makeBlurredCopy" not in js:
+        warnings.append(
+            "[RULE-011] Full-resolution ctx.filter blur() detected without downscaled makeBlurredCopy() helper "
+            "(slow on Android WebView and prone to banding); blur on a 0.36x..0.72x offscreen canvas."
+        )
+
+    chars2d_path = os.path.join(project_dir, "vendor", "characters2d.js")
+    if "vendor/characters2d.js" in js and not os.path.isfile(chars2d_path):
+        issues.append("app.js imports ./vendor/characters2d.js but the file is missing from vendor/.")
+
     if shutil.which("node"):
         res = subprocess.run(["node", "--check", app_path], capture_output=True, text=True)
         if res.returncode != 0:
             issues.append(f"node --check failed: {res.stderr.strip()}")
+        if os.path.isfile(chars2d_path):
+            res2 = subprocess.run(["node", "--check", chars2d_path], capture_output=True, text=True)
+            if res2.returncode != 0:
+                issues.append(f"node --check vendor/characters2d.js failed: {res2.stderr.strip()}")
 
     return {"ok": len(issues) == 0, "issues": issues, "warnings": warnings}
 
@@ -487,14 +715,29 @@ def tool_package_toonforge_zip(args: dict) -> dict:
 TOOLS = [
     {
         "name": "studio_scaffold_project",
-        "description": "Create a new 9:16 photorealistic Three.js WebGL2 Short/Reel project with offline three.module.js, ACES tone mapping, 2048px soft shadows, and ToonForge deterministic hooks.",
+        "description": "Create a new Three.js WebGL2 Short/Reel project (default photoreal_3d 9:16 with ACES + 2048px shadows, or hybrid_2d_in_3d with NoToneMapping + vendor/characters2d.js volumetric 2D rig) and ToonForge deterministic hooks.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_dir": {"type": "string", "description": "Absolute target directory for the new project"},
                 "title": {"type": "string", "description": "Project title"},
                 "duration_sec": {"type": "number", "description": "Duration in seconds (default 5.0)"},
-                "overwrite": {"type": "boolean", "description": "Overwrite existing app.js if present"},
+                "style_mode": {
+                    "type": "string",
+                    "enum": ["photoreal_3d", "hybrid_2d_in_3d"],
+                    "description": "Default 'photoreal_3d' keeps the full 3D PBR pipeline; 'hybrid_2d_in_3d' scaffolds a 3D world with volumetric 2D character cutouts and NoToneMapping.",
+                },
+                "aspect": {
+                    "type": "string",
+                    "enum": ["9:16", "16:9"],
+                    "description": "Frame aspect ratio (default '9:16' -> 1080x1920; '16:9' -> 1280x720).",
+                },
+                "fps": {"type": "number", "description": "Target FPS stored in seekTo hook (default 30)."},
+                "include_characters2d": {
+                    "type": "boolean",
+                    "description": "Bundle vendor/characters2d.js (defaults to true for hybrid_2d_in_3d, false for photoreal_3d).",
+                },
+                "overwrite": {"type": "boolean", "description": "Overwrite existing app.js (and characters2d.js) if present"},
             },
             "required": ["project_dir"],
         },
@@ -548,7 +791,7 @@ TOOLS = [
     },
     {
         "name": "studio_package_toonforge_zip",
-        "description": "Audit and package a verified Three.js WebGL2 project (index.html, app.js, audio.m4a, vendor/, textures/) into an offline ToonForge-ready ZIP archive.",
+        "description": "Audit and package a verified Three.js WebGL2 project (index.html, app.js, audio.m4a, vendor/ incl. three.module.js & optional characters2d.js, textures/) into an offline ToonForge-ready ZIP archive.",
         "inputSchema": {
             "type": "object",
             "properties": {

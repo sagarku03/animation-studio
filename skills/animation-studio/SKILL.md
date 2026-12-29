@@ -71,6 +71,16 @@ Whenever a visual bug is found and fixed, append its invariant guardrail rule he
 - **[RULE-005] Game-Style Focus Separation:** Keep active hero characters and props tack-sharp (`SSAA + FXAA`), softening only far distant horizon geometry (`z` beyond hero zone).
 - **[RULE-006] Camera Choreography, Mirror FOV Sync & Obstacle/Bevel Clearance:** Drive sweeping multi-angle shots with synchronized dual centripetal `THREE.CatmullRomCurve3` paths sampled via uniform arc-length `getPointAt(u)` (never uneven `getPoint()`), keep dynamic FOV breathing mirrored onto planar `reflCam.fov = camera.fov`, clear streetlamps/trees/seawalls cleanly, and offset extruded glass/rims outside `ExtrudeGeometry` `bevelSize` + `bevelThickness`.
 - **[RULE-007] Metric PBR Tiling, Alley Closure & Organic Geometry:** Match PBR `repeat` values proportionally to long geometry meters (never stretch `repeat <= 6` across 100m+ streets/promenades), close side alleys with recessed walls/gates, replace stacked-box cars/humans with smooth `ExtrudeGeometry`/`LatheGeometry` silhouettes, and use `alphaTest` serrated leaf sprigs on forked limbs so sunset light filters naturally through foliage.
+- **[RULE-008] Hybrid 2D-in-3D Tone Mapping Lock:** Whenever placing volumetric 2D character cutouts (`vendor/characters2d.js`) inside a pastel high-key 3D world, use `THREE.NoToneMapping` + `toneMapped: false` instead of `ACESFilmicToneMapping` so colors match Canvas2D accurately without darkening or muddying warm creams.
+- **[RULE-009] Clamped Anisotropic Cutout Billboards:** Every `CanvasTexture` + `alphaTest` billboard must set `ClampToEdgeWrapping` and `anisotropy` (prefer `createCharacterBillboard()` from `vendor/characters2d.js`) to prevent dark UV edge fringes and blurry oblique silhouettes.
+- **[RULE-010] Local Gradient Order After Transforms:** Always invoke `ctx.translate()` / `ctx.rotate()` BEFORE `ctx.createRadialGradient()` or `ctx.createLinearGradient()`; creating a gradient in outer coordinates before shifting locks the entire limb/palm into its dark outer stop.
+- **[RULE-011] Downscaled Rack-Focus Blur Only:** Never run full-resolution `ctx.filter = 'blur(...)'` per frame in Android WebView; use `makeBlurredCopy()` (`0.36x..0.72x` offscreen canvas with `4%` overscan) for smooth bokeh and fast rendering.
+
+### 10. Hybrid 2.5D Mode (3D World + Volumetric 2D Characters)
+Keep the full `photoreal_3d` engine intact for pure-3D videos, and opt into `style_mode: "hybrid_2d_in_3d"` when a story calls for expressive 2D characters living physically inside a depth-sorted 3D room or street:
+- Scaffold with `studio_scaffold_project(..., style_mode="hybrid_2d_in_3d", aspect="9:16"|"16:9", fps=30)` — auto-bundles zero-dependency `vendor/characters2d.js`.
+- Use `createCharacterBillboard` (upright Y-axis `faceCamera`, optional `customDepthMaterial` shadow casting, deterministic `cacheKey`), `drawVolumetricCharacter2D` / `drawVolumetricHead2D`, `drawHeroHandsCloseUp2D` (with `onDrawWristProp` slot), `drawPhonePovFrame2D`, `createPleatedCurtainGeo`, `makeCornerAOOverlayTexture`, `makeContactShadowTexture`, `makeSunbeamTexture`, and `makeBlurredCopy`.
+- Full API & workflow: [references/hybrid_2d_in_3d_guide.md](references/hybrid_2d_in_3d_guide.md).
 
 ### 9. High-End Real-Time Shader & Environment Stack
 For photorealistic city, marine, or landscape reels without frame flicker:
@@ -83,20 +93,22 @@ For photorealistic city, marine, or landscape reels without frame flicker:
 
 ## Mandatory Render-Watch-Fix Loop (Do NOT Skip!)
 
-Every time you build or update a 3D Reel:
-1. Run `studio_audit_scene` to verify syntax, math bounds (`smoothstep`, `Math.pow`), anisotropy, preload gates, lighting balance, and ToonForge hooks.
-2. Render the **full frame sequence (`0 .. duration*30 - 1`)** into an MP4 (`ffmpeg -framerate 30 ... + audio.m4a`) via browser WebGL2 verification.
-3. **Actually watch the rendered MP4** (`read_file` with `VideoOptions`) across the whole timeline (`FPS: 3`, `high` resolution) checking for:
+Every time you build or update a 3D or Hybrid 2D-in-3D Reel:
+1. Run `studio_audit_scene` to verify syntax, math bounds (`smoothstep`, `Math.pow`), anisotropy, preload gates, lighting balance, ToonForge hooks, and `[RULE-001]`..`[RULE-011]`.
+2. **Fast Keyframe-First Pre-Check (10–14 timestamps):** Render 1 frame per shot/beat into a contact sheet (checking luma/MAE if matching a reference) and fix tone mapping, depth occlusion, limb alignment, and framing **before** investing in a full render.
+3. Render the **full frame sequence (`0 .. duration*fps - 1`)** into an MP4 (`ffmpeg -framerate <fps> ... + audio.m4a`) via browser WebGL2 verification.
+4. **Actually watch the rendered MP4** (`read_file` with `VideoOptions`) across the whole timeline (`FPS: 3`, `high` resolution) checking for:
    - Z-fighting / door or hinge flickering
    - Blurred hero textures or muddy seams
-   - Floating trees, piers, or boulders
+   - Floating trees, piers, or boulders (or furniture hiding 2D character cutouts)
    - Hero subject cropped off-screen mid-camera move
-   - Flat/washed-out shadows
-4. Fix every visual defect, re-render the full MP4, and inspect again until clean (`0` console errors, `0` flicker, crisp lighting & shadows).
-5. Package the final offline-ready bundle with `studio_package_toonforge_zip`.
+   - Flat/washed-out shadows or mismatched pastel luma
+5. Fix every visual defect, re-render, and inspect again until clean (`0` console errors, `0` flicker, crisp lighting & shadows).
+6. Package the final offline-ready bundle with `studio_package_toonforge_zip`.
 
 ---
 
 ## Detailed References
 - [references/physics_and_animation_laws.md](references/physics_and_animation_laws.md) — Fluid dynamics (Froude, Ballistic Gravity, Kelvin-Helmholtz, Plateau-Rayleigh), Fresnel & Wet-Rim optics, Geological erosion, Cloth aerodynamics, Steadicam inertia & 12 Principles of Animation.
-- [references/shader_cookbook.md](references/shader_cookbook.md) — Proven GLSL shaders (`buildPhotogrammetryTerrain`, `buildSmoothReflectivePoolMaterial`, `buildWaterfallMaterial`, `CrispCinemaPostPipeline`).
+- [references/shader_cookbook.md](references/shader_cookbook.md) — Proven GLSL shaders (`buildPhotogrammetryTerrain`, `buildSmoothReflectivePoolMaterial`, `buildWaterfallMaterial`, `CrispCinemaPostPipeline`) plus Hybrid 2D-in-3D shading recipes.
+- [references/hybrid_2d_in_3d_guide.md](references/hybrid_2d_in_3d_guide.md) — Reusable 3D World + Volumetric 2D Character rig (`vendor/characters2d.js`), `NoToneMapping` color lock, `source-atop` pillowy shading, downscaled rack-focus bokeh, and keyframe-first workflow.
