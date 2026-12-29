@@ -54,6 +54,31 @@ Generate **cinematic, photorealistic, flicker-free 9:16 Three.js WebGL2 Shorts &
 - **Never drive characters with raw pendulum sine waves or locked 0° ankles.** Implement **Analytical 2-Bone Leg IK + Anti-Skate Foot Grounding**, **3-Rocker Ankle Pitch** (heel strike -> flat -> toe-off), **Pelvic Rotation + Opposing Thoracic Counter-Rotation**, **Lateral COM Weight Shift + Pelvic List**, **Double Knee Flexion**, and **VOR Head Stabilization**.
 - Use **`CapsuleGeometry`** limbs (zero open cylinder gaps at bent knees/elbows), **Nose-Over-Toes Sit-to-Stand COM shifts**, **Sitting-via-Elbow Recline Strategy** for lying/sleeping (never stiff plank rotation), and phase-lagged arm/head overlapping follow-through (see [references/physics_and_animation_laws.md](references/physics_and_animation_laws.md#part-3-human-biomechanics--non-robotic-character-physics)).
 
+### 7. Film & Game-Style Asset-First Production Rules (Zero Untextured Plastic)
+- **Asset-First Pipeline Before Camera Direction:** Treat every scene like building a playable 3D game world and shooting a film inside it. Before writing camera paths (`drone establishing`, `tracking`, `close-ups`), define a **3-Layer Scene Graph**:
+  - *Foreground Frame:* Subtle close framing anchors (doorframe edge, tree branch, lantern chain).
+  - *Midground Action Stage:* Navigable path (`CatmullRomCurve3` / waypoints) + **Rule of Three Clumping** (1 Anchor + 1 Connected Prop + 1 Clutter item, e.g. chair + side table + mug/book) with full ground tethering.
+  - *Background & Interiors:* Open/half-open doors, recessed windows, verandas, visible interior room depth/light, plus horizon trees/mountains with `THREE.FogExp2` & subtle distance softening.
+- **Texture Every Object (Never Texture-Floor-Only):** Never leave hero props, armor, or buildings as plain flat plastic colors while only texturing the ground. Apply real `diffuse + normalMap/bumpMap + roughnessMap/metalness` details on every key asset — hammered scratched steel & rivets on metal props (`metalness >= 0.75`, `NoColorSpace` data maps + `PMREM` envMap), stone cracks & moss, wood grain & log rings, cloth weaves, and ceramics.
+- **Zero Treadmill Locomotion & Living Character Motion:** Whenever a character walks or runs, translate its world root along a real path (`position` / `CatmullRomCurve3`) synchronized to stride frequency ($f = v / (2 L_{\text{step}})$) with `smoothDamp` parallax follow camera so trees/houses move past. Add breathing, gestures, and multi-phase sit/sleep pelvis-IK transitions.
+
+### 8. Self-Updating Bug-Prevention Guardrails (Never Repeat Fixed Mistakes)
+Whenever a visual bug is found and fixed, append its invariant guardrail rule here AND add a corresponding automated check inside `studio_audit_scene` (`mcp_server/server.py`):
+- **[RULE-001] No Treadmill-in-Place Running/Walking:** Never swing legs (`Math.sin`) while keeping `character.root.position` frozen at origin; drive world path translation + follow-cam parallax.
+- **[RULE-002] No Empty-Void Minimalist Staging:** Every story prompt must populate Foreground framing, Midground 3-prop storytelling clusters, and Background architectural interiors/horizon.
+- **[RULE-003] No Un-Textured Plastic Metals:** Any `MeshStandardMaterial` with `metalness >= 0.5` MUST include correlated `roughnessMap` + `bumpMap`/`normalMap` + `PMREM` environment reflections + `createRoundedBoxGeo` micro-bevels.
+- **[RULE-004] No Plank Sleeping or Floating Seating:** Sitting (`Py = Y_seat + H_hip`) and sleeping (`Approach -> Sit on Mattress Edge -> Elbow Support Lean -> Swing Legs Up -> Horizontal Spine Settle + Breathing`) MUST articulate pelvis height, knees, spine, and elbow support cleanly.
+- **[RULE-005] Game-Style Focus Separation:** Keep active hero characters and props tack-sharp (`SSAA + FXAA`), softening only far distant horizon geometry (`z` beyond hero zone).
+- **[RULE-006] Camera Choreography, Mirror FOV Sync & Obstacle/Bevel Clearance:** Drive sweeping multi-angle shots with synchronized dual centripetal `THREE.CatmullRomCurve3` paths sampled via uniform arc-length `getPointAt(u)` (never uneven `getPoint()`), keep dynamic FOV breathing mirrored onto planar `reflCam.fov = camera.fov`, clear streetlamps/trees/seawalls cleanly, and offset extruded glass/rims outside `ExtrudeGeometry` `bevelSize` + `bevelThickness`.
+- **[RULE-007] Metric PBR Tiling, Alley Closure & Organic Geometry:** Match PBR `repeat` values proportionally to long geometry meters (never stretch `repeat <= 6` across 100m+ streets/promenades), close side alleys with recessed walls/gates, replace stacked-box cars/humans with smooth `ExtrudeGeometry`/`LatheGeometry` silhouettes, and use `alphaTest` serrated leaf sprigs on forked limbs so sunset light filters naturally through foliage.
+
+### 9. High-End Real-Time Shader & Environment Stack
+For photorealistic city, marine, or landscape reels without frame flicker:
+- **Ray-Marched Volumetric Clouds:** 12-step 3D smooth FBM cloud slab (`y = 20..68`) with Beer-Lambert sun self-shadowing (`exp(-occ * k)`) and Henyey-Greenstein forward scattering — zero milky washes or temporal screen noise.
+- **FFT Spectral Waves + Ray-Traced Water + Fluid Ripples:** Multi-band dispersive ocean swells ($\omega_k = \sqrt{9.81 k}$) paired with dual-scrolling `waternormals.jpg`, `1024x1024` planar mirror `reflRT`, refracted Beer-Lambert depth absorption + caustics, and radial 2D shallow-water wake rings.
+- **SSGI Bounce + Volumetric Sun Shafts + Split-Tone Grading:** Combine deterministic 8-tap indirect color bounce (`SSGI`), 12-tap depth-occluded sun shafts (`uSunScreen`/`uSunVis`), HDR bloom, and ACES Filmic cool-shadow/warm-highlight grading inside `CrispCinemaPostPipeline`.
+- **GPU Instancing & Deterministic Particles:** Batch repeating streetlamps, balusters, piers, and foliage with `THREE.InstancedMesh`, and render ballistic fluid plumes ($y = v_0 t - \frac{1}{2} g t^2$) and sunlit motes with radial-falloff `THREE.Points` shaders.
+
 ---
 
 ## Mandatory Render-Watch-Fix Loop (Do NOT Skip!)

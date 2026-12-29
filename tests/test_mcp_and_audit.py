@@ -107,12 +107,37 @@ def main():
         robot_data = json.loads(audit_robot["result"]["content"][0]["text"])
         assert any("locked ankles" in w for w in robot_data["warnings"]), f"Expected ankle warning, got: {robot_data}"
 
+        # 4d. Audit catches treadmill locomotion ([RULE-001]) & untextured plastic metal ([RULE-003])
+        tread_dir = os.path.join(tmp, "tread_reel")
+        shutil.copytree(proj, tread_dir)
+        with open(os.path.join(tread_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nlegL.rotation.x = Math.sin(t * 6.0);\nconst ironMat = new THREE.MeshStandardMaterial({ metalness: 0.9, roughness: 0.2 });\n")
+        audit_tread = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": tread_dir},
+        }, req_id=9)
+        tread_data = json.loads(audit_tread["result"]["content"][0]["text"])
+        assert any("[RULE-001]" in w for w in tread_data["warnings"]), f"Expected treadmill warning, got: {tread_data}"
+        assert any("[RULE-003]" in w for w in tread_data["warnings"]), f"Expected plastic metal warning, got: {tread_data}"
+
+        # 4e. Audit catches uneven camCurve.getPoint() & reflCam.fov desync ([RULE-006])
+        cam_dir = os.path.join(tmp, "cam_reel")
+        shutil.copytree(proj, cam_dir)
+        with open(os.path.join(cam_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nconst camCurve = { getPoint: (u) => new THREE.Vector3() }; camCurve.getPoint(0.5);\nconst reflCam = new THREE.PerspectiveCamera();\ncamera.fov = 58;\n")
+        audit_cam = rpc(proc, "tools/call", {
+            "name": "studio_audit_scene",
+            "arguments": {"project_dir": cam_dir},
+        }, req_id=10)
+        cam_data = json.loads(audit_cam["result"]["content"][0]["text"])
+        assert sum(1 for w in cam_data["warnings"] if "[RULE-006]" in w) >= 2, f"Expected camera/mirror warnings, got: {cam_data}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
             "name": "studio_package_toonforge_zip",
             "arguments": {"project_dir": proj, "output_zip": out_zip},
-        }, req_id=9)
+        }, req_id=11)
         pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
         assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
 

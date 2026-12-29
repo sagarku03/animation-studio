@@ -53,3 +53,31 @@ Never animate characters with locked ankles, symmetric pendulum sine waves, rigi
 5. **Disney Overlapping Action, Capsule Limbs & Moving Holds:**
    - Use `CapsuleGeometry` for thighs, shins, and sleeves so joints never split open when deeply flexed.
    - Lag elbows, wrists, head pitch, and hair/hoodie motion behind torso drive (`0.35–0.55 rad` phase lag or critically-damped deterministic spring response), and keep subtle thoracic breathing + micro weight-shift alive during idle/sitting/yoga ("moving hold").
+
+
+---
+
+## Part 4: Film & Game-Style World Building, Root Locomotion & Surface Contact Math
+
+1. **Treadmill Prevention (`Root Motion + Stride Lock`):** Never swing legs in-place! Move `character.root` along a 3D `CatmullRomCurve3` / waypoint spline at velocity $v(t)$ with stride frequency $f = \frac{v}{2 \cdot L_{\text{step}}}$, vertical step bounce $A \cdot |\sin(2\pi f t)|$, and `smoothDamp` parallax follow camera so trees, lampposts, and houses visibly scroll past.
+2. **3-Layer Environmental Storytelling (`Pixar / Holodeck Rule of Three`):**
+   - **Foreground Frame:** Silhouetted edge elements close to lens.
+   - **Midground Stage:** Navigable corridor/courtyard/room + **Rule of Three Clumping** (1 Large Anchor + 1 Medium Connected Prop + 1 Small Clutter item, anchored solidly to surfaces — zero floating geometry).
+   - **Background & Interiors:** Real open/half-open doors, recessed windows, interior rooms behind facades, and distant trees/skyline with `FogExp2`.
+3. **Exact Seat & Bed Contact Kinematics:**
+   - **Sit on Chair:** Compute exact seat height $P_y = Y_{\text{seat}} + H_{\text{hipOffset}}$, solve 2-Bone IK (`Law of Cosines`) so feet lock onto floor $Y=0$, lean spine onto backrest.
+   - **4-Phase Stand-to-Sleep:** *Approach Bedside Waypoint -> Turn & Sit on Mattress Edge -> Side Lean onto Elbow IK Support + Swing Legs onto Mattress -> Horizontal Spine Settle ($Y_{\text{mattress}} + R_{\text{torso}} - \text{sink}$) + Pillow Indentation & Breathing Loop*.
+4. **Zero Plastic Props (Per-Asset Surface Materiality & Bevels):** Equip hero metals (`roughnessMap + bumpMap + metalness >= 0.75 + PMREM`), stones (`cracks + moss`), wood (`end-grain rings`), and fabrics (`woven bump`) with beveled corners (`createRoundedBoxGeo`) and multi-channel maps.
+
+---
+
+## Part 5: 9:16 Multi-Angle Drone Choreography, Automotive Profiles & Architectural Geometry
+
+1. **4-Act Drone Choreography (`Establishing -> Low Close-Up -> Sweep Orbit -> High Panoramic Ascent`):**
+   - Never lock a 10s Reel to one flat static tunnel glide. Connect two synchronized centripetal `THREE.CatmullRomCurve3(..., false, 'centripetal', 0.5)` paths (`camCurve` and `targetCurve`) evaluated via **uniform arc-length `getPointAt(uCam)`** (`uCam = smoothstep(0, 1, u) * 0.72 + u * 0.28`) to prevent erratic surging across uneven control-point spacing.
+   - Modulate subtle **dynamic FOV breathing** (`52°` tight hero close-ups -> `64°` panoramic flyovers) paired with subtle horizontal **gimbal curve banking** (`±1.5°–2.5°` via `camera.up` derived from `camCurve.getTangentAt(uCam)`), and always sync `reflCam.fov = camera.fov` so planar water mirror reflections never drift during zooms.
+2. **Portrait `9:16` Frustum Framing Formula:**
+   - Because vertical `aspect = 9 / 16 = 0.5625` is narrow horizontally, horizontal half-FOV is only $\theta_h = \arctan(0.5625 \tan(\theta_v / 2))$. Verify distance $d \ge W_{\text{half}} / \tan(\theta_h)$ before setting establishing waypoints, and route cross-street camera sweeps cleanly through `> 6m` lamp/tree gaps above vehicles and seawalls.
+3. **Sculpted Automotive & Human Silhouettes (No Boxy Primitives):**
+   - **Vehicles:** Build split lower aerodynamic body + narrower tumblehome cabin roof via smooth Bezier `THREE.ExtrudeGeometry` profiles, always placing `frontRearGlass`, `sideWindows`, LED headlights/taillights, grilles, and 5-spoke chrome wheel rims strictly **proud of `bevelSize` + `bevelThickness`** (and outside tire faces) to avoid swallowed glass or rim Z-fighting.
+   - **Architecture & Foliage:** Scale Poly Haven PBR `repeat` values proportionally to true metric wall/cobble dimensions (`repeat = length / tileMeters`), add 3D floor belt cornices, detailed interior café window textures, and recessed alley courtyard walls behind building gaps. Use forked woody limbs + `alphaTest: 0.38` serrated leaf sprigs so sunlight penetrates tree crowns organically.

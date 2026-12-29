@@ -101,6 +101,39 @@ function smoothstep(a, b, x) {{
   const t = clamp01((x - a) / Math.max(1e-5, b - a));
   return t * t * (3 - 2 * t);
 }}
+function lerp(a, b, t) {{ return a + (b - a) * t; }}
+function smoothDamp(cur, target, speed, dt) {{
+  return cur + (target - cur) * (1.0 - Math.exp(-speed * Math.max(0, dt)));
+}}
+function organicCurve(u, ant = 0.16, over = 0.12) {{
+  const t = clamp01(u);
+  if (t < 0.2) return -ant * Math.sin((t / 0.2) * Math.PI * 0.5);
+  const m = (t - 0.2) / 0.8;
+  const ease = m * m * (3 - 2 * m);
+  return (-ant + (1.0 + ant) * ease) + Math.sin(m * Math.PI * 2.5) * Math.exp(-m * 4.0) * over;
+}}
+function applySquashStretch(obj, sy) {{
+  const y = Math.max(0.70, Math.min(1.35, sy));
+  const inv = 1.0 / Math.sqrt(y);
+  obj.scale.set(inv, y, inv);
+}}
+function createRoundedBoxGeo(w, h, d, r = 0.03, seg = 2) {{
+  const geo = new THREE.BoxGeometry(w, h, d, seg * 2 + 1, seg * 2 + 1, seg * 2 + 1);
+  const pos = geo.attributes.position;
+  const hx = Math.max(0, w * 0.5 - r), hy = Math.max(0, h * 0.5 - r), hz = Math.max(0, d * 0.5 - r);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {{
+    v.fromBufferAttribute(pos, i);
+    const cx = Math.max(-hx, Math.min(hx, v.x)), cy = Math.max(-hy, Math.min(hy, v.y)), cz = Math.max(-hz, Math.min(hz, v.z));
+    const dx = v.x - cx, dy = v.y - cy, dz = v.z - cz;
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-6) v.set(cx + (dx / len) * r, cy + (dy / len) * r, cz + (dz / len) * r);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }}
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}}
 
 async function init() {{
   const outCanvas = document.getElementById('stage');
@@ -373,6 +406,50 @@ def tool_audit_scene(args: dict) -> dict:
             warnings.append(
                 "Articulated character rig has ankle nodes without ankle.rotation.x articulation — "
                 "locked ankles make walking/running look robotic (add heel-strike & toe-off rocker pitch)."
+            )
+
+    # Guardrail Code Hooks ([RULE-001]..[RULE-004]): catch treadmill walking, plastic metal, plank sleeping, empty backgrounds
+    if re.search(r"\b(?:hip|thigh|leg)[LR]?\b[\s\S]{0,120}?Math\.sin", js) and not re.search(
+        r"(?:CatmullRomCurve3|getPointAt\(|\b(?:char\w*|character|hero|player|runner|person|actor|monk|boy|captain|guard\w*|root)\.position\.(?:set\(|x\s*=|z\s*=|copy\())",
+        js,
+    ):
+        warnings.append(
+            "[RULE-001] Treadmill locomotion risk: character legs swing with Math.sin without translating root/world position "
+            "(move character along a CatmullRomCurve3 or world path so background scrolls via camera parallax)."
+        )
+
+    for mm in re.finditer(r"metalness\s*:\s*(0\.[5-9]\d*|1(?:\.0+)?)", js):
+        ctx_win = js[max(0, mm.start() - 250):min(len(js), mm.end() + 250)]
+        if not any(k in ctx_win for k in ("roughnessMap", "bumpMap", "normalMap")):
+            warnings.append(
+                f"[RULE-003] Plastic-metal risk: high metalness ({mm.group(1)}) without correlated roughnessMap/bumpMap/normalMap "
+                "(generate scratched/hammered CanvasTexture maps + PMREM environment so metal looks real, not plastic)."
+            )
+            break
+
+    if re.search(r"\b(?:sleep|mattress|lieDown|recline)\b", js, re.IGNORECASE) and re.search(r"\bpelvis\b", js):
+        if not re.search(r"elbow\w*\.rotation", js):
+            warnings.append(
+                "[RULE-004] Plank-sleep risk: sleep transition found with pelvis rig but without elbow support articulation "
+                "(use 4-phase Sit -> Elbow Support Lean -> Swing Legs -> Horizontal Spine settle)."
+            )
+
+    if re.search(r"\b(?:knee[LR]?|hip[LR]?|pelvis|character)\b", js) and len(re.findall(r"new\s+THREE\.(?:Instanced)?Mesh\b", js)) < 5:
+        warnings.append(
+            "[RULE-002] Sparse-background risk: character scene has fewer than 5 Mesh/InstancedMesh builders — "
+            "ensure 3-layer environmental storytelling (foreground framing, Rule-of-Three clutter, interior rooms/doors & horizon)."
+        )
+
+    # Guardrail Code Hooks ([RULE-006]..[RULE-007]): drone spline arc-length sampling & mirror reflection FOV sync
+    if re.search(r"\bcam\w*Curve\s*\.\s*getPoint\s*\(", js):
+        warnings.append(
+            "[RULE-006] Uneven spline velocity: camCurve.getPoint() causes camera speed surging between uneven nodes — "
+            "use uniform arc-length camCurve.getPointAt(uCam) instead."
+        )
+    if re.search(r"\bcamera\.fov\s*=", js) and re.search(r"\breflCam\b", js):
+        if not re.search(r"\breflCam\.fov\s*=", js):
+            warnings.append(
+                "[RULE-006] Mirror reflection FOV mismatch: camera.fov animates dynamically without updating reflCam.fov = camera.fov."
             )
 
     if shutil.which("node"):
