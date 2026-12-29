@@ -40,6 +40,8 @@ def main():
         names = [t["name"] for t in tools["result"]["tools"]]
         assert set(names) == {
             "studio_scaffold_project",
+            "studio_plan_film_storyboard",
+            "studio_fetch_cc0_model",
             "studio_fetch_polyhaven_pbr",
             "studio_generate_audio_soundscape",
             "studio_audit_scene",
@@ -147,6 +149,7 @@ def main():
         }, req_id=11)
         hyb_data = json.loads(hyb_res["result"]["content"][0]["text"])
         assert hyb_data["characters2d_bundled"] is True, f"Expected characters2d.js bundled: {hyb_data}"
+        assert hyb_data["studio_kit_bundled"] is True and hyb_data["character_mode"] == "character360", f"Expected full studio kit: {hyb_data}"
         assert hyb_data["style_mode"] == "hybrid_2d_in_3d" and hyb_data["aspect"] == "16:9" and hyb_data["fps"] == 25
         audit_hyb = rpc(proc, "tools/call", {
             "name": "studio_audit_scene",
@@ -154,6 +157,48 @@ def main():
         }, req_id=12)
         audit_hyb_data = json.loads(audit_hyb["result"]["content"][0]["text"])
         assert audit_hyb_data["ok"] is True and not audit_hyb_data["warnings"], f"Expected clean hybrid audit, got: {audit_hyb_data}"
+
+        # 4f2. Director Blueprint validator passes valid storyboard and rejects blocked portals & boxy vehicles
+        bp_good = {
+            "title": "Blueprint Test",
+            "locations": [{"id": "loc_a", "kind": "exterior_street", "portals": [{"id": "door_1", "leads_to": "loc_b"}]}, {"id": "loc_b", "kind": "interior"}],
+            "assets": [{"id": "car_1", "kind": "vehicle", "builder": "procedural_loft"}],
+            "shots": [{"id": "s1", "shot_type": "establishing_ws", "location_id": "loc_a", "t_start": 0.0, "t_end": 4.0, "lens_mm": 24, "fg_layer": "curb", "mg_layer": "hero", "bg_layer": "skyline", "time_mode": "realtime", "action": "walk"}],
+        }
+        bp_ok = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_good}}, req_id=16)
+        bp_ok_data = json.loads(bp_ok["result"]["content"][0]["text"])
+        assert bp_ok_data["ok"] is True and os.path.isfile(bp_ok_data["blueprint_path"]), f"Expected valid blueprint: {bp_ok_data}"
+
+        bp_bad = {
+            "title": "Bad Blueprint",
+            "locations": [{"id": "loc_a", "kind": "interior", "portals": [{"id": "door_1", "leads_to": "wall"}]}],
+            "assets": [{"id": "car_1", "kind": "vehicle", "builder": "extrude"}],
+            "shots": [{"id": "s1", "shot_type": "bad_type", "location_id": "missing_loc", "t_start": 2.0, "t_end": 1.0, "fg_layer": "", "mg_layer": "hero", "bg_layer": "", "action": "stand"}],
+        }
+        bp_fail = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_bad}}, req_id=17)
+        bp_fail_data = json.loads(bp_fail["result"]["content"][0]["text"])
+        assert bp_fail_data["ok"] is False and len(bp_fail_data["errors"]) >= 5, f"Expected blueprint rejections: {bp_fail_data}"
+
+        # 4f3. Audit catches [RULE-012], [RULE-013], [RULE-014], [RULE-015]
+        r12_dir = os.path.join(tmp, "r12_reel")
+        shutil.copytree(proj, r12_dir)
+        with open(os.path.join(r12_dir, "index.html"), "r", encoding="utf-8") as f:
+            ih = f.read().replace('content="5.0"', 'content="30.0"')
+        with open(os.path.join(r12_dir, "index.html"), "w", encoding="utf-8") as f:
+            f.write(ih)
+        with open(os.path.join(r12_dir, "app.js"), "r", encoding="utf-8") as f:
+            r12_src = f.read().replace("FogExp2", "NoFog")
+        with open(os.path.join(r12_dir, "app.js"), "w", encoding="utf-8") as f:
+            f.write(
+                r12_src
+                + "\nfunction makeCar() { return new THREE.ExtrudeGeometry(); }\n"
+                "const secA = (totalMins * 60) % 60;\n"
+                "const street = new THREE.Group();\n"
+            )
+        r12_aud = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": r12_dir}}, req_id=18)
+        r12_data = json.loads(r12_aud["result"]["content"][0]["text"])
+        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]"):
+            assert any(rule in w for w in r12_data["warnings"]), f"Expected {rule} warning, got: {r12_data}"
 
         # 4g. Audit catches [RULE-008], [RULE-009], [RULE-010], [RULE-011]
         hyb_bad = os.path.join(tmp, "hybrid_bad")

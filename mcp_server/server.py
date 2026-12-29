@@ -22,8 +22,29 @@ import wave
 import zipfile
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VENDOR_THREE = os.path.join(REPO_ROOT, "vendor", "three.module.js")
-VENDOR_CHARS2D = os.path.join(REPO_ROOT, "vendor", "characters2d.js")
+VENDOR_DIR = os.path.join(REPO_ROOT, "vendor")
+VENDOR_THREE = os.path.join(VENDOR_DIR, "three.module.js")
+VENDOR_CHARS2D = os.path.join(VENDOR_DIR, "characters2d.js")
+STUDIO_KIT_MODULES = (
+    "characters2d.js",
+    "character360.js",
+    "world_enclosure.js",
+    "vehicles3d.js",
+    "scene_validator.js",
+    "asset_loader.js",
+    "GLTFLoader.js",
+    "BufferGeometryUtils.js",
+    "meshopt_decoder.module.js",
+)
+VALID_SHOT_TYPES = {
+    "establishing_ws",
+    "action_ms",
+    "ots",
+    "reaction_cu",
+    "insert_ecu",
+    "climax_low",
+    "resolution_ws",
+}
 
 
 def _http_json(url: str) -> dict:
@@ -56,17 +77,36 @@ def tool_scaffold_project(args: dict) -> dict:
     prev_w, prev_h = (1280, 720) if aspect == "16:9" else (720, 1280)
     cam_aspect = "16 / 9" if aspect == "16:9" else "9 / 16"
     include_chars2d = bool(args.get("include_characters2d", style_mode == "hybrid_2d_in_3d"))
+    include_studio_kit = bool(args.get("include_studio_kit", style_mode == "hybrid_2d_in_3d"))
+    character_mode = args.get("character_mode", "character360" if style_mode == "hybrid_2d_in_3d" else "none")
+    if character_mode not in ("character360", "billboard2d", "none"):
+        raise ValueError(f"Unsupported character_mode: {character_mode!r}")
 
     os.makedirs(os.path.join(project_dir, "vendor"), exist_ok=True)
     os.makedirs(os.path.join(project_dir, "textures"), exist_ok=True)
+    if include_studio_kit:
+        os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
 
     three_dst = os.path.join(project_dir, "vendor", "three.module.js")
     if os.path.isfile(VENDOR_THREE) and not os.path.exists(three_dst):
         shutil.copy2(VENDOR_THREE, three_dst)
 
+    bundled_modules = []
+    if include_studio_kit:
+        for mod in STUDIO_KIT_MODULES:
+            src = os.path.join(VENDOR_DIR, mod)
+            dst = os.path.join(project_dir, "vendor", mod)
+            if os.path.isfile(src) and (not os.path.exists(dst) or args.get("overwrite", False)):
+                shutil.copy2(src, dst)
+            if os.path.isfile(dst):
+                bundled_modules.append(f"vendor/{mod}")
+    elif include_chars2d:
+        chars2d_dst = os.path.join(project_dir, "vendor", "characters2d.js")
+        if os.path.isfile(VENDOR_CHARS2D) and (not os.path.exists(chars2d_dst) or args.get("overwrite", False)):
+            shutil.copy2(VENDOR_CHARS2D, chars2d_dst)
+        if os.path.isfile(chars2d_dst):
+            bundled_modules.append("vendor/characters2d.js")
     chars2d_dst = os.path.join(project_dir, "vendor", "characters2d.js")
-    if include_chars2d and os.path.isfile(VENDOR_CHARS2D) and (not os.path.exists(chars2d_dst) or args.get("overwrite", False)):
-        shutil.copy2(VENDOR_CHARS2D, chars2d_dst)
 
     bg_hex = "#e9dcc9" if style_mode == "hybrid_2d_in_3d" else "#07111e"
     index_html = f"""<!DOCTYPE html>
@@ -111,7 +151,145 @@ window.seekTo = function(tSec, fi, w, h) {{
         f.write(index_html)
 
     if style_mode == "hybrid_2d_in_3d":
-        app_js = f"""import * as THREE from './vendor/three.module.js';
+        if character_mode == "character360" and include_studio_kit:
+            app_js = f"""import * as THREE from './vendor/three.module.js';
+import {{
+  makeContactShadowTexture,
+  makeBlurredCopy,
+  smoothstep,
+}} from './vendor/characters2d.js';
+import {{ createCharacter360Billboard }} from './vendor/character360.js';
+import {{
+  createAtmosphericSkyDome,
+  applyMatchedHorizonFog,
+  createHorizonSilhouetteRing,
+  scatterInstancedRing,
+}} from './vendor/world_enclosure.js';
+import {{ createSceneValidator }} from './vendor/scene_validator.js';
+
+const DURATION = {duration_sec};
+
+async function init() {{
+  const outCanvas = document.getElementById('stage');
+  const outCtx = outCanvas.getContext('2d');
+  const glCanvas = document.createElement('canvas');
+  const blurCanvas = document.createElement('canvas');
+  const renderer = new THREE.WebGLRenderer({{
+    canvas: glCanvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+    powerPreference: 'high-performance',
+  }});
+  renderer.setPixelRatio(1);
+  // Hybrid 2D-in-3D uses NoToneMapping + toneMapped:false so character & pastel hues match Canvas2D exactly
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 4);
+
+  const scene = new THREE.Scene();
+  const sky = createAtmosphericSkyDome(THREE, {{ mood: 'morning' }});
+  scene.add(sky.mesh);
+  applyMatchedHorizonFog(THREE, scene, sky.horizonColor, 0.0085);
+  const horizon = createHorizonSilhouetteRing(THREE, {{ preset: 'hills_trees', maxAniso }});
+  scene.add(horizon.mesh);
+
+  // Instanced perimeter set-dressing ring keeps every camera angle grounded (zero empty void!)
+  const ringGeo = new THREE.CylinderGeometry(0.35, 0.55, 2.2, 8);
+  ringGeo.translate(0, 1.1, 0);
+  const ringMat = new THREE.MeshBasicMaterial({{ color: '#6b9463', toneMapped: false }});
+  scene.add(scatterInstancedRing(THREE, {{ geometry: ringGeo, material: ringMat, count: 28, minRadius: 12, maxRadius: 42 }}));
+
+  const camera = new THREE.PerspectiveCamera(44, {cam_aspect}, 0.2, 240);
+
+  // Generic outdoor stage floor (add your architecture/CC0 .glb props/vehicles here)
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(180, 180),
+    new THREE.MeshBasicMaterial({{ color: '#9ec47c', toneMapped: false }})
+  );
+  ground.rotation.x = -Math.PI * 0.5;
+  ground.name = 'ground';
+  scene.add(ground);
+
+  const heroShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.5, 0.72),
+    new THREE.MeshBasicMaterial({{
+      map: makeContactShadowTexture(THREE, maxAniso),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    }})
+  );
+  heroShadow.rotation.x = -Math.PI * 0.5;
+  heroShadow.position.set(0, 0.015, 0);
+  scene.add(heroShadow);
+
+  // True 360° 5-view / 8-direction atan2 turnaround 2D character inside 3D space
+  const hero = createCharacter360Billboard(THREE, {{
+    width: 1.9,
+    height: 2.4,
+    canvasW: 768,
+    canvasH: 960,
+    maxAniso,
+    forwardYaw: 0,
+  }});
+  hero.mesh.name = 'hero';
+  hero.mesh.position.set(0, 1.12, 0);
+  scene.add(hero.mesh);
+
+  const validator = createSceneValidator(THREE);
+  window.__validateScene = () => validator.validate({{
+    actors: [hero.mesh],
+    grounds: [ground],
+    heroes: [hero.mesh],
+    camera,
+    stageCanvas: outCanvas,
+  }});
+
+  let lastW = 0, lastH = 0;
+  function renderAtTime(fi, tSec, reqW, reqH) {{
+    const w = Math.max(128, reqW || outCanvas.clientWidth || {prev_w});
+    const h = Math.max(128, reqH || outCanvas.clientHeight || {prev_h});
+    const t = Math.max(0, Math.min(DURATION, tSec || 0));
+    const u = t / DURATION;
+    if (w !== lastW || h !== lastH) {{
+      lastW = w; lastH = h;
+      renderer.setSize(w, h, false);
+    }}
+
+    // Full 360° camera orbit showcases front -> 3/4 -> side -> 3/4 back -> back!
+    const orbit = u * Math.PI * 2.0;
+    camera.position.set(Math.sin(orbit) * 5.2, 1.85, Math.cos(orbit) * 5.2);
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+    camera.lookAt(0, 1.2, 0);
+    horizon.followCameraXZ(camera);
+
+    const blink = (t % 3.2) > 3.06 ? 1 : 0;
+    hero.update(camera, {{ pose: 'walk', phase: t * 6.0, expr: 'happy', blink }});
+
+    renderer.render(scene, camera);
+    outCanvas.width = w; outCanvas.height = h;
+    outCtx.clearRect(0, 0, w, h);
+    const bgBlurPx = 0;
+    const src = bgBlurPx > 0.4 ? makeBlurredCopy(glCanvas, w, h, bgBlurPx, blurCanvas) : glCanvas;
+    outCtx.drawImage(src, 0, 0, w, h);
+  }}
+
+  window.__studioRenderAt = renderAtTime;
+  window.__toonforgeReady = true;
+  if (window.__pendingFrame) {{
+    const a = window.__pendingFrame;
+    window.__pendingFrame = null;
+    renderAtTime(...a);
+  }} else {{
+    renderAtTime(0, 0, outCanvas.clientWidth || {prev_w}, outCanvas.clientHeight || {prev_h});
+  }}
+}}
+
+init();
+"""
+        else:
+            app_js = f"""import * as THREE from './vendor/three.module.js';
 import {{
   createCharacterBillboard,
   drawVolumetricCharacter2D,
@@ -394,18 +572,135 @@ init();
         files_created.append("app.js")
     if os.path.isfile(three_dst):
         files_created.append("vendor/three.module.js")
-    if include_chars2d and os.path.isfile(chars2d_dst):
-        files_created.append("vendor/characters2d.js")
+    files_created.extend(bundled_modules)
 
     return {
         "project_dir": project_dir,
         "style_mode": style_mode,
+        "character_mode": character_mode,
         "aspect": aspect,
         "fps": fps,
+        "studio_kit_bundled": include_studio_kit and len(bundled_modules) >= len(STUDIO_KIT_MODULES),
         "files_created": files_created,
         "threejs_bundled": os.path.isfile(three_dst),
         "characters2d_bundled": os.path.isfile(chars2d_dst),
     }
+
+
+def tool_plan_film_storyboard(args: dict) -> dict:
+    """Validate and save a Pixar-style director_blueprint.json enforcing Shot Grammar, portals, 180° rule & background layers."""
+    project_dir = os.path.abspath(args["project_dir"])
+    bp = args.get("blueprint") or {}
+    errors = []
+    warnings = []
+
+    locations = bp.get("locations") or []
+    if not locations:
+        errors.append("blueprint.locations must define at least 1 spatial stage location.")
+    loc_ids = set()
+    for loc in locations:
+        lid = loc.get("id")
+        if not lid:
+            errors.append("Every location must include a unique string 'id'.")
+            continue
+        loc_ids.add(lid)
+        if not loc.get("kind"):
+            warnings.append(f"Location '{lid}' missing 'kind' (e.g., 'interior', 'exterior_street', 'exterior_nature').")
+        for portal in loc.get("portals") or []:
+            leads_to = str(portal.get("leads_to", "")).strip().lower()
+            if not leads_to or leads_to in ("wall", "blocked", "none", "void", "blank"):
+                errors.append(
+                    f"PORTAL_BLOCKED in '{lid}.{portal.get('id', 'portal')}': leads_to={leads_to!r} is invalid — declare a visible destination/exterior/room."
+                )
+
+    shots = bp.get("shots") or []
+    if not shots:
+        errors.append("blueprint.shots must define at least 1 directed shot.")
+    prev_end = -1.0
+    for idx, sh in enumerate(shots, 1):
+        st = sh.get("shot_type")
+        if st not in VALID_SHOT_TYPES:
+            errors.append(f"Shot {idx}: invalid shot_type={st!r} (valid: {sorted(VALID_SHOT_TYPES)}).")
+        lid = sh.get("location_id")
+        if lid not in loc_ids:
+            errors.append(f"Shot {idx}: location_id={lid!r} is not defined in locations[].")
+        t0 = sh.get("t_start")
+        t1 = sh.get("t_end")
+        if not isinstance(t0, (int, float)) or not isinstance(t1, (int, float)) or t1 <= t0:
+            errors.append(f"Shot {idx}: invalid time span t_start={t0!r}, t_end={t1!r}.")
+        else:
+            if prev_end >= 0 and t0 < prev_end - 0.05:
+                warnings.append(f"Shot {idx}: overlaps previous shot ({t0} < {prev_end}).")
+            prev_end = t1
+        if not isinstance(sh.get("lens_mm"), (int, float)) or sh.get("lens_mm") <= 0:
+            warnings.append(f"Shot {idx}: specify positive lens_mm (e.g. 24, 35, 50, 85).")
+        for layer in ("fg_layer", "mg_layer", "bg_layer", "action"):
+            if not str(sh.get(layer, "")).strip():
+                errors.append(f"Shot {idx}: missing required '{layer}' description (prevents empty background voids & vague blocking).")
+        if sh.get("time_mode", "realtime") not in ("realtime", "timelapse"):
+            errors.append(f"Shot {idx}: time_mode must be 'realtime' or 'timelapse'.")
+
+    for asset in bp.get("assets") or []:
+        btype = str(asset.get("builder", "")).lower()
+        kind = str(asset.get("kind", "")).lower()
+        if kind in ("vehicle", "car", "sedan", "suv", "truck") and btype in ("box", "extrude", "extrudegeometry"):
+            errors.append(
+                f"Asset '{asset.get('id', kind)}': boxy '{btype}' builder banned for vehicles — use 'glb' (CC0) or 'procedural_loft' (vendor/vehicles3d.js)."
+            )
+
+    if errors:
+        return {"ok": False, "errors": errors, "warnings": warnings}
+
+    os.makedirs(project_dir, exist_ok=True)
+    out_path = os.path.join(project_dir, "director_blueprint.json")
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(bp, f, indent=2, ensure_ascii=False)
+    return {
+        "ok": True,
+        "blueprint_path": out_path,
+        "locations_count": len(locations),
+        "shots_count": len(shots),
+        "warnings": warnings,
+    }
+
+
+def tool_fetch_cc0_model(args: dict) -> dict:
+    """Download an offline CC0 .glb/.gltf model into models/ with magic-byte verification & manifest.json tracking."""
+    models_dir = os.path.abspath(args["models_dir"])
+    url = str(args["url"]).strip()
+    filename = os.path.basename(args["filename"]).strip()
+    license_tag = str(args.get("license", "CC0")).strip()
+    max_bytes = int(float(args.get("max_mb", 15.0)) * 1024 * 1024)
+    if not filename.lower().endswith((".glb", ".gltf")):
+        raise ValueError("filename must end with .glb or .gltf")
+
+    os.makedirs(models_dir, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "AnimationStudio-MCP/2.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = r.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"Model exceeds max_mb limit ({max_bytes} bytes).")
+
+    if filename.lower().endswith(".glb"):
+        if len(data) < 12 or data[:4] != b"glTF":
+            raise ValueError("Downloaded file is not a valid binary GLB (missing glTF magic header).")
+    else:
+        parsed = json.loads(data.decode("utf-8"))
+        if "asset" not in parsed:
+            raise ValueError("Downloaded .gltf JSON missing required 'asset' field.")
+
+    dst = os.path.join(models_dir, filename)
+    with open(dst, "wb") as f:
+        f.write(data)
+
+    manifest_path = os.path.join(models_dir, "manifest.json")
+    manifest = json.load(open(manifest_path, "r", encoding="utf-8")) if os.path.isfile(manifest_path) else []
+    manifest = [m for m in manifest if m.get("file") != filename]
+    manifest.append({"file": filename, "url": url, "license": license_tag, "bytes": len(data)})
+    with open(manifest_path, "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+
+    return {"ok": True, "path": dst, "bytes": len(data), "license": license_tag, "manifest_path": manifest_path}
 
 
 def tool_fetch_polyhaven_pbr(args: dict) -> dict:
@@ -622,7 +917,7 @@ def tool_audit_scene(args: dict) -> dict:
                 "(use 4-phase Sit -> Elbow Support Lean -> Swing Legs -> Horizontal Spine settle)."
             )
 
-    if re.search(r"\b(?:knee[LR]?|hip[LR]?|pelvis|character)\b", js) and len(re.findall(r"new\s+THREE\.(?:Instanced)?Mesh\b", js)) < 5:
+    if re.search(r"\b(?:knee[LR]?|hip[LR]?|pelvis|character)\b", js) and len(re.findall(r"new\s+THREE\.(?:Instanced)?Mesh\b", js)) < 5 and "scatterInstancedRing" not in js:
         warnings.append(
             "[RULE-002] Sparse-background risk: character scene has fewer than 5 Mesh/InstancedMesh builders — "
             "ensure 3-layer environmental storytelling (foreground framing, Rule-of-Three clutter, interior rooms/doors & horizon)."
@@ -672,18 +967,52 @@ def tool_audit_scene(args: dict) -> dict:
             "(slow on Android WebView and prone to banding); blur on a 0.36x..0.72x offscreen canvas."
         )
 
-    chars2d_path = os.path.join(project_dir, "vendor", "characters2d.js")
-    if "vendor/characters2d.js" in js and not os.path.isfile(chars2d_path):
-        issues.append("app.js imports ./vendor/characters2d.js but the file is missing from vendor/.")
+    # Guardrail Code Hooks ([RULE-012]..[RULE-015]): lofted vehicles, real clock physics, zero-void horizon, director QA
+    if re.search(r"(?:car|sedan|suv|truck|vehicle)\w*[\s\S]{0,450}?ExtrudeGeometry", js, re.IGNORECASE) and "createProceduralVehicle" not in js:
+        warnings.append(
+            "[RULE-012] Boxy vehicle ExtrudeGeometry risk: replace flat extruded vehicles with createProceduralVehicle() "
+            "(vendor/vehicles3d.js lofting + recessed headlights) or an offline CC0 .glb model via vendor/asset_loader.js."
+        )
+
+    if re.search(r"\b(?:secA|secondHand|secHand)\b[\s\S]{0,160}?\b\w*Min\w*\s*\*\s*60\b", js) and "timelapse" not in js.lower():
+        warnings.append(
+            "[RULE-013] Physics-time clock trap: deriving second-hand rotation from accelerated totalMinutes * 60 makes it "
+            "spin unnaturally fast — drive second hands from real elapsed tSec unless explicit timelapse mode is declared."
+        )
+
+    is_outdoor = bool(re.search(r"\b(?:street|porch|city|neighborhood|park|outdoor|crossroads|houseFront)\b", js, re.IGNORECASE))
+    if is_outdoor and not any(k in js for k in ("createAtmosphericSkyDome", "createHorizonSilhouetteRing", "FogExp2", "world_enclosure")):
+        warnings.append(
+            "[RULE-014] Empty-void outdoor risk: outdoor scene lacks atmospheric sky dome, matched FogExp2, or 360° "
+            "horizon silhouette ring (import vendor/world_enclosure.js)."
+        )
+
+    dur_match = re.search(r'name=["\']duration["\']\s+content=["\']([0-9.]+)["\']', html)
+    if dur_match and float(dur_match.group(1)) >= 10.0:
+        bp_path = os.path.join(project_dir, "director_blueprint.json")
+        if not os.path.isfile(bp_path) and "scene_validator" not in js:
+            warnings.append(
+                "[RULE-015] Multi-shot continuity risk: reel >= 10s without director_blueprint.json or vendor/scene_validator.js "
+                "(plan shots/portals/layers via studio_plan_film_storyboard first)."
+            )
+
+    # Verify every imported ./vendor/*.js module exists and passes node --check
+    imported_vendor = sorted(set(re.findall(r"from\s+['\"]\./vendor/([a-zA-Z0-9._-]+\.js)['\"]", js)))
+    for mod in imported_vendor:
+        mp = os.path.join(project_dir, "vendor", mod)
+        if not os.path.isfile(mp):
+            issues.append(f"app.js imports ./vendor/{mod} but the file is missing from vendor/.")
 
     if shutil.which("node"):
         res = subprocess.run(["node", "--check", app_path], capture_output=True, text=True)
         if res.returncode != 0:
             issues.append(f"node --check failed: {res.stderr.strip()}")
-        if os.path.isfile(chars2d_path):
-            res2 = subprocess.run(["node", "--check", chars2d_path], capture_output=True, text=True)
-            if res2.returncode != 0:
-                issues.append(f"node --check vendor/characters2d.js failed: {res2.stderr.strip()}")
+        for mod in imported_vendor:
+            mp = os.path.join(project_dir, "vendor", mod)
+            if os.path.isfile(mp) and mod != "three.module.js":
+                rm = subprocess.run(["node", "--check", mp], capture_output=True, text=True)
+                if rm.returncode != 0:
+                    issues.append(f"node --check vendor/{mod} failed: {rm.stderr.strip()}")
 
     return {"ok": len(issues) == 0, "issues": issues, "warnings": warnings}
 
@@ -715,7 +1044,7 @@ def tool_package_toonforge_zip(args: dict) -> dict:
 TOOLS = [
     {
         "name": "studio_scaffold_project",
-        "description": "Create a new Three.js WebGL2 Short/Reel project (default photoreal_3d 9:16 with ACES + 2048px shadows, or hybrid_2d_in_3d with NoToneMapping + vendor/characters2d.js volumetric 2D rig) and ToonForge deterministic hooks.",
+        "description": "Create a new Three.js WebGL2 Short/Reel project (photoreal_3d or hybrid_2d_in_3d with 360° turnaround character360.js, zero-void world_enclosure.js, vehicles3d.js, scene_validator.js, offline GLTFLoader + MeshoptDecoder) and ToonForge deterministic hooks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -725,7 +1054,12 @@ TOOLS = [
                 "style_mode": {
                     "type": "string",
                     "enum": ["photoreal_3d", "hybrid_2d_in_3d"],
-                    "description": "Default 'photoreal_3d' keeps the full 3D PBR pipeline; 'hybrid_2d_in_3d' scaffolds a 3D world with volumetric 2D character cutouts and NoToneMapping.",
+                    "description": "Default 'photoreal_3d' keeps the full 3D PBR pipeline; 'hybrid_2d_in_3d' scaffolds a zero-void 3D world with 360° turnaround 2D characters and NoToneMapping.",
+                },
+                "character_mode": {
+                    "type": "string",
+                    "enum": ["character360", "billboard2d", "none"],
+                    "description": "Default 'character360' (Option A: 5-view / 8-direction atan2 turnaround) for hybrid_2d_in_3d.",
                 },
                 "aspect": {
                     "type": "string",
@@ -737,9 +1071,43 @@ TOOLS = [
                     "type": "boolean",
                     "description": "Bundle vendor/characters2d.js (defaults to true for hybrid_2d_in_3d, false for photoreal_3d).",
                 },
-                "overwrite": {"type": "boolean", "description": "Overwrite existing app.js (and characters2d.js) if present"},
+                "include_studio_kit": {
+                    "type": "boolean",
+                    "description": "Bundle full Studio Kit (character360, world_enclosure, vehicles3d, scene_validator, asset_loader, GLTFLoader, BufferGeometryUtils, MeshoptDecoder). Defaults true for hybrid_2d_in_3d.",
+                },
+                "overwrite": {"type": "boolean", "description": "Overwrite existing app.js and bundled vendor modules if present"},
             },
             "required": ["project_dir"],
+        },
+    },
+    {
+        "name": "studio_plan_film_storyboard",
+        "description": "Validate and write a Pixar-style director_blueprint.json enforcing Shot Grammar DSL, spatial locations, unblocked door/window portals, 180° rule, foreground/midground/background layers, non-boxy vehicle builders, and physics time_mode.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string", "description": "Absolute project directory to write director_blueprint.json into"},
+                "blueprint": {
+                    "type": "object",
+                    "description": "Director blueprint with locations[], shots[], and optional assets[] / props[].",
+                },
+            },
+            "required": ["project_dir", "blueprint"],
+        },
+    },
+    {
+        "name": "studio_fetch_cc0_model",
+        "description": "Download and verify a free CC0 .glb/.gltf 3D model into models/ (checks glTF magic bytes / JSON, enforces size cap, logs license in models/manifest.json) for offline ToonForge bundling.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "models_dir": {"type": "string", "description": "Absolute target models/ directory"},
+                "url": {"type": "string", "description": "Direct URL to a CC0/permissive .glb or .gltf asset"},
+                "filename": {"type": "string", "description": "Output filename ending in .glb or .gltf"},
+                "license": {"type": "string", "description": "License tag saved in manifest.json (default CC0)"},
+                "max_mb": {"type": "number", "description": "Max allowed file size in MB (default 15.0)"},
+            },
+            "required": ["models_dir", "url", "filename"],
         },
     },
     {
@@ -791,7 +1159,7 @@ TOOLS = [
     },
     {
         "name": "studio_package_toonforge_zip",
-        "description": "Audit and package a verified Three.js WebGL2 project (index.html, app.js, audio.m4a, vendor/ incl. three.module.js & optional characters2d.js, textures/) into an offline ToonForge-ready ZIP archive.",
+        "description": "Audit and package a verified Three.js WebGL2 project (index.html, app.js, director_blueprint.json, audio.m4a, vendor/, textures/, models/) into an offline ToonForge-ready ZIP archive.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -805,6 +1173,8 @@ TOOLS = [
 
 DISPATCH = {
     "studio_scaffold_project": tool_scaffold_project,
+    "studio_plan_film_storyboard": tool_plan_film_storyboard,
+    "studio_fetch_cc0_model": tool_fetch_cc0_model,
     "studio_fetch_polyhaven_pbr": tool_fetch_polyhaven_pbr,
     "studio_generate_audio_soundscape": tool_generate_audio_soundscape,
     "studio_audit_scene": tool_audit_scene,
