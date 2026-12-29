@@ -139,15 +139,19 @@ export function createReflectiveWater(THREE, opts = {}) {
 
 /**
  * Deterministic radial-alpha GPU particle system (THREE.Points — never square quads!).
- * mode: 'motes' (sunlit dust) | 'plume' (ballistic gravity fluid spray) | 'smoke' (soft rising haze)
+ * mode: 'motes' (motivated light-shaft dust ONLY — never blanket whole rooms/streets!)
+ *     | 'plume' (ballistic gravity fluid spray)
+ *     | 'smoke' (soft billowing translucent haze, zero polka dots)
  */
 export function createParticleSystem(THREE, opts = {}) {
   const {
-    count = 160,
+    count = opts.mode === 'smoke' ? 28 : 36,
     mode = 'motes',
-    color = mode === 'plume' ? '#dceeff' : (mode === 'smoke' ? '#e6eaf0' : '#ffe8ad'),
-    spread = 8.0,
-    size = mode === 'smoke' ? 28.0 : (mode === 'plume' ? 8.0 : 4.5),
+    color = mode === 'plume' ? '#dceeff' : (mode === 'smoke' ? '#d8dde6' : '#ffe8ad'),
+    spread = mode === 'motes' ? 2.6 : 4.0,
+    bounds = null, // optional [bx, by, bz] light-shaft confinement box
+    size = mode === 'smoke' ? 88.0 : (mode === 'plume' ? 7.5 : 3.2),
+    opacity = mode === 'motes' ? 0.22 : (mode === 'smoke' ? 0.20 : 0.70),
     speed = 1.0,
     seed = 777,
   } = opts;
@@ -155,12 +159,15 @@ export function createParticleSystem(THREE, opts = {}) {
   let s = seed >>> 0;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
 
+  const bx = bounds ? bounds[0] : spread;
+  const by = bounds ? bounds[1] : (mode === 'motes' ? Math.min(2.6, spread * 0.7) : spread * 0.55);
+  const bz = bounds ? bounds[2] : spread;
   const basePos = new Float32Array(count * 3);
   const seeds = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
-    basePos[i * 3] = (rnd() - 0.5) * spread;
-    basePos[i * 3 + 1] = rnd() * spread * 0.55;
-    basePos[i * 3 + 2] = (rnd() - 0.5) * spread;
+    basePos[i * 3] = (rnd() - 0.5) * bx;
+    basePos[i * 3 + 1] = rnd() * by;
+    basePos[i * 3 + 2] = (rnd() - 0.5) * bz;
     seeds[i * 4] = rnd();
     seeds[i * 4 + 1] = rnd() * Math.PI * 2;
     seeds[i * 4 + 2] = 0.6 + rnd() * 1.4;
@@ -179,6 +186,7 @@ export function createParticleSystem(THREE, opts = {}) {
       uTime: { value: 0 },
       uColor: { value: new THREE.Color(color) },
       uSize: { value: size },
+      uOpacity: { value: opacity },
       uSpeed: { value: speed },
       uMode: { value: mode === 'plume' ? 1.0 : (mode === 'smoke' ? 2.0 : 0.0) },
     },
@@ -197,28 +205,30 @@ export function createParticleSystem(THREE, opts = {}) {
           float t = life * 1.35;
           p = vec3(cos(aSeed.y) * aSeed.z * t, aSeed.w * t - 4.905 * t * t, sin(aSeed.y) * aSeed.z * t);
         } else if (uMode >= 1.5) {
-          p.y = life * 3.2;
-          p.x += sin(uTime * 0.9 + aSeed.y) * 0.35 * life;
-          p.z += cos(uTime * 0.7 + aSeed.y) * 0.35 * life;
+          p.y = life * 2.4;
+          p.x += sin(uTime * 0.9 + aSeed.y) * 0.45 * life;
+          p.z += cos(uTime * 0.7 + aSeed.y) * 0.45 * life;
         } else {
-          p.x += sin(uTime * 0.5 + aSeed.y) * 0.45;
-          p.y += sin(uTime * 0.38 + aSeed.x * 6.28) * 0.35;
+          p.x += sin(uTime * 0.45 + aSeed.y) * 0.25;
+          p.y += sin(uTime * 0.32 + aSeed.x * 6.28) * 0.22;
         }
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp(uSize * (16.0 / max(1.0, -mv.z)), 1.5, 48.0);
+        gl_PointSize = clamp(uSize * (14.0 / max(1.0, -mv.z)) * (uMode >= 1.5 ? (0.8 + life * 1.2) : 1.0), 1.5, 110.0);
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
       uniform vec3 uColor;
+      uniform float uOpacity;
       uniform float uMode;
       varying float vLife;
       void main() {
         float d = length(gl_PointCoord - 0.5);
         if (d > 0.5) discard;
-        float soft = pow(max(0.0, 1.0 - d * 2.0), 1.8);
-        float fade = uMode > 0.5 ? sin(vLife * 3.14159265) : (0.55 + 0.45 * sin(vLife * 6.28318));
-        gl_FragColor = vec4(uColor, soft * fade * (uMode > 1.5 ? 0.52 : 0.78));
+        float fallExp = uMode >= 1.5 ? 2.4 : 1.9;
+        float soft = pow(max(0.0, 1.0 - d * 2.0), fallExp);
+        float fade = uMode > 0.5 ? sin(vLife * 3.14159265) : (0.50 + 0.50 * sin(vLife * 6.28318));
+        gl_FragColor = vec4(uColor, soft * fade * uOpacity);
       }
     `,
   });

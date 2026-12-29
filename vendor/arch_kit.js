@@ -34,11 +34,46 @@ export function createRoundedBox(THREE, w, h, d, r = 0.025, seg = 2) {
   return geo;
 }
 
+// Physical matte dielectric presets prevent shiny plastic floors, walls, grass, bark, brick, and roads
+// when scene.environment (PMREM HDRI) is active. Remember: Three.js multiplies roughness * roughnessMap.g!
+export const DIELECTRIC_PRESETS = {
+  plaster:   { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.08 },
+  brick:     { roughness: 0.95, metalness: 0.0, envMapIntensity: 0.08 },
+  concrete:  { roughness: 0.94, metalness: 0.0, envMapIntensity: 0.09 },
+  stucco:    { roughness: 0.95, metalness: 0.0, envMapIntensity: 0.08 },
+  fabric:    { roughness: 0.98, metalness: 0.0, envMapIntensity: 0.06 },
+  bark:      { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.07 },
+  soil:      { roughness: 0.97, metalness: 0.0, envMapIntensity: 0.06 },
+  grass:     { roughness: 0.96, metalness: 0.0, envMapIntensity: 0.08 },
+  asphalt:   { roughness: 0.93, metalness: 0.0, envMapIntensity: 0.12 },
+  stone:     { roughness: 0.92, metalness: 0.0, envMapIntensity: 0.12 },
+  cobble:    { roughness: 0.91, metalness: 0.0, envMapIntensity: 0.13 },
+  wood:      { roughness: 0.84, metalness: 0.0, envMapIntensity: 0.18 },
+  tile:      { roughness: 0.78, metalness: 0.0, envMapIntensity: 0.22 },
+  metal:     { roughness: 0.24, metalness: 0.90, envMapIntensity: 1.35 },
+  glass:     { roughness: 0.06, metalness: 0.15, envMapIntensity: 1.40 },
+  car_paint: { roughness: 0.16, metalness: 0.55, envMapIntensity: 1.45 },
+};
+
+/**
+ * Enforces realistic matte roughness & low HDRI env bounce on non-shiny materials.
+ * When roughnessMap is attached, keeps scalar roughness = 1.0 (never multiplies down to glossy plastic!).
+ */
+export function enforceDielectricMatte(mat, surfaceKind = 'plaster') {
+  if (!mat) return mat;
+  const preset = DIELECTRIC_PRESETS[surfaceKind] || DIELECTRIC_PRESETS.plaster;
+  mat.metalness = preset.metalness;
+  mat.roughness = mat.roughnessMap ? Math.max(1.0, preset.roughness) : preset.roughness;
+  mat.envMapIntensity = preset.envMapIntensity;
+  return mat;
+}
+
 function makeArchMat(THREE, opts = {}) {
   const {
     color = '#e4d6c2',
-    roughness = 0.84,
-    metalness = 0.0,
+    surfaceKind = 'plaster',
+    roughness = null,
+    metalness = null,
     styleMode = 'photoreal_3d',
     emissive = null,
     emissiveIntensity = 0,
@@ -47,10 +82,13 @@ function makeArchMat(THREE, opts = {}) {
   if (styleMode === 'illustrated_25d' && !pbrMaps) {
     return new THREE.MeshToonMaterial({ color });
   }
+  const preset = DIELECTRIC_PRESETS[surfaceKind] || DIELECTRIC_PRESETS.plaster;
+  const isMatte = preset.metalness < 0.2;
   const params = {
     color,
-    roughness: styleMode === 'stylized_3d' ? Math.max(0.58, roughness) : roughness,
-    metalness,
+    roughness: pbrMaps?.roughnessMap && isMatte ? 1.0 : (roughness ?? preset.roughness),
+    metalness: metalness ?? preset.metalness,
+    envMapIntensity: preset.envMapIntensity,
   };
   if (pbrMaps) {
     if (pbrMaps.map) params.map = pbrMaps.map;

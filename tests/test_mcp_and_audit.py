@@ -190,6 +190,20 @@ def main():
         bp_arc_data = json.loads(bp_arc["result"]["content"][0]["text"])
         assert bp_arc_data["ok"] is True and not any("[RULE-019]" in w for w in bp_arc_data["warnings"]), f"Did not expect [RULE-019] in lowpoly_arcade mode: {bp_arc_data}"
 
+        # Color-script continuity check ([RULE-023]): switching mood at same time_of_day warns unless time_jump/flashback!
+        bp_cs_bad = dict(bp_good, shots=[
+            dict(bp_good["shots"][0], lighting_mood="warm_morning", time_of_day="morning"),
+            dict(bp_good["shots"][1], lighting_mood="golden_hour", time_of_day="morning"),
+        ])
+        bp_cs_w = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_cs_bad}}, req_id=163)["result"]["content"][0]["text"])
+        assert any("[RULE-023]" in w for w in bp_cs_w["warnings"]), f"Expected [RULE-023] continuity warning: {bp_cs_w}"
+        bp_cs_ok = dict(bp_good, shots=[
+            dict(bp_good["shots"][0], lighting_mood="warm_morning", time_of_day="morning"),
+            dict(bp_good["shots"][1], lighting_mood="golden_hour", time_of_day="morning", time_jump=True),
+        ])
+        bp_cs_ok_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_cs_ok}}, req_id=164)["result"]["content"][0]["text"])
+        assert not any("[RULE-023]" in w for w in bp_cs_ok_d["warnings"]), f"Unexpected [RULE-023] with time_jump: {bp_cs_ok_d}"
+
         bp_bad = {
             "title": "Bad Blueprint",
             "style_bible": {"mode": "invalid_style"},
@@ -219,10 +233,14 @@ def main():
                 "const hero2 = createCharacter360Billboard(THREE); const wallT = 'concrete_diff.jpg';\n"
                 "const treeCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5), mat);\n"
                 "const kUrl = './models/kenney_car/sedan.glb'; const skyCfg = { rayMarchedClouds: false, enableSSAO: false };\n"
+                "scene.environment = env; const w = pbrMat(raw, 'plaster', 1, 1, 4, { roughness: 0.4 });\n"
+                "const bt = { bloomThreshold: 0.72 };\n"
+                "const mp = createParticleSystem(THREE, { mode: 'motes', count: 90, spread: 14 });\n"
+                "post.setColorScript('warm_morning'); post.setColorScript('golden_hour');\n"
             )
         r12_aud = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": r12_dir}}, req_id=18)
         r12_data = json.loads(r12_aud["result"]["content"][0]["text"])
-        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]", "[RULE-016]", "[RULE-017]", "[RULE-018]", "[RULE-019]", "[RULE-020]"):
+        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]", "[RULE-016]", "[RULE-017]", "[RULE-018]", "[RULE-019]", "[RULE-020]", "[RULE-021]", "[RULE-022]", "[RULE-023]"):
             assert any(rule in w for w in r12_data["warnings"]), f"Expected {rule} warning, got: {r12_data}"
 
         # 4f4. Verify [RULE-003] does not false-positive when pbrMat() helper attaches maps centrally

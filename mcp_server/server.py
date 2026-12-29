@@ -730,6 +730,17 @@ def tool_plan_film_storyboard(args: dict) -> dict:
                     warnings.append(
                         f"CUT_30_DEG_VIOLATION ({prev_sh.get('id', idx - 1)} -> {sh.get('id', idx)}): yaw delta {yaw_diff:.1f}° & dist ratio {dist_ratio:.2f}x (rotate >=30° or push in/out >=1.35x)."
                     )
+            # Color-script continuity lock: same-time shots MUST share one locked lighting_mood unless explicit time_jump/flashback!
+            prev_mood = str(prev_sh.get("lighting_mood", "")).strip()
+            cur_mood = str(sh.get("lighting_mood", "")).strip()
+            if prev_mood and cur_mood and prev_mood != cur_mood:
+                justified = bool(sh.get("time_jump") or sh.get("flashback") or prev_sh.get("flashback") or sh.get("mood_shift_reason"))
+                same_tod = prev_sh.get("time_of_day") == sh.get("time_of_day")
+                if not justified and same_tod:
+                    warnings.append(
+                        f"[RULE-023] COLOR_SCRIPT_CONTINUITY_VIOLATION ({prev_sh.get('id', idx - 1)} '{prev_mood}' -> {sh.get('id', idx)} '{cur_mood}'): "
+                        "keep ONE locked lighting_mood/color_script across same-time scenes unless explicit time_jump/flashback/mood_shift_reason is declared."
+                    )
 
     bp_mode = str((style_bible or {}).get("mode", "")).strip()
     for asset in bp.get("assets") or []:
@@ -1336,6 +1347,44 @@ def tool_audit_scene(args: dict) -> dict:
             "[RULE-020] Depth-aware SSAO/SSGI disabled in reel >= 8s — keep deterministic SSAO + 8-tap SSGI indirect bounce active for cinematic grounding."
         )
 
+    # Guardrail Code Hooks ([RULE-021]..[RULE-023]): Matte Dielectric Realism, Motivated Particles & Color-Script Lock
+    if "scene.environment" in js:
+        shiny_matte = re.search(
+            r"pbrMat\([^)]*['\"](?:plaster|brick|concrete|grass|bark|fabric|asphalt|stucco|soil)['\"][^)]*roughness\s*:\s*(0?\.[0-6]\d*)",
+            js,
+            re.IGNORECASE,
+        )
+        has_env_clamp = "envMapIntensity" in js or "enforceDielectricMatte" in js
+        if shiny_matte or (not has_env_clamp and re.search(r"pbrMat\([^)]*['\"](?:plaster|brick|concrete|grass|wood)['\"]", js, re.IGNORECASE)):
+            warnings.append(
+                "[RULE-021] Shiny-matte surface risk: matte dielectric material (plaster/brick/grass/wood/asphalt/fabric) lacks "
+                "roughness >= 0.78 + low envMapIntensity (0.06..0.22) or enforceDielectricMatte() while scene.environment is set (causes wet plastic shine!)."
+            )
+    bt_match = re.search(r"bloomThreshold\s*:\s*(0?\.\d+)", js)
+    if bt_match and float(bt_match.group(1)) < 0.95:
+        warnings.append(
+            f"[RULE-021] Low bloomThreshold ({bt_match.group(1)}) makes matte sunlit walls/floors/skin glow — keep bloomThreshold >= 1.04 so only HDR emissive lights bloom."
+        )
+
+    for pm in re.finditer(r"createParticleSystem\s*\([^)]*mode\s*:\s*['\"]motes['\"][^)]*\)", js):
+        call = pm.group(0)
+        cm = re.search(r"count\s*:\s*(\d+)", call)
+        sm = re.search(r"spread\s*:\s*([0-9.]+)", call)
+        has_bounds = "bounds" in call
+        if not has_bounds and ((cm and int(cm.group(1)) > 45) or (sm and float(sm.group(1)) > 6.0)):
+            warnings.append(
+                "[RULE-022] Unmotivated particle spam: 'motes' particles scattered wide/dense without a confined light-shaft 'bounds' box "
+                "(only spawn motes inside sunlit window beams, steam near kettles, or spray near water/tires)."
+            )
+            break
+
+    cs_presets = set(re.findall(r"setColorScript\s*\(\s*['\"]([a-zA-Z0-9_]+)['\"]\s*\)", js))
+    if len(cs_presets) >= 2 and not re.search(r"time_jump|timeJump|flashback|elapsed_jump|COLOR_SCRIPT_LOCK_OVERRIDE", js):
+        warnings.append(
+            f"[RULE-023] Color-script continuity risk: multiple post.setColorScript presets {sorted(cs_presets)} switched inside one video "
+            "without an explicit time_jump/flashback marker — keep ONE locked color script per time-of-day!"
+        )
+
     # Verify every imported ./vendor/*.js module exists and passes node --check
     imported_vendor = sorted(set(re.findall(r"from\s+['\"]\./vendor/([a-zA-Z0-9._-]+\.js)['\"]", js)))
     for mod in imported_vendor:
@@ -1577,7 +1626,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "2.1.0"},
+                "serverInfo": {"name": "animation-studio", "version": "2.2.0"},
             },
         }
     if method == "notifications/initialized":

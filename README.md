@@ -38,7 +38,7 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
      - `studio_fetch_cc0_model` — Downloads & verifies any direct CC0 `.glb`/`.gltf` URL into `models/` with `manifest.json` license tracking.
      - `studio_fetch_polyhaven_pbr` — Downloads real CC0 1K photogrammetry PBR texture packs from Poly Haven + Three.js `waternormals.jpg` + `sunset_sky_1k.jpg`.
      - `studio_generate_audio_soundscape` — Synthesizes 48kHz stereo `.m4a`/`.wav` ambient soundscapes (`waterfall`, `forest_wind`, `cinematic_drone`).
-     - `studio_audit_scene` — Static + syntax audit enforcing `[RULE-001]`..`[RULE-020]` (including Asset Quality Tier Gate blocking chunky Kenney kits outside `lowpoly_arcade`!) + auto-checking every imported `./vendor/*.js` module.
+     - `studio_audit_scene` — Static + syntax audit enforcing `[RULE-001]`..`[RULE-023]` (Asset Quality Tier Gate, Matte Dielectric Realism, Motivated Particles, Color-Script Continuity Lock) + auto-checking every imported `./vendor/*.js` module.
      - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
 
 ---

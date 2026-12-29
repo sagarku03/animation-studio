@@ -76,6 +76,7 @@ export function drawTurnaroundCharacter2D(ctx, cw, ch, cfg = {}) {
     hairLit = '#6a442d',
     hairBase = '#432818',
     hairDark = '#24130a',
+    hairSheen = 0.0,     // default matte natural hair (prevents glossy bowling-ball marble oval!)
     topLit = '#4893a5',
     topMid = '#2f7283',
     topDark = '#1c4a58',
@@ -289,14 +290,16 @@ export function drawTurnaroundCharacter2D(ctx, cw, ch, cfg = {}) {
       ctx.fillStyle = skinEdge; ctx.strokeStyle = ink; ctx.lineWidth = 7;
       ctx.beginPath(); ctx.ellipse(s * 144 * profileScaleX, 14, 22, 30, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
-    const hairBackG = ctx.createRadialGradient(-28, -50, 20, 0, 0, 178);
-    hairBackG.addColorStop(0.0, hairLit); hairBackG.addColorStop(0.55, hairBase); hairBackG.addColorStop(1.0, hairDark);
+    const hairBackG = ctx.createRadialGradient(-18, -42, 42, 0, 0, 195);
+    hairBackG.addColorStop(0.0, hairBase); hairBackG.addColorStop(0.68, hairBase); hairBackG.addColorStop(1.0, hairDark);
     const hbP = () => { ctx.beginPath(); ctx.ellipse(0, -10, 154 * (is3Q ? 0.96 : 1.0), 156, 0, 0, Math.PI * 2); };
     ctx.fillStyle = hairBackG; hbP(); ctx.fill();
-    strokeInnerVolumeAO(ctx, hbP, 'rgba(0,0,0,0.28)', 18, 20, 0, -4);
+    strokeInnerVolumeAO(ctx, hbP, 'rgba(0,0,0,0.22)', 16, 18, 0, -4);
     ctx.strokeStyle = ink; ctx.lineWidth = 8.5; hbP(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,224,190,0.18)';
-    ctx.beginPath(); ctx.ellipse(-28, -108, 66, 20, -0.18, 0, Math.PI * 2); ctx.fill();
+    if (hairSheen > 0.01) {
+      ctx.fillStyle = `rgba(255,224,190,${(0.10 * hairSheen).toFixed(3)})`;
+      ctx.beginPath(); ctx.ellipse(-24, -108, 62, 14, -0.15, 0, Math.PI * 2); ctx.fill();
+    }
   } else {
     // Ears
     if (isSide) {
@@ -339,8 +342,10 @@ export function drawTurnaroundCharacter2D(ctx, cw, ch, cfg = {}) {
       ctx.quadraticCurveTo(-126, -48, -148, -16);
     }
     ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,222,190,0.22)';
-    ctx.beginPath(); ctx.ellipse(-26, -132, 58, 18, -0.15, 0, Math.PI * 2); ctx.fill();
+    if (hairSheen > 0.01) {
+      ctx.fillStyle = `rgba(255,222,190,${(0.11 * hairSheen).toFixed(3)})`;
+      ctx.beginPath(); ctx.ellipse(-26, -132, 54, 13, -0.15, 0, Math.PI * 2); ctx.fill();
+    }
 
     // Eyes, brows, glasses & mouth shifted naturally with profile angle
     const eyeCoords = isSide ? [72] : [-48 + faceShiftX, 54 + faceShiftX * 0.65];
