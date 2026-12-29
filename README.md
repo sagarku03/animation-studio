@@ -18,12 +18,13 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 2. **Offline Zero-CDN Studio Kit (`vendor/`)**
    - `characters2d.js` — Volumetric 2D-in-3D character & pillowy shading kit.
    - `character360.js` — **True 360° 5-view / 8-direction `atan2` turnaround rig** (Front, 3/4 Front, Side, 3/4 Back, Back + mirror with hysteresis).
-   - `world_enclosure.js` — Atmospheric Sky Dome shader, horizon-matched `FogExp2`, multi-depth 360° skyline silhouette ring & `InstancedMesh` scatter ring.
-   - `arch_kit.js` — Depth-layered recessed windows, hollow 4-piece hinged doorways, balconies, awnings, curved gooseneck streetlamps, hooded gantry traffic signals & catenary utility wires.
+   - `world_enclosure.js` — **12-step 3D volumetric ray-marched cloud Sky Dome** (Beer-Lambert self-shadowing + Henyey-Greenstein rim scatter), horizon-matched `FogExp2`, multi-depth 360° skyline silhouette ring & `InstancedMesh` scatter ring.
+   - `arch_kit.js` — **Beveled `createRoundedBox` architecture**, optional Poly Haven PBR map hooks, HDR emissive practical lights, recessed windows, hollow 4-piece hinged doorways, balconies, awnings, curved gooseneck streetlamps, hooded gantry traffic signals & catenary utility wires.
    - `stylized_foliage.js` — Ghibli-style normal-bent layered foliage cards on curved forked trunks with deterministic wind sway.
+   - `water_fx.js` — Optional dispersive **FFT-style ocean swells**, Beer-Lambert refracted water + caustics + planar mirror `reflRT`, shallow-water ripples, and deterministic radial-alpha GPU `THREE.Points` particles (`motes` | `plume` | `smoke`).
    - `cinema_camera.js` — Lens-mm-to-FOV math, Rule-of-Thirds offset framing, deterministic Steadicam drift, foreground anchors & 30°-rule cut validator.
-   - `cinema_post.js` — Zero-dependency Three.js `r170` supersampled post-processor (2-pass bloom, luma FXAA-lite, split-tone Color Scripts, vignette, `'aces' | 'none'` tone mapping).
-   - `vehicles3d.js` — Offline fallback cross-section lofted vehicle builder with outward CCW winding, recessed clear-lens headlights & spinning alloy wheels.
+   - `cinema_post.js` — Full zero-dependency Three.js `r170` **`SSAA` + `DepthTexture` + deterministic 8-tap `SSAO` + 8-tap `SSGI` indirect bounce + 12-tap `Volumetric God Rays` + 2-pass Bloom + luma FXAA + split-tone `ACES` / `'none'` grading**.
+   - `vehicles3d.js` — **High-poly `36×28` Catmull-Rom subdivided clearcoat PBR vehicle sculptor** (beveled tires, brake discs/calipers, 10-spoke alloys, chrome beltline, slatted grille, HDR emissive LED headlights/taillights).
    - `scene_validator.js` — Automated runtime QA (`PORTAL_BLOCKED`, `FLOATING_OBJECT`/`SUNKEN_OBJECT`, `COLLISION`, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`, `DEAD_CENTER_MONOTONY`, `CUT_30_DEG_VIOLATION`, `STYLE_MISMATCH`, `PRIMITIVE_TREE_RISK`, plus top-down BEV previs).
    - `asset_loader.js` + exact Three.js `r170` `GLTFLoader.js`, `BufferGeometryUtils.js`, `meshopt_decoder.module.js` — Offline CC0 `.glb`/`.gltf` loading.
 3. **Zero-Dependency Python MCP Server ([`mcp_server/server.py`](mcp_server/server.py))**
@@ -37,7 +38,7 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
      - `studio_fetch_cc0_model` — Downloads & verifies any direct CC0 `.glb`/`.gltf` URL into `models/` with `manifest.json` license tracking.
      - `studio_fetch_polyhaven_pbr` — Downloads real CC0 1K photogrammetry PBR texture packs from Poly Haven + Three.js `waternormals.jpg` + `sunset_sky_1k.jpg`.
      - `studio_generate_audio_soundscape` — Synthesizes 48kHz stereo `.m4a`/`.wav` ambient soundscapes (`waterfall`, `forest_wind`, `cinematic_drone`).
-     - `studio_audit_scene` — Static + syntax audit enforcing `[RULE-001]`..`[RULE-018]` + auto-checking every imported `./vendor/*.js` module.
+     - `studio_audit_scene` — Static + syntax audit enforcing `[RULE-001]`..`[RULE-020]` (including Asset Quality Tier Gate blocking chunky Kenney kits outside `lowpoly_arcade`!) + auto-checking every imported `./vendor/*.js` module.
      - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
 
 ---

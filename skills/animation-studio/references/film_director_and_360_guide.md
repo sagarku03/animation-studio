@@ -88,4 +88,6 @@ Run these 4 passes sequentially before packaging any video:
 - **`[RULE-015]`** Multi-shot reels (`>= 10s`) require `director_blueprint.json` and/or `vendor/scene_validator.js`.
 - **`[RULE-016]`** No flat outlined 2D characters over raw noisy photogrammetry PBR textures without `cinema_post.js` color grading or stylized/toon harmonization.
 - **`[RULE-017]`** No sphere/dodecahedron broomstick trees — use `vendor/stylized_foliage.js` normal-bent leaf cards or CC0 `.glb` trees.
-- **`[RULE-018]`** Reels `>= 8s` require `vendor/cinema_post.js` (split-tone grading, bloom, vignette) and `vendor/cinema_camera.js` (`lensMmToFov`, `applyRuleOfThirds`, 30° cut checks).
+- **`[RULE-018]`** Reels `>= 8s` require `vendor/cinema_post.js` (SSAA, DepthTexture, SSAO, 8-tap SSGI, 12-tap God Rays, bloom, FXAA, split-tone grading) and `vendor/cinema_camera.js` (`lensMmToFov`, `applyRuleOfThirds`, 30° cut checks).
+- **`[RULE-019]`** Asset Quality Tier Gate: never use chunky low-poly Kenney `.glb` kits in `photoreal_3d` / `stylized_3d` / `illustrated_25d` cinematic reels — use Poly Haven `522` high-poly CC0 `.gltf` models, high-poly `36×28` clearcoat `vendor/vehicles3d.js`, and beveled PBR `vendor/arch_kit.js` (`lowpoly_arcade` mode only for Kenney!).
+- **`[RULE-020]`** Keep 12-step 3D volumetric ray-marched clouds (`world_enclosure.js`), deterministic SSAO, and 8-tap SSGI bounce active on cinematic reels `>= 8s`; add `vendor/water_fx.js` when scenes feature water, rain puddles, ocean swells, or ballistic plumes.

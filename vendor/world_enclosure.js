@@ -24,9 +24,10 @@ function makeSeededRng(seed = 1337) {
 
 export function createAtmosphericSkyDome(THREE, opts = {}) {
   const {
-    radius = 180,
+    radius = 210,
     mood = 'morning',
     sunDir = [0.55, 0.28, -0.78],
+    rayMarchedClouds = true,
   } = opts;
   const pal = typeof mood === 'string' ? (SKY_MOODS[mood] || SKY_MOODS.morning) : mood;
   const dir = new THREE.Vector3(...sunDir).normalize();
@@ -42,6 +43,7 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
       uSunColor: { value: new THREE.Color(pal.sun) },
       uSunDir: { value: dir },
       uTime: { value: 0 },
+      uVolumetric: { value: rayMarchedClouds ? 1.0 : 0.0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -58,47 +60,93 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
       uniform vec3 uSunColor;
       uniform vec3 uSunDir;
       uniform float uTime;
+      uniform float uVolumetric;
       varying vec3 vWorldDir;
 
-      float hash21(vec2 p) {
-        p = fract(p * vec2(123.34, 456.21));
-        p += dot(p, p + 45.32);
-        return fract(p.x * p.y);
+      float hash31(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
       }
-      float vnoise(vec2 p) {
-        vec2 i = floor(p);
-        vec2 f = fract(p);
+      float noise3(vec3 p) {
+        vec3 i = floor(p);
+        vec3 f = fract(p);
         f = f * f * (3.0 - 2.0 * f);
-        float a = hash21(i);
-        float b = hash21(i + vec2(1.0, 0.0));
-        float c = hash21(i + vec2(0.0, 1.0));
-        float d = hash21(i + vec2(1.0, 1.0));
-        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        float n000 = hash31(i + vec3(0,0,0));
+        float n100 = hash31(i + vec3(1,0,0));
+        float n010 = hash31(i + vec3(0,1,0));
+        float n110 = hash31(i + vec3(1,1,0));
+        float n001 = hash31(i + vec3(0,0,1));
+        float n101 = hash31(i + vec3(1,0,1));
+        float n011 = hash31(i + vec3(0,1,1));
+        float n111 = hash31(i + vec3(1,1,1));
+        return mix(
+          mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+          mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y),
+          f.z
+        );
+      }
+      float fbmCloud(vec3 p) {
+        float v = 0.0;
+        float a = 0.52;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise3(p);
+          p = p * 2.03 + vec3(1.7, 9.2, 4.1);
+          a *= 0.48;
+        }
+        return v;
+      }
+      float cloudDensity(vec3 pos) {
+        float alt = clamp((pos.y - 20.0) / 48.0, 0.0, 1.0);
+        float profile = smoothstep(0.0, 0.24, alt) * (1.0 - smoothstep(0.55, 1.0, alt));
+        vec3 q = pos * vec3(0.018, 0.042, 0.018) + vec3(uTime * 0.018, 0.0, uTime * 0.008);
+        return max(0.0, fbmCloud(q) - 0.50) * profile * 2.2;
       }
 
       void main() {
         vec3 d = normalize(vWorldDir);
+        vec3 sDir = normalize(uSunDir);
         float h = clamp(d.y, 0.0, 1.0);
         vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.28, h));
         col = mix(col, uZenith, smoothstep(0.24, 0.92, h));
 
-        float mu = max(0.0, dot(d, normalize(uSunDir)));
-        col += uSunColor * pow(mu, 18.0) * 0.42;
-        col += uSunColor * pow(mu, 320.0) * 0.90;
+        float mu = max(0.0, dot(d, sDir));
+        col += uSunColor * pow(mu, 22.0) * 0.36;
+        col += uSunColor * pow(mu, 320.0) * 0.95;
 
-        // Deterministic soft drifting cloud wisps (zero temporal shimmer!)
-        if (d.y > 0.03) {
-          vec2 cuv = (d.xz / max(0.18, d.y + 0.14)) * 0.9 + vec2(uTime * 0.008, 0.0);
-          float cl = vnoise(cuv * 1.4) * 0.65 + vnoise(cuv * 3.1 + 4.2) * 0.35;
-          float mask = smoothstep(0.54, 0.80, cl) * smoothstep(0.04, 0.22, d.y) * (1.0 - smoothstep(0.75, 0.98, d.y));
-          col = mix(col, mix(uHorizon, uSunColor, 0.72), mask * 0.48);
+        // 12-step 3D Volumetric Ray-Marched Cloud Slab (y = 20..68) with Beer-Lambert sun self-shadowing
+        if (uVolumetric > 0.5 && d.y > 0.04) {
+          float tMin = 20.0 / max(d.y, 0.045);
+          float tMax = 68.0 / max(d.y, 0.045);
+          float stepLen = (tMax - tMin) / 12.0;
+          float trans = 1.0;
+          vec3 cloudAcc = vec3(0.0);
+          float hg = 0.22 + 0.78 * pow(mu, 6.0);
+          vec3 shadowCol = mix(uZenith * 0.78, uMid * 0.65, 0.45);
+          vec3 litCol = mix(uHorizon, uSunColor, 0.72) * (1.0 + 0.42 * hg);
+          for (int i = 0; i < 12; i++) {
+            float t = tMin + (float(i) + 0.5) * stepLen;
+            vec3 pos = d * t;
+            float dens = cloudDensity(pos);
+            if (dens > 0.005) {
+              float occ = cloudDensity(pos + sDir * 6.0) * 1.6 + cloudDensity(pos + sDir * 14.0) * 0.9;
+              float sunT = exp(-occ * 2.1);
+              vec3 cCol = mix(shadowCol, litCol, sunT);
+              float alpha = 1.0 - exp(-dens * stepLen * 0.14);
+              cloudAcc += trans * cCol * alpha;
+              trans *= (1.0 - alpha);
+              if (trans < 0.03) break;
+            }
+          }
+          float horizonFade = smoothstep(0.04, 0.18, d.y) * (1.0 - smoothstep(0.84, 0.99, d.y));
+          col = mix(col, cloudAcc + col * trans, horizonFade);
         }
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
 
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 20), mat);
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 36, 22), mat);
   mesh.frustumCulled = false;
 
   function setMood(nextMood) {

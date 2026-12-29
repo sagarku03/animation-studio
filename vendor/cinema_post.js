@@ -1,57 +1,71 @@
-// Animation Studio — Zero-Dependency Cinema Post-Processing & Color-Script Pipeline
-// Pure ES module for Three.js r170 (zero CDN addon dependencies, zero temporal flicker).
-// Features:
-//   - Optional supersampled offscreen render target (ssScale 1.0..1.75) for razor-sharp diagonals
-//   - Half-res bright-extract + 2-pass separable Gaussian bloom (subtle halation, no milky wash)
-//   - Luma FXAA-lite edge smoothing pass
-//   - Split-Tone Color Script LUT grading (shadow/mid/highlight tint, contrast, saturation, exposure)
-//   - Tone mapping toggle ('aces' for 3D PBR | 'none' for hybrid_2d_in_3d Canvas2D color accuracy!)
-//   - Optical vignette (and zero uTime noise shimmer)
+// Animation Studio — Full Cinematic Offscreen Post-Processing Pipeline (v2.1)
+// Pure zero-dependency ES module for Three.js r170 (zero CDN addon dependencies, zero temporal flicker).
+// Implements shader_cookbook.md §§3 & 8 in real runnable WebGL2 GLSL:
+//   - Supersampled HalfFloat offscreen color target + DepthTexture (ssScale 1.0..2.0)
+//   - Deterministic 8-angle spiral SSAO (zero uTime noise shimmer!)
+//   - Deterministic 8-tap depth-gated SSGI indirect color bounce
+//   - 12-tap depth-occluded Volumetric God Rays (sun-aligned screen-space shafts)
+//   - Half-res bright-extract + 2-pass separable Gaussian Bloom
+//   - Luma FXAA directional edge smoothing (eliminates jagged diagonals without hardware MSAA)
+//   - ACES Filmic OR 'none' tone mapping (single linear -> sRGB encode)
+//   - Split-Tone Color Script grading + optical vignette
 
 export const COLOR_SCRIPTS = {
   warm_morning: {
     shadowTint: '#4f6482',
     midTint: '#fff7ea',
     highlightTint: '#ffd89e',
-    exposure: 1.03,
+    exposure: 1.04,
     contrast: 1.06,
     saturation: 1.08,
     bloomStrength: 0.20,
     bloomThreshold: 0.80,
     vignette: 0.22,
+    ssaoStrength: 0.34,
+    ssgiStrength: 0.085,
+    godRayStrength: 0.20,
   },
   golden_hour: {
     shadowTint: '#3e446b',
     midTint: '#ffe8d2',
     highlightTint: '#ffc475',
     exposure: 1.06,
-    contrast: 1.12,
+    contrast: 1.10,
     saturation: 1.14,
     bloomStrength: 0.26,
     bloomThreshold: 0.76,
-    vignette: 0.28,
+    vignette: 0.26,
+    ssaoStrength: 0.38,
+    ssgiStrength: 0.11,
+    godRayStrength: 0.28,
   },
   cool_mystery: {
-    shadowTint: '#253959',
-    midTint: '#d6e3f0',
+    shadowTint: '#2c4166',
+    midTint: '#dce8f5',
     highlightTint: '#b8d7f5',
-    exposure: 0.98,
-    contrast: 1.14,
-    saturation: 0.92,
+    exposure: 1.02,
+    contrast: 1.12,
+    saturation: 0.94,
     bloomStrength: 0.18,
     bloomThreshold: 0.82,
-    vignette: 0.34,
+    vignette: 0.30,
+    ssaoStrength: 0.42,
+    ssgiStrength: 0.075,
+    godRayStrength: 0.18,
   },
   twilight_teal_orange: {
     shadowTint: '#204a5c',
     midTint: '#f2e8df',
     highlightTint: '#ffb97a',
     exposure: 1.04,
-    contrast: 1.13,
+    contrast: 1.12,
     saturation: 1.10,
     bloomStrength: 0.25,
     bloomThreshold: 0.75,
-    vignette: 0.30,
+    vignette: 0.28,
+    ssaoStrength: 0.40,
+    ssgiStrength: 0.10,
+    godRayStrength: 0.26,
   },
   pastel_storybook: {
     shadowTint: '#7a7594',
@@ -63,6 +77,9 @@ export const COLOR_SCRIPTS = {
     bloomStrength: 0.14,
     bloomThreshold: 0.86,
     vignette: 0.14,
+    ssaoStrength: 0.20,
+    ssgiStrength: 0.06,
+    godRayStrength: 0.12,
   },
   neutral_clean: {
     shadowTint: '#808080',
@@ -74,6 +91,9 @@ export const COLOR_SCRIPTS = {
     bloomStrength: 0.10,
     bloomThreshold: 0.88,
     vignette: 0.10,
+    ssaoStrength: 0.24,
+    ssgiStrength: 0.05,
+    godRayStrength: 0.10,
   },
 };
 
@@ -88,27 +108,40 @@ const FULLSCREEN_VERT = `
 export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   const {
     colorScript = 'warm_morning',
-    toneMapping = 'aces', // 'aces' | 'none' (use 'none' for hybrid_2d_in_3d so 2D stickers keep exact hues)
-    ssScale = 1.25,       // 1.0..1.75 supersampled offscreen render scale
+    toneMapping = 'aces', // 'aces' | 'none'
+    ssScale = 1.5,        // 1.0..2.0 supersampled offscreen render target
     fxaa = true,
+    enableSSAO = true,
+    enableSSGI = true,
+    enableGodRays = true,
   } = opts;
 
-  const isWebGL2 = renderer.capabilities?.isWebGL2;
+  const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
   const rtType = isWebGL2 && renderer.extensions?.has('EXT_color_buffer_half_float')
     ? THREE.HalfFloatType
     : THREE.UnsignedByteType;
 
-  const makeRT = (w, h, withDepth = false) => new THREE.WebGLRenderTarget(
-    Math.max(4, w),
-    Math.max(4, h),
-    {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      type: rtType,
-      depthBuffer: withDepth,
-      stencilBuffer: false,
+  const makeRT = (w, h, withDepth = false) => {
+    const rt = new THREE.WebGLRenderTarget(
+      Math.max(4, w),
+      Math.max(4, h),
+      {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        type: rtType,
+        depthBuffer: withDepth,
+        stencilBuffer: false,
+      }
+    );
+    if (withDepth) {
+      const dt = new THREE.DepthTexture(Math.max(4, w), Math.max(4, h));
+      dt.type = isWebGL2 ? THREE.UnsignedIntType : THREE.UnsignedShortType;
+      dt.minFilter = THREE.NearestFilter;
+      dt.magFilter = THREE.NearestFilter;
+      rt.depthTexture = dt;
     }
-  );
+    return rt;
+  };
 
   let curW = 0, curH = 0;
   let sceneRT = makeRT(320, 568, true);
@@ -168,24 +201,37 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     depthWrite: false,
     uniforms: {
       tScene: { value: sceneRT.texture },
+      tDepth: { value: sceneRT.depthTexture },
       tBloom: { value: bloomA.texture },
       uTexel: { value: new THREE.Vector2(1 / 320, 1 / 568) },
+      uCamNear: { value: 0.2 },
+      uCamFar: { value: 240.0 },
+      uSunScreen: { value: new THREE.Vector2(0.75, 0.78) },
+      uSunVis: { value: 0.0 },
       uShadowTint: { value: new THREE.Color('#4f6482') },
       uMidTint: { value: new THREE.Color('#fff7ea') },
       uHighlightTint: { value: new THREE.Color('#ffd89e') },
-      uExposure: { value: 1.03 },
+      uExposure: { value: 1.04 },
       uContrast: { value: 1.06 },
       uSaturation: { value: 1.08 },
-      uBloomStrength: { value: 0.2 },
+      uBloomStrength: { value: 0.20 },
       uVignette: { value: 0.22 },
+      uSsaoStrength: { value: enableSSAO ? 0.34 : 0.0 },
+      uSsgiStrength: { value: enableSSGI ? 0.085 : 0.0 },
+      uGodRayStrength: { value: enableGodRays ? 0.20 : 0.0 },
       uUseAces: { value: toneMapping === 'aces' ? 1.0 : 0.0 },
       uUseFxaa: { value: fxaa ? 1.0 : 0.0 },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: `
       uniform sampler2D tScene;
+      uniform sampler2D tDepth;
       uniform sampler2D tBloom;
       uniform vec2 uTexel;
+      uniform float uCamNear;
+      uniform float uCamFar;
+      uniform vec2 uSunScreen;
+      uniform float uSunVis;
       uniform vec3 uShadowTint;
       uniform vec3 uMidTint;
       uniform vec3 uHighlightTint;
@@ -194,9 +240,18 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uniform float uSaturation;
       uniform float uBloomStrength;
       uniform float uVignette;
+      uniform float uSsaoStrength;
+      uniform float uSsgiStrength;
+      uniform float uGodRayStrength;
       uniform float uUseAces;
       uniform float uUseFxaa;
       varying vec2 vUv;
+
+      float readZ(vec2 uv) {
+        float d = texture2D(tDepth, clamp(uv, vec2(0.0), vec2(1.0))).x;
+        float ndc = d * 2.0 - 1.0;
+        return (2.0 * uCamNear * uCamFar) / max(1e-4, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
+      }
 
       vec3 acesFilm(vec3 x) {
         const float a = 2.51;
@@ -221,17 +276,66 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
         float lMin = min(lM, min(min(lN, lS), min(lE, lW)));
         float contrast = lMax - lMin;
         if (contrast < max(0.0312, lMax * 0.125)) return rgbM;
-
         vec2 dir = vec2(-((lN + lS) - 2.0 * lM), (lE + lW) - 2.0 * lM);
         float dLen = max(1e-4, length(dir));
-        dir = (dir / dLen) * uTexel * 0.85;
+        dir = (dir / dLen) * uTexel * 0.90;
         vec3 a = 0.5 * (texture2D(tScene, uv + dir * 0.5).rgb + texture2D(tScene, uv - dir * 0.5).rgb);
-        return mix(rgbM, a, clamp(contrast * 1.4, 0.0, 0.65));
+        return mix(rgbM, a, clamp(contrast * 1.45, 0.0, 0.65));
+      }
+
+      // Deterministic 8-angle spiral SSAO + depth-gated 8-tap SSGI indirect color bounce (zero temporal flicker!)
+      void computeSSAOandSSGI(vec2 uv, float z0, out float ao, out vec3 gi) {
+        ao = 1.0;
+        gi = vec3(0.0);
+        if (z0 > uCamFar * 0.72) return;
+        float aoRad = clamp(42.0 / max(z0, 3.0), 4.0, 16.0);
+        float giRad = clamp(90.0 / max(z0, 6.0), 8.0, 24.0);
+        float occ = 0.0;
+        vec3 bounce = vec3(0.0);
+        float wSum = 0.0;
+        for (int i = 0; i < 8; i++) {
+          float fi = float(i);
+          float ang = fi * 2.3999632 + 0.35; // golden angle
+          float rFrac = 0.45 + 0.55 * (fi / 7.0);
+          vec2 dir = vec2(cos(ang), sin(ang));
+          if (uSsaoStrength > 0.005) {
+            float zs = readZ(uv + dir * uTexel * aoRad * rFrac);
+            float dz = z0 - zs;
+            float rangeCheck = 1.0 - smoothstep(0.15, 2.2, abs(dz));
+            occ += smoothstep(0.04, 0.35, dz) * rangeCheck;
+          }
+          if (uSsgiStrength > 0.005) {
+            vec2 guv = clamp(uv + dir * uTexel * giRad * rFrac, vec2(0.0), vec2(1.0));
+            float zgi = readZ(guv);
+            float wt = 1.0 - smoothstep(2.0, 16.0, abs(zgi - z0));
+            bounce += texture2D(tScene, guv).rgb * wt;
+            wSum += wt;
+          }
+        }
+        ao = clamp(1.0 - (occ / 8.0) * uSsaoStrength * 1.45, 0.48, 1.0);
+        if (wSum > 1e-4) gi = (bounce / wSum) * uSsgiStrength;
+      }
+
+      // 12-tap depth-occluded Volumetric God Rays streaming from sun direction
+      vec3 computeGodRays(vec2 uv) {
+        if (uGodRayStrength <= 0.005 || uSunVis <= 0.01) return vec3(0.0);
+        vec2 delta = (uSunScreen - uv) / 12.0;
+        vec2 cuv = uv;
+        float rays = 0.0;
+        float decay = 1.0;
+        for (int i = 0; i < 12; i++) {
+          cuv += delta;
+          if (cuv.x < 0.0 || cuv.x > 1.0 || cuv.y < 0.0 || cuv.y > 1.0) break;
+          float z = readZ(cuv);
+          float skyMask = smoothstep(uCamFar * 0.58, uCamFar * 0.85, z);
+          rays += skyMask * decay;
+          decay *= 0.91;
+        }
+        return uHighlightTint * (rays / 12.0) * uGodRayStrength * uSunVis;
       }
 
       vec3 splitTone(vec3 col) {
         float l = clamp(lumaOf(col), 0.0, 1.0);
-        // Subtle filmic split-tone: lift shadows slightly toward shadowTint, warm highlights toward highlightTint
         vec3 sh = mix(vec3(1.0), uShadowTint / max(0.25, lumaOf(uShadowTint)), 0.14);
         vec3 hl = mix(vec3(1.0), uHighlightTint / max(0.25, lumaOf(uHighlightTint)), 0.16);
         float wSh = 1.0 - smoothstep(0.0, 0.52, l);
@@ -247,23 +351,25 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
       void main() {
         vec3 col = sampleFxaa(vUv);
+        float z0 = readZ(vUv);
+        float ao;
+        vec3 gi;
+        computeSSAOandSSGI(vUv, z0, ao, gi);
+        col = col * ao + gi;
+        col += computeGodRays(vUv);
+
         vec3 bloom = texture2D(tBloom, vUv).rgb;
         col = (col + bloom * uBloomStrength) * uExposure;
         if (uUseAces > 0.5) {
           col = acesFilm(col);
         }
-        // Three.js r170 outputs linear values into offscreen WebGLRenderTarget -> always encode linear -> sRGB once!
         col = linearToSrgb(clamp(col, 0.0, 1.0));
         col = splitTone(col);
 
-        // Contrast around mid-grey pivot
         col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
-
-        // Saturation control
         float gr = lumaOf(col);
         col = clamp(mix(vec3(gr), col, uSaturation), 0.0, 1.0);
 
-        // Smooth optical vignette
         vec2 dv = vUv - 0.5;
         float vig = 1.0 - dot(dv, dv) * 1.45 * uVignette;
         col *= clamp(vig, 0.45, 1.0);
@@ -277,6 +383,16 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   const blurScene = new THREE.Scene(); blurScene.add(new THREE.Mesh(quadGeo, blurMat));
   const gradeScene = new THREE.Scene(); gradeScene.add(new THREE.Mesh(quadGeo, gradeMat));
 
+  let sunWorldVec = null;
+  const tmpProj = new THREE.Vector3();
+  const tmpFwd = new THREE.Vector3();
+  const tmpToSun = new THREE.Vector3();
+
+  function setSunWorldPosition(pos) {
+    if (!pos) { sunWorldVec = null; return; }
+    sunWorldVec = pos.isVector3 ? pos.clone() : new THREE.Vector3(pos[0], pos[1], pos[2]);
+  }
+
   function setColorScript(presetOrObj) {
     const p = typeof presetOrObj === 'string'
       ? (COLOR_SCRIPTS[presetOrObj] || COLOR_SCRIPTS.warm_morning)
@@ -289,6 +405,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     gradeMat.uniforms.uSaturation.value = p.saturation;
     gradeMat.uniforms.uBloomStrength.value = p.bloomStrength;
     gradeMat.uniforms.uVignette.value = p.vignette;
+    gradeMat.uniforms.uSsaoStrength.value = enableSSAO ? (p.ssaoStrength ?? 0.32) : 0.0;
+    gradeMat.uniforms.uSsgiStrength.value = enableSSGI ? (p.ssgiStrength ?? 0.085) : 0.0;
+    gradeMat.uniforms.uGodRayStrength.value = enableGodRays ? (p.godRayStrength ?? 0.20) : 0.0;
     brightMat.uniforms.uThreshold.value = p.bloomThreshold;
     return p;
   }
@@ -296,8 +415,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   setColorScript(colorScript);
 
   function ensureSize(w, h) {
-    const rw = Math.max(128, Math.round(w * Math.max(1.0, Math.min(1.75, ssScale))));
-    const rh = Math.max(128, Math.round(h * Math.max(1.0, Math.min(1.75, ssScale))));
+    const scale = Math.max(1.0, Math.min(2.0, ssScale));
+    const rw = Math.max(128, Math.round(w * scale));
+    const rh = Math.max(128, Math.round(h * scale));
     if (rw === curW && rh === curH) return;
     curW = rw; curH = rh;
     sceneRT.setSize(rw, rh);
@@ -308,11 +428,26 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     gradeMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
   }
 
-  function render(scene, camera, w, h) {
+  function render(scene, camera, w, h, sunPosOverride = null) {
     ensureSize(w, h);
+    gradeMat.uniforms.uCamNear.value = camera.near || 0.2;
+    gradeMat.uniforms.uCamFar.value = camera.far || 240.0;
+
+    const sPos = sunPosOverride || sunWorldVec;
+    if (sPos && enableGodRays) {
+      const sv = sPos.isVector3 ? sPos : tmpToSun.set(sPos[0], sPos[1], sPos[2]);
+      camera.getWorldDirection(tmpFwd);
+      tmpToSun.subVectors(sv, camera.position).normalize();
+      const align = Math.max(0, tmpFwd.dot(tmpToSun));
+      tmpProj.copy(sv).project(camera);
+      gradeMat.uniforms.uSunScreen.value.set(tmpProj.x * 0.5 + 0.5, tmpProj.y * 0.5 + 0.5);
+      gradeMat.uniforms.uSunVis.value = Math.max(0, Math.min(1, align * 1.6));
+    } else {
+      gradeMat.uniforms.uSunVis.value = 0.0;
+    }
+
     const prevTarget = renderer.getRenderTarget();
     const prevTone = renderer.toneMapping;
-    // Render raw linear scene into offscreen RT (apply tone mapping once inside final grade pass)
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setRenderTarget(sceneRT);
     renderer.clear();
@@ -335,6 +470,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     }
 
     gradeMat.uniforms.tScene.value = sceneRT.texture;
+    gradeMat.uniforms.tDepth.value = sceneRT.depthTexture;
     gradeMat.uniforms.tBloom.value = bloomA.texture;
     renderer.setRenderTarget(prevTarget);
     renderer.render(gradeScene, orthoCam);
@@ -342,9 +478,10 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   }
 
   function dispose() {
+    sceneRT.depthTexture?.dispose();
     sceneRT.dispose(); bloomA.dispose(); bloomB.dispose();
     quadGeo.dispose(); brightMat.dispose(); blurMat.dispose(); gradeMat.dispose();
   }
 
-  return { render, setColorScript, dispose, COLOR_SCRIPTS };
+  return { render, setColorScript, setSunWorldPosition, dispose, COLOR_SCRIPTS };
 }

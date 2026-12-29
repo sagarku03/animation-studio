@@ -34,6 +34,7 @@ STUDIO_KIT_MODULES = (
     "cinema_post.js",
     "arch_kit.js",
     "stylized_foliage.js",
+    "water_fx.js",
     "scene_validator.js",
     "asset_loader.js",
     "GLTFLoader.js",
@@ -49,7 +50,7 @@ VALID_SHOT_TYPES = {
     "climax_low",
     "resolution_ws",
 }
-VALID_STYLE_BIBLE_MODES = {"stylized_3d", "illustrated_25d", "photoreal_3d"}
+VALID_STYLE_BIBLE_MODES = {"stylized_3d", "illustrated_25d", "photoreal_3d", "lowpoly_arcade"}
 VALID_COMPOSITIONS = {
     "rule_of_thirds_left",
     "rule_of_thirds_right",
@@ -730,16 +731,19 @@ def tool_plan_film_storyboard(args: dict) -> dict:
                         f"CUT_30_DEG_VIOLATION ({prev_sh.get('id', idx - 1)} -> {sh.get('id', idx)}): yaw delta {yaw_diff:.1f}° & dist ratio {dist_ratio:.2f}x (rotate >=30° or push in/out >=1.35x)."
                     )
 
+    bp_mode = str((style_bible or {}).get("mode", "")).strip()
     for asset in bp.get("assets") or []:
         btype = str(asset.get("builder", "")).lower()
         kind = str(asset.get("kind", "")).lower()
+        src = str(asset.get("source", "")).lower()
         if kind in ("vehicle", "car", "sedan", "suv", "truck") and btype in ("box", "extrude", "extrudegeometry"):
             errors.append(
-                f"Asset '{asset.get('id', kind)}': boxy '{btype}' builder banned for vehicles — use 'glb' (CC0) or 'procedural_loft' (vendor/vehicles3d.js)."
+                f"Asset '{asset.get('id', kind)}': boxy '{btype}' builder banned for vehicles — use high-poly subdivided 'procedural_loft' (vendor/vehicles3d.js v2.1) or a high-poly CC0 .glb."
             )
-        elif kind in ("vehicle", "car", "sedan", "suv", "truck") and btype == "procedural_loft":
+        if "kenney" in src and bp_mode != "lowpoly_arcade":
             warnings.append(
-                f"Asset '{asset.get('id', kind)}': 'procedural_loft' is an offline fallback — prefer real CC0 .glb assets via studio_search_cc0_assets + studio_fetch_cc0_kit_model (Kenney 'car' kit)."
+                f"[RULE-019] Low-poly asset mismatch on '{asset.get('id', kind)}' ({src}): Kenney kits look blocky/toy-like in '{bp_mode or 'cinematic'}' mode! "
+                "Prefer Poly Haven high-poly CC0 .gltf models (studio_fetch_polyhaven_model), high-poly vehicles3d.js, and beveled PBR arch_kit.js — or set style_bible.mode='lowpoly_arcade' intentionally."
             )
 
     if errors:
@@ -1287,7 +1291,8 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     if re.search(r"(?:tree|canopy|foliage|bush)\w*[\s\S]{0,220}?(?:DodecahedronGeometry|IcosahedronGeometry|SphereGeometry)", js, re.IGNORECASE):
-        if "stylized_foliage" not in js and "createStylizedTree" not in js and ".glb" not in js:
+        has_tree_glb = bool(re.search(r"(?:tree|pine|oak|fir|foliage)[^'\"\s]*\.(?:glb|gltf)", js, re.IGNORECASE))
+        if "stylized_foliage" not in js and "createStylizedTree" not in js and not has_tree_glb:
             warnings.append(
                 "[RULE-017] Broomstick-tree risk: primitive Sphere/Dodecahedron/Icosahedron foliage detected — "
                 "use createStylizedTree() (vendor/stylized_foliage.js normal-bent leaf cards) or CC0 .glb trees."
@@ -1306,6 +1311,30 @@ def tool_audit_scene(args: dict) -> dict:
                 f"[RULE-018] Cinema polish gap: reel >= 8s missing {', '.join(missing)} "
                 "(add split-tone color-script grading/bloom/vignette and Rule-of-Thirds/lens-mm camera grammar)."
             )
+
+    # Guardrail Code Hooks ([RULE-019]..[RULE-020]): Asset Quality Tier Gate & High-End Shader Stack
+    bp_path = os.path.join(project_dir, "director_blueprint.json")
+    bp_mode = ""
+    if os.path.isfile(bp_path):
+        try:
+            bp_json = json.load(open(bp_path, "r", encoding="utf-8"))
+            bp_mode = str((bp_json.get("style_bible") or {}).get("mode", "")).strip()
+        except Exception:
+            pass
+    if "models/kenney_" in js and bp_mode != "lowpoly_arcade":
+        warnings.append(
+            "[RULE-019] Low-poly Kenney kit detected in cinematic mode: Kenney assets produce chunky/blocky visuals! "
+            "Use Poly Haven high-poly CC0 .gltf models (studio_fetch_polyhaven_model), high-poly clearcoat vehicles3d.js, "
+            "and beveled PBR arch_kit.js — unless style_bible.mode is explicitly 'lowpoly_arcade'."
+        )
+    if dur_val >= 8.0 and is_outdoor and "rayMarchedClouds: false" in js:
+        warnings.append(
+            "[RULE-020] Flat sky clouds disabled (rayMarchedClouds: false) in outdoor reel >= 8s — keep 12-step 3D volumetric ray-marched clouds enabled."
+        )
+    if dur_val >= 8.0 and ("enableSSAO: false" in js or "enableSSGI: false" in js):
+        warnings.append(
+            "[RULE-020] Depth-aware SSAO/SSGI disabled in reel >= 8s — keep deterministic SSAO + 8-tap SSGI indirect bounce active for cinematic grounding."
+        )
 
     # Verify every imported ./vendor/*.js module exists and passes node --check
     imported_vendor = sorted(set(re.findall(r"from\s+['\"]\./vendor/([a-zA-Z0-9._-]+\.js)['\"]", js)))
@@ -1423,7 +1452,7 @@ TOOLS = [
     },
     {
         "name": "studio_search_cc0_assets",
-        "description": "Live discovery across Kenney's 50 CC0 3D .glb kits (shorepine/kenney mirror: car, city-suburban, city-commercial, city-roads, furniture, nature, etc.) and Poly Haven's 522 CC0 .gltf 3D models.",
+        "description": "Live discovery prioritizing Poly Haven's 522 HIGH-POLY photorealistic CC0 .gltf 3D models (furniture, props, lamps, plants, nature, rocks) for cinematic reels. Kenney's 50 low-poly .glb kits are also searchable ONLY for explicit 'lowpoly_arcade' projects.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -1548,7 +1577,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "2.0.0"},
+                "serverInfo": {"name": "animation-studio", "version": "2.1.0"},
             },
         }
     if method == "notifications/initialized":

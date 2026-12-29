@@ -179,11 +179,16 @@ def main():
         bp_jump = dict(bp_good, shots=[
             bp_good["shots"][0],
             dict(bp_good["shots"][1], camera_yaw_deg=10, camera_dist=7.2),
-        ], assets=[{"id": "car_1", "kind": "vehicle", "builder": "procedural_loft"}])
+        ], assets=[{"id": "car_1", "kind": "vehicle", "builder": "glb", "source": "models/kenney_car/sedan.glb"}])
         bp_jw = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_jump}}, req_id=161)
         bp_jw_data = json.loads(bp_jw["result"]["content"][0]["text"])
         assert bp_jw_data["ok"] is True and any("CUT_30_DEG_VIOLATION" in w for w in bp_jw_data["warnings"]), f"Expected 30-deg warning: {bp_jw_data}"
-        assert any("procedural_loft" in w for w in bp_jw_data["warnings"]), f"Expected CC0 GLB preference warning: {bp_jw_data}"
+        assert any("[RULE-019]" in w for w in bp_jw_data["warnings"]), f"Expected [RULE-019] Kenney low-poly warning in cinematic mode: {bp_jw_data}"
+
+        bp_arcade = dict(bp_good, style_bible={"mode": "lowpoly_arcade", "color_script": ["warm_morning"]}, assets=[{"id": "car_1", "kind": "vehicle", "builder": "glb", "source": "models/kenney_car/sedan.glb"}])
+        bp_arc = rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_arcade}}, req_id=162)
+        bp_arc_data = json.loads(bp_arc["result"]["content"][0]["text"])
+        assert bp_arc_data["ok"] is True and not any("[RULE-019]" in w for w in bp_arc_data["warnings"]), f"Did not expect [RULE-019] in lowpoly_arcade mode: {bp_arc_data}"
 
         bp_bad = {
             "title": "Bad Blueprint",
@@ -213,10 +218,11 @@ def main():
                 "const street = new THREE.Group();\n"
                 "const hero2 = createCharacter360Billboard(THREE); const wallT = 'concrete_diff.jpg';\n"
                 "const treeCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5), mat);\n"
+                "const kUrl = './models/kenney_car/sedan.glb'; const skyCfg = { rayMarchedClouds: false, enableSSAO: false };\n"
             )
         r12_aud = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": r12_dir}}, req_id=18)
         r12_data = json.loads(r12_aud["result"]["content"][0]["text"])
-        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]", "[RULE-016]", "[RULE-017]", "[RULE-018]"):
+        for rule in ("[RULE-012]", "[RULE-013]", "[RULE-014]", "[RULE-015]", "[RULE-016]", "[RULE-017]", "[RULE-018]", "[RULE-019]", "[RULE-020]"):
             assert any(rule in w for w in r12_data["warnings"]), f"Expected {rule} warning, got: {r12_data}"
 
         # 4f4. Verify [RULE-003] does not false-positive when pbrMat() helper attaches maps centrally

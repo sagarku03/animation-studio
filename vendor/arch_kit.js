@@ -7,18 +7,58 @@
 //   - Sloped shop awnings with scalloped valence & brackets
 //   - Curved gooseneck streetlamps & gantry traffic signals with hooded sun visors
 //   - Sagging catenary power/utility wires (QuadraticBezierCurve3 + TubeGeometry)
+//   - Beveled rounded-edge geometry (createRoundedBox) — zero sharp Lego Cube edges!
+//   - Optional Poly Haven PBR map hooks (map/normalMap/roughnessMap/aoMap) + HDR emissive Bloom fixtures
 //   - Cohesive styleMode materials ('stylized_3d' | 'illustrated_25d' | 'photoreal_3d')
 
+export function createRoundedBox(THREE, w, h, d, r = 0.025, seg = 2) {
+  const rad = Math.max(0.002, Math.min(r, w * 0.42, h * 0.42, d * 0.42));
+  const geo = new THREE.BoxGeometry(w, h, d, seg * 2 + 1, seg * 2 + 1, seg * 2 + 1);
+  const pos = geo.attributes.position;
+  const hx = Math.max(0, w * 0.5 - rad);
+  const hy = Math.max(0, h * 0.5 - rad);
+  const hz = Math.max(0, d * 0.5 - rad);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const cx = Math.max(-hx, Math.min(hx, x));
+    const cy = Math.max(-hy, Math.min(hy, y));
+    const cz = Math.max(-hz, Math.min(hz, z));
+    const dx = x - cx, dy = y - cy, dz = z - cz;
+    const len = Math.hypot(dx, dy, dz);
+    if (len > 1e-6) {
+      pos.setXYZ(i, cx + (dx / len) * rad, cy + (dy / len) * rad, cz + (dz / len) * rad);
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeArchMat(THREE, opts = {}) {
-  const { color = '#e4d6c2', roughness = 0.86, metalness = 0.0, styleMode = 'stylized_3d', emissive = null, emissiveIntensity = 0 } = opts;
-  if (styleMode === 'illustrated_25d') {
+  const {
+    color = '#e4d6c2',
+    roughness = 0.84,
+    metalness = 0.0,
+    styleMode = 'photoreal_3d',
+    emissive = null,
+    emissiveIntensity = 0,
+    pbrMaps = null,
+  } = opts;
+  if (styleMode === 'illustrated_25d' && !pbrMaps) {
     return new THREE.MeshToonMaterial({ color });
   }
-  const m = new THREE.MeshStandardMaterial({
+  const params = {
     color,
-    roughness: styleMode === 'stylized_3d' ? Math.max(0.68, roughness) : roughness,
+    roughness: styleMode === 'stylized_3d' ? Math.max(0.58, roughness) : roughness,
     metalness,
-  });
+  };
+  if (pbrMaps) {
+    if (pbrMaps.map) params.map = pbrMaps.map;
+    if (pbrMaps.normalMap) params.normalMap = pbrMaps.normalMap;
+    if (pbrMaps.roughnessMap) params.roughnessMap = pbrMaps.roughnessMap;
+    if (pbrMaps.aoMap) params.aoMap = pbrMaps.aoMap;
+  }
+  const m = new THREE.MeshStandardMaterial(params);
   if (emissive) {
     m.emissive = new THREE.Color(emissive);
     m.emissiveIntensity = emissiveIntensity;
@@ -47,11 +87,11 @@ export function createRecessedWindow(THREE, opts = {}) {
   const g = new THREE.Group();
   g.name = 'recessed_window';
 
-  const frameMat = makeArchMat(THREE, { color: frameColor, roughness: 0.72, styleMode });
-  const sillMat = makeArchMat(THREE, { color: sillColor, roughness: 0.88, styleMode });
+  const frameMat = makeArchMat(THREE, { color: frameColor, roughness: 0.68, styleMode });
+  const sillMat = makeArchMat(THREE, { color: sillColor, roughness: 0.82, styleMode });
   const glassMat = lit
-    ? new THREE.MeshBasicMaterial({ color: litColor, toneMapped: styleMode !== 'photoreal_3d' })
-    : new THREE.MeshStandardMaterial({ color: glassColor, roughness: 0.14, metalness: 0.18 });
+    ? new THREE.MeshStandardMaterial({ color: litColor, emissive: new THREE.Color(litColor), emissiveIntensity: 1.55, roughness: 0.18 })
+    : new THREE.MeshStandardMaterial({ color: glassColor, roughness: 0.10, metalness: 0.25 });
 
   // Inset backing glass (sits recessed behind wall trim so it reads with true parallax depth!)
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.14, height - 0.14), glassMat);
@@ -67,22 +107,22 @@ export function createRecessedWindow(THREE, opts = {}) {
     g.add(sj);
   }
 
-  // Outer 4-piece mitered trim casing
-  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.16, 0.11, 0.12), frameMat);
+  // Outer 4-piece beveled trim casing (zero sharp 90-degree Lego edges!)
+  const topTrim = new THREE.Mesh(createRoundedBox(THREE, width + 0.16, 0.11, 0.12, 0.018, 1), frameMat);
   topTrim.position.set(0, height * 0.5 + 0.055, 0.05);
   g.add(topTrim);
-  const lintel = new THREE.Mesh(new THREE.BoxGeometry(width + 0.28, 0.12, 0.19), sillMat);
-  lintel.position.set(0, height * 0.5 + 0.15, 0.08);
+  const lintel = new THREE.Mesh(createRoundedBox(THREE, width + 0.28, 0.13, 0.20, 0.024, 2), sillMat);
+  lintel.position.set(0, height * 0.5 + 0.155, 0.085);
   g.add(lintel);
 
   for (const sx of [-1, 1]) {
-    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.09, height, 0.10), frameMat);
+    const jamb = new THREE.Mesh(createRoundedBox(THREE, 0.09, height, 0.10, 0.015, 1), frameMat);
     jamb.position.set(sx * (width * 0.5 + 0.035), 0, 0.04);
     g.add(jamb);
   }
 
-  // Protruding sloped sill ledge
-  const sill = new THREE.Mesh(new THREE.BoxGeometry(width + 0.26, 0.11, 0.24), sillMat);
+  // Protruding sloped beveled sill ledge
+  const sill = new THREE.Mesh(createRoundedBox(THREE, width + 0.26, 0.11, 0.24, 0.022, 2), sillMat);
   sill.position.set(0, -height * 0.5 - 0.055, 0.10);
   sill.rotation.x = 0.07;
   g.add(sill);
@@ -246,7 +286,7 @@ export function createStreetLamp(THREE, opts = {}) {
   hood.position.set(0, height + 0.01, armReach);
   g.add(hood);
   const bulbMat = lit
-    ? new THREE.MeshBasicMaterial({ color: bulbColor, toneMapped: false })
+    ? new THREE.MeshStandardMaterial({ color: bulbColor, emissive: new THREE.Color(bulbColor), emissiveIntensity: 2.4, roughness: 0.15 })
     : makeArchMat(THREE, { color: '#dbe3eb', roughness: 0.2, styleMode });
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), bulbMat);
   bulb.position.set(0, height - 0.08, armReach);
@@ -340,12 +380,12 @@ export function createDetailedBuildingBlock(THREE, opts = {}) {
   const trimMat = makeArchMat(THREE, { color: trimColor, roughness: 0.78, styleMode });
   const plinthMat = makeArchMat(THREE, { color: plinthColor, roughness: 0.92, styleMode });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(width, totalH, depth), wallMat);
+  const body = new THREE.Mesh(createRoundedBox(THREE, width, totalH, depth, 0.08, 1), wallMat);
   body.position.y = totalH * 0.5;
   body.castShadow = true; body.receiveShadow = true;
   g.add(body);
 
-  const plinth = new THREE.Mesh(new THREE.BoxGeometry(width + 0.14, 0.55, depth + 0.14), plinthMat);
+  const plinth = new THREE.Mesh(createRoundedBox(THREE, width + 0.14, 0.55, depth + 0.14, 0.035, 1), plinthMat);
   plinth.position.y = 0.275; g.add(plinth);
 
   // Floor belt courses & recessed windows across front facade
