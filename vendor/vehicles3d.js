@@ -63,17 +63,18 @@ export function createLoftedBodyGeometry(THREE, stations) {
     const b0 = (s + 1) * ringPts;
     for (let i = 0; i < ringPts; i++) {
       const iNext = (i + 1) % ringPts;
-      indices.push(a0 + i, b0 + i, a0 + iNext);
-      indices.push(a0 + iNext, b0 + i, b0 + iNext);
+      // Outward CCW winding order for (+X, +Y, +Z) right-handed cross-section rings
+      indices.push(a0 + i, a0 + iNext, b0 + i);
+      indices.push(a0 + iNext, b0 + iNext, b0 + i);
     }
   }
 
-  // Cap rear & front cleanly
+  // Cap rear (-Z normal) & front (+Z normal) cleanly
   const rearCenterIdx = verts.length / 3;
   verts.push(0, (stations[0][4] + stations[0][6]) * 0.5, stations[0][0]);
   uvs.push(0.5, 0.5);
   for (let i = 0; i < ringPts; i++) {
-    indices.push(rearCenterIdx, (i + 1) % ringPts, i);
+    indices.push(rearCenterIdx, i, (i + 1) % ringPts);
   }
   const lastS = stations.length - 1;
   const lastBase = lastS * ringPts;
@@ -81,7 +82,7 @@ export function createLoftedBodyGeometry(THREE, stations) {
   verts.push(0, (stations[lastS][4] + stations[lastS][6]) * 0.5, stations[lastS][0]);
   uvs.push(0.5, 0.5);
   for (let i = 0; i < ringPts; i++) {
-    indices.push(frontCenterIdx, lastBase + i, lastBase + ((i + 1) % ringPts));
+    indices.push(frontCenterIdx, lastBase + ((i + 1) % ringPts), lastBase + i);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -196,21 +197,29 @@ export function createProceduralVehicle(THREE, opts = {}) {
   bodyMesh.castShadow = true; bodyMesh.receiveShadow = true;
   group.add(bodyMesh);
 
-  // Dark matte rocker panels / underbody skirt
+  // Dark matte underbody skirt (tucked cleanly beneath sculpted doors)
   const skirtMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.82, metalness: 0.15 });
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.16, 4.18), skirtMat);
+  const skirt = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.10, 4.06), skirtMat);
   skirt.position.set(0, 0.28, 0.02); group.add(skirt);
 
-  // Dark recessed glass greenhouse band + separate front/rear windshield sheen
+  // Flush dark tinted side windows + sloped front/rear windshields cleanly nested in cabin!
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: '#192a3d', roughness: 0.08, metalness: 0.25, clearcoat: 1.0,
+    color: '#1b314a', roughness: 0.08, metalness: 0.30, clearcoat: 1.0,
   });
-  const glassZ = bodyType === 'suv' ? [-1.55, 0.96] : [-0.95, 0.86];
-  const glassH = bodyType === 'suv' ? 0.56 : 0.42;
-  const glassY = bodyType === 'suv' ? 1.38 : 1.15;
-  const glassBox = new THREE.Mesh(new THREE.BoxGeometry(1.56, glassH, glassZ[1] - glassZ[0]), glassMat);
-  glassBox.position.set(0, glassY, (glassZ[0] + glassZ[1]) * 0.5);
-  group.add(glassBox);
+  const sideWinW = bodyType === 'suv' ? 1.80 : 1.62;
+  const sideWinZ = bodyType === 'suv' ? -0.45 : -0.10;
+  const sideWinL = bodyType === 'suv' ? 2.10 : 1.50;
+  const sideWinH = bodyType === 'suv' ? 0.42 : 0.34;
+  const sideWinY = bodyType === 'suv' ? 1.38 : 1.15;
+  const sideWins = new THREE.Mesh(new THREE.BoxGeometry(sideWinW, sideWinH, sideWinL), glassMat);
+  sideWins.position.set(0, sideWinY, sideWinZ);
+  group.add(sideWins);
+  const fWind = new THREE.Mesh(new THREE.PlaneGeometry(bodyType === 'suv' ? 1.36 : 1.24, bodyType === 'suv' ? 0.62 : 0.54), glassMat);
+  fWind.position.set(0, bodyType === 'suv' ? 1.44 : 1.19, bodyType === 'suv' ? 1.12 : 1.14);
+  fWind.rotation.x = -0.68; group.add(fWind);
+  const rWind = new THREE.Mesh(new THREE.PlaneGeometry(bodyType === 'suv' ? 1.34 : 1.18, bodyType === 'suv' ? 0.58 : 0.50), glassMat);
+  rWind.position.set(0, bodyType === 'suv' ? 1.44 : 1.20, bodyType === 'suv' ? -2.08 : -1.26);
+  rWind.rotation.x = Math.PI + 0.64; group.add(rWind);
 
   // Wing mirrors
   for (const sx of [-1, 1]) {
@@ -244,7 +253,7 @@ export function createProceduralVehicle(THREE, opts = {}) {
     pb.position.set(0, 0.38, bodyType === 'suv' ? -2.30 : -2.24); group.add(pb);
   }
 
-  // Wheel arches + 4 spinning alloy wheels (front pair pivots for steering!)
+  // Wheel arches (recessed inward so tires never clip black cylinders!) + 4 spinning alloy wheels
   const archMat = new THREE.MeshStandardMaterial({ color: '#14151a', roughness: 0.95 });
   const wheels = [];
   const frontSteerPivots = [];
@@ -254,9 +263,9 @@ export function createProceduralVehicle(THREE, opts = {}) {
     [-wheelTrack, wheelZRear,  false],
     [ wheelTrack, wheelZRear,  false],
   ]) {
-    const arch = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius + 0.08, wheelRadius + 0.08, 0.30, 18), archMat);
+    const arch = new THREE.Mesh(new THREE.CylinderGeometry(wheelRadius + 0.06, wheelRadius + 0.06, 0.18, 18), archMat);
     arch.rotation.z = Math.PI * 0.5;
-    arch.position.set(wx * 0.94, wheelRadius + 0.02, wz);
+    arch.position.set(wx * 0.80, wheelRadius + 0.02, wz);
     group.add(arch);
 
     const pivot = new THREE.Group();
