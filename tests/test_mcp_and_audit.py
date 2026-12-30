@@ -48,11 +48,14 @@ def main():
             "studio_fetch_polyhaven_pbr",
             "studio_generate_audio_soundscape",
             "studio_align_voice_pauses",
+            "studio_mix_audio_lufs",
             "studio_audit_scene",
+            "studio_verify_keyframes",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
+        assert init["result"]["serverInfo"]["version"] == "2.5.0"
 
-        # 1. Scaffold project
+        # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
         res = rpc(proc, "tools/call", {
             "name": "studio_scaffold_project",
@@ -60,6 +63,8 @@ def main():
         }, req_id=3)
         data = json.loads(res["result"]["content"][0]["text"])
         assert data["threejs_bundled"], "Expected vendor/three.module.js in scaffold"
+        assert data["studio_kit_bundled"] is True, f"Expected photoreal_3d Studio Kit parity: {data}"
+        assert data["characters2d_bundled"] is False, "photoreal_3d should not bundle characters2d.js by default"
 
         # 2. Generate audio soundscape + clean-room Karplus-Strong plucked music + pause aligner
         aud_res = rpc(proc, "tools/call", {
@@ -92,13 +97,44 @@ def main():
         assert al_res["ok"] is True and len(al_res["segments"]) == 2 and al_res["pauses_found"] >= 1, f"Align failed: {al_res}"
         assert al_res["segments"][0]["end"] <= al_res["segments"][1]["start"] and len(al_res["envelope"]) >= 40
 
+        if shutil.which("ffmpeg"):
+            mix_out = os.path.join(tmp, "mixed_lufs.m4a")
+            mix_res = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_mix_audio_lufs",
+                "arguments": {
+                    "output_path": mix_out,
+                    "voice_path": vo_wav,
+                    "music_path": os.path.join(proj, "music.wav"),
+                    "sfx": [{"path": os.path.join(proj, "audio.m4a"), "at_sec": 0.4, "gain_db": -6.0}],
+                    "target_lufs": -14.0,
+                    "duration_sec": 2.0,
+                },
+            }, req_id=43)["result"]["content"][0]["text"])
+            assert mix_res["ok"] is True and mix_res["bytes"] > 5000 and mix_res["sfx_count"] == 1, f"LUFS mix failed: {mix_res}"
+
         # 3. Audit good scaffold
         audit_ok = rpc(proc, "tools/call", {
             "name": "studio_audit_scene",
             "arguments": {"project_dir": proj},
         }, req_id=5)
         audit_data = json.loads(audit_ok["result"]["content"][0]["text"])
-        assert audit_data["ok"] is True, f"Audit failed unexpectedly: {audit_data}"
+        assert audit_data["ok"] is True and not audit_data["warnings"], f"Audit failed unexpectedly: {audit_data}"
+        assert audit_data["files_scanned"] >= 5, f"Expected recursive multi-file scan, got: {audit_data}"
+
+        # 3b. Recursive audit catches bugs inside imported local sub-modules & vendor drift
+        sub_dir = os.path.join(tmp, "sub_reel")
+        shutil.copytree(proj, sub_dir)
+        os.makedirs(os.path.join(sub_dir, "scenes"), exist_ok=True)
+        with open(os.path.join(sub_dir, "scenes", "extra.js"), "w", encoding="utf-8") as f:
+            f.write("export const bad = `smoothstep(1.0, 0.2, x)`;\nexport const nanV = Math.pow(1 - ny, 0.5);\n")
+        with open(os.path.join(sub_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nimport { bad } from './scenes/extra.js'; console.log(bad);\n")
+        with open(os.path.join(sub_dir, "vendor", "arch_kit.js"), "a", encoding="utf-8") as f:
+            f.write("\n// simulated stale drift\n")
+        sub_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": sub_dir}}, req_id=51)["result"]["content"][0]["text"])
+        assert sub_aud["ok"] is False and any("scenes/extra.js" in i for i in sub_aud["issues"]), f"Missed sub-module issue: {sub_aud}"
+        assert any("scenes/extra.js" in w and "GLSL reversed" in w for w in sub_aud["warnings"]), f"Missed sub-module GLSL warning: {sub_aud}"
+        assert any("Vendor drift" in w for w in sub_aud["warnings"]), f"Missed vendor drift warning: {sub_aud}"
 
         # 4. Audit catches reversed smoothstep & NaN Math.pow bugs
         bad_dir = os.path.join(tmp, "bad_reel")
@@ -138,7 +174,10 @@ def main():
 
         # 4d. Audit catches treadmill locomotion ([RULE-001]) & untextured plastic metal ([RULE-003])
         tread_dir = os.path.join(tmp, "tread_reel")
-        shutil.copytree(proj, tread_dir)
+        rpc(proc, "tools/call", {
+            "name": "studio_scaffold_project",
+            "arguments": {"project_dir": tread_dir, "title": "Tread Reel", "duration_sec": 5.0, "include_studio_kit": False},
+        }, req_id=89)
         with open(os.path.join(tread_dir, "app.js"), "a", encoding="utf-8") as f:
             f.write("\nlegL.rotation.x = Math.sin(t * 6.0);\nconst ironMat = new THREE.MeshStandardMaterial({ metalness: 0.9, roughness: 0.2 });\n")
         audit_tread = rpc(proc, "tools/call", {
@@ -228,13 +267,19 @@ def main():
         bp_cs_ok_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_cs_ok}}, req_id=164)["result"]["content"][0]["text"])
         assert not any("[RULE-023]" in w for w in bp_cs_ok_d["warnings"]), f"Unexpected [RULE-023] with time_jump: {bp_cs_ok_d}"
 
-        # Cast diversity check ([RULE-024]): duplicate signatures warn
+        # Cast diversity check ([RULE-024]): duplicate signatures warn; differing accent or gear keeps them unique
         bp_dup_cast = dict(bp_good, cast=[
-            {"id": "c1", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344"},
-            {"id": "c2", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344"},
+            {"id": "c1", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344", "accent": "#fff", "gear": ["bag"]},
+            {"id": "c2", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344", "accent": "#fff", "gear": ["bag"]},
         ])
         bp_dup_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_dup_cast}}, req_id=165)["result"]["content"][0]["text"])
         assert any("[RULE-024]" in w for w in bp_dup_d["warnings"]), f"Expected [RULE-024] duplicate cast warning: {bp_dup_d}"
+        bp_uniq_cast = dict(bp_good, cast=[
+            {"id": "c1", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344", "accent": "#fff", "gear": ["bag", "hat"]},
+            {"id": "c2", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344", "accent": "#000", "gear": ["hat"]},
+        ])
+        bp_uniq_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_uniq_cast}}, req_id=166)["result"]["content"][0]["text"])
+        assert not any("[RULE-024]" in w for w in bp_uniq_d["warnings"]), f"Unexpected [RULE-024] with distinct accent/gear: {bp_uniq_d}"
 
         bp_bad = {
             "title": "Bad Blueprint",
@@ -247,13 +292,12 @@ def main():
         bp_fail_data = json.loads(bp_fail["result"]["content"][0]["text"])
         assert bp_fail_data["ok"] is False and len(bp_fail_data["errors"]) >= 6, f"Expected blueprint rejections: {bp_fail_data}"
 
-        # 4f3. Audit catches [RULE-012]..[RULE-018]
+        # 4f3. Audit catches [RULE-012]..[RULE-023] on a bare project scaffolded without Studio Kit
         r12_dir = os.path.join(tmp, "r12_reel")
-        shutil.copytree(proj, r12_dir)
-        with open(os.path.join(r12_dir, "index.html"), "r", encoding="utf-8") as f:
-            ih = f.read().replace('content="5.0"', 'content="30.0"')
-        with open(os.path.join(r12_dir, "index.html"), "w", encoding="utf-8") as f:
-            f.write(ih)
+        rpc(proc, "tools/call", {
+            "name": "studio_scaffold_project",
+            "arguments": {"project_dir": r12_dir, "title": "Bare R12", "duration_sec": 30.0, "include_studio_kit": False},
+        }, req_id=180)
         with open(os.path.join(r12_dir, "app.js"), "r", encoding="utf-8") as f:
             r12_src = f.read().replace("FogExp2", "NoFog")
         with open(os.path.join(r12_dir, "app.js"), "w", encoding="utf-8") as f:
@@ -348,6 +392,59 @@ def main():
         }, req_id=15)
         hyb_pkg_data = json.loads(hyb_pkg["result"]["content"][0]["text"])
         assert hyb_pkg_data["ok"] is True and hyb_pkg_data["files_count"] >= 4, f"Expected bundled hybrid zip, got: {hyb_pkg_data}"
+
+        # 6. Node ES module unit tests (v2.5.0)
+        if shutil.which("node"):
+            node_test = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from './vendor/three.module.js';
+import { createWeldedOutlineGeometry, createSdfFaceHead, attachPropToHandBone } from './vendor/toon_head_sdf.js';
+import { createWhipCameraPath, createSpeedStreaks, findDuplicateCastSignatures, computeCharacterSignature } from './vendor/motion_fx.js';
+import { createSceneValidator } from './vendor/scene_validator.js';
+
+// Ensure no reversed GLSL smoothstep remains in toon_head_sdf.js
+const sdfSrc = fs.readFileSync('./vendor/toon_head_sdf.js', 'utf8');
+assert.ok(!sdfSrc.includes('smoothstep(1.0, 0.2'), 'Found reversed GLSL smoothstep in toon_head_sdf.js');
+
+const box = new THREE.BoxGeometry(1, 1, 1);
+const welded = createWeldedOutlineGeometry(THREE, box);
+const sn = welded.attributes.aSmoothNormal;
+const exp = 1 / Math.sqrt(3);
+assert.ok(Math.abs(Math.abs(sn.getX(0)) - exp) < 0.01);
+
+const head = createSdfFaceHead(THREE, { glasses: true });
+head.setMood('happy', { gaze: [0.1, 0.2] });
+assert.equal(head.uniforms.uHappyArc.value, 1.0);
+const hand = new THREE.Object3D(), prop = new THREE.Object3D();
+attachPropToHandBone(prop, hand, { scale: 1.25 });
+assert.equal(prop.parent, hand);
+
+const cam = createWhipCameraPath([{ t: 0, pos: [0, 1.5, 5], look: [0, 1, 0] }, { t: 1, pos: [6, 1.5, 2], look: [0, 1, 0] }]);
+assert.ok(cam(0.86).suggestedBlurSamples >= 4);
+const streaks = createSpeedStreaks(THREE, { count: 4 });
+streaks.update(0.2, false);
+assert.equal(streaks.group.visible, false);
+assert.equal(findDuplicateCastSignatures([
+  { id: 'a', hair: 'short', outfit: 'coat', accent: '#fff', gear: ['bag', 'hat'] },
+  { id: 'b', hair: 'short', outfit: 'coat', accent: '#fff', gear: ['hat', 'bag'] },
+]).length, 1);
+assert.ok(computeCharacterSignature({ id: 'x' }).length > 0);
+
+// 3-point capsule triangle collision check catches low feet clipping too
+const validator = createSceneValidator(THREE);
+const lowBar = new THREE.Mesh(new THREE.BoxGeometry(2, 0.15, 0.2), new THREE.MeshBasicMaterial());
+lowBar.name = 'LowBar';
+lowBar.position.set(0, 0.2, 0.18);
+const hero = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1.8, 0.4), new THREE.MeshBasicMaterial());
+hero.name = 'Hero';
+hero.position.set(0, 0.9, 0.0);
+const errs = validator.checkTriangleCollisions([hero], [lowBar], { radius: 0.28, minDepth: 0.04 });
+assert.ok(errs.some(e => e.type === 'TRIANGLE_COLLISION'), 'Expected low-bar capsule TRIANGLE_COLLISION');
+console.log('NODE_UNIT_OK');
+"""
+            nr = subprocess.run(["node", "--input-type=module", "-e", node_test], cwd=REPO, capture_output=True, text=True)
+            assert nr.returncode == 0 and "NODE_UNIT_OK" in nr.stdout, f"Node unit tests failed: {nr.stderr}\n{nr.stdout}"
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

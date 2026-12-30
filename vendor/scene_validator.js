@@ -289,11 +289,16 @@ export function createSceneValidator(THREE, opts = {}) {
     compositionSamples = [],
     hasColorGrade = false,
     checkComposition = false,
+    useTriangleCollision = false,
+    triangleOpts = {},
   } = {}) {
     const errors = [];
     if (portals.length && obstacles.length) checkPortalClearance(portals, obstacles, errors);
     if (actors.length && grounds.length) checkGroundContact(actors, grounds, errors);
-    if (actors.length && solids.length) checkCollisions(actors, solids, 0.06, errors);
+    if (actors.length && solids.length) {
+      if (useTriangleCollision) checkTriangleCollisions(actors, solids, triangleOpts, errors);
+      else checkCollisions(actors, solids, 0.06, errors);
+    }
     if (camera && heroes.length) checkFrustumCoverage(camera, heroes, errors);
     if (timeProps.length) checkTimePhysics(timeProps, errors);
     if (stageCanvas) checkVoidRatio(stageCanvas, 0.72, errors);
@@ -304,29 +309,33 @@ export function createSceneValidator(THREE, opts = {}) {
     return { ok: errors.length === 0, errorCount: errors.length, errors };
   }
 
-  // Exact sphere-vs-triangle penetration check (Ericson closest-point barycentric projection)
+  // Exact sphere-capsule-vs-triangle penetration check (Ericson closest-point barycentric projection, zero per-tri alloc)
   function checkTriangleCollisions(actors = [], solidMeshes = [], opts = {}, errors = []) {
     const actorRadius = opts.radius ?? 0.30;
     const minDepth = opts.minDepth ?? 0.04;
     const tri = new THREE.Triangle();
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    const closest = new THREE.Vector3(), center = new THREE.Vector3();
+    const closest = new THREE.Vector3(), probe = new THREE.Vector3();
     const boxA = new THREE.Box3(), boxS = new THREE.Box3();
-    const triBox = new THREE.Box3();
 
     for (const actor of actors) {
       actor.updateMatrixWorld(true);
       boxA.setFromObject(actor);
       if (boxA.isEmpty()) continue;
-      boxA.getCenter(center);
-      // Test chest-height center sphere against solid geometry triangles
-      center.y = boxA.min.y + Math.max(0.35, (boxA.max.y - boxA.min.y) * 0.45);
+      const cx = (boxA.min.x + boxA.max.x) * 0.5;
+      const cz = (boxA.min.z + boxA.max.z) * 0.5;
+      const h = boxA.max.y - boxA.min.y;
+      // 3-point vertical capsule probes (feet/hips, chest, head) catch low & high clipping
+      const probesY = h > 0.7
+        ? [boxA.min.y + Math.min(0.25, h * 0.2), boxA.min.y + h * 0.5, boxA.max.y - Math.min(0.2, h * 0.15)]
+        : [boxA.min.y + h * 0.5];
+      const expandedA = boxA.clone().expandByScalar(actorRadius);
+
       for (const root of solidMeshes) {
         if (isDescendant(root, actor) || isDescendant(actor, root)) continue;
         root.updateMatrixWorld(true);
         boxS.setFromObject(root);
-        if (boxS.isEmpty()) continue;
-        if (boxS.distanceToPoint(center) > actorRadius) continue;
+        if (boxS.isEmpty() || !expandedA.intersectsBox(boxS)) continue;
 
         let maxPen = 0;
         let hitName = root.name || 'solid';
@@ -343,13 +352,22 @@ export function createSceneValidator(THREE, opts = {}) {
             a.fromBufferAttribute(pos, i0).applyMatrix4(matW);
             b.fromBufferAttribute(pos, i1).applyMatrix4(matW);
             c.fromBufferAttribute(pos, i2).applyMatrix4(matW);
-            triBox.setFromPoints([a, b, c]);
-            if (triBox.distanceToPoint(center) > actorRadius) continue;
-            tri.set(a, b, c).closestPointToPoint(center, closest);
-            const pen = actorRadius - closest.distanceTo(center);
-            if (pen > maxPen) {
-              maxPen = pen;
-              hitName = obj.name || root.name || 'solid';
+            // Zero-alloc scalar AABB broadphase reject
+            const minX = Math.min(a.x, b.x, c.x) - actorRadius, maxX = Math.max(a.x, b.x, c.x) + actorRadius;
+            if (cx < minX || cx > maxX) continue;
+            const minZ = Math.min(a.z, b.z, c.z) - actorRadius, maxZ = Math.max(a.z, b.z, c.z) + actorRadius;
+            if (cz < minZ || cz > maxZ) continue;
+            const minY = Math.min(a.y, b.y, c.y) - actorRadius, maxY = Math.max(a.y, b.y, c.y) + actorRadius;
+            tri.set(a, b, c);
+            for (const py of probesY) {
+              if (py < minY || py > maxY) continue;
+              probe.set(cx, py, cz);
+              tri.closestPointToPoint(probe, closest);
+              const pen = actorRadius - closest.distanceTo(probe);
+              if (pen > maxPen) {
+                maxPen = pen;
+                hitName = obj.name || root.name || 'solid';
+              }
             }
           }
         });

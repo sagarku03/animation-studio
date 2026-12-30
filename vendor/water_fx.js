@@ -36,6 +36,11 @@ export function createReflectiveWater(THREE, opts = {}) {
       uReflTex: { value: null },
       uHasRefl: { value: 0.0 },
       uReflMatrix: { value: new THREE.Matrix4() },
+      uSceneDepth: { value: null },
+      uHasSceneDepth: { value: 0.0 },
+      uDepthNear: { value: 0.2 },
+      uDepthFar: { value: 240.0 },
+      uShoreRadius: { value: Math.max(width, depth) * 0.48 },
       uShallow: { value: new THREE.Color(shallowColor) },
       uDeep: { value: new THREE.Color(deepColor) },
       uSunDir: { value: new THREE.Vector3(...sunDir).normalize() },
@@ -47,6 +52,7 @@ export function createReflectiveWater(THREE, opts = {}) {
       uniform float uAmp;
       varying vec3 vWorldPos;
       varying vec3 vWaveNorm;
+      varying vec4 vClipPos;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
         float h = 0.0;
@@ -72,7 +78,8 @@ export function createReflectiveWater(THREE, opts = {}) {
         wp.y += h;
         vWorldPos = wp.xyz;
         vWaveNorm = normalize(vec3(-grad.x, 1.0, -grad.y));
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vClipPos = projectionMatrix * viewMatrix * wp;
+        gl_Position = vClipPos;
       }
     `,
     fragmentShader: `
@@ -82,12 +89,23 @@ export function createReflectiveWater(THREE, opts = {}) {
       uniform sampler2D uReflTex;
       uniform float uHasRefl;
       uniform mat4 uReflMatrix;
+      uniform sampler2D uSceneDepth;
+      uniform float uHasSceneDepth;
+      uniform float uDepthNear;
+      uniform float uDepthFar;
+      uniform float uShoreRadius;
       uniform vec3 uShallow;
       uniform vec3 uDeep;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       varying vec3 vWorldPos;
       varying vec3 vWaveNorm;
+      varying vec4 vClipPos;
+
+      float linDepth(float d) {
+        float ndc = d * 2.0 - 1.0;
+        return (2.0 * uDepthNear * uDepthFar) / max(1e-4, uDepthFar + uDepthNear - ndc * (uDepthFar - uDepthNear));
+      }
 
       void main() {
         vec3 N = normalize(vWaveNorm);
@@ -103,11 +121,20 @@ export function createReflectiveWater(THREE, opts = {}) {
         float ndv = max(0.001, dot(N, V));
         float fresnel = 0.02 + 0.98 * pow(max(0.0, 1.0 - ndv), 4.0);
 
-        // Beer-Lambert depth absorption + dual-sine caustics tint
+        // Beer-Lambert depth absorption: uses real scene DepthTexture when bound, otherwise shore-rim fallback
         float caust = pow(max(0.0, sin(vWorldPos.x * 1.9 + uTime * 0.8) * sin(vWorldPos.z * 2.1 - uTime * 0.7)), 3.0);
-        float depthApprox = clamp(length(vWorldPos.xz) * 0.08, 0.2, 4.0);
+        float depthApprox;
+        if (uHasSceneDepth > 0.5) {
+          vec2 suv = (vClipPos.xy / max(1e-4, vClipPos.w)) * 0.5 + 0.5;
+          float bedZ = linDepth(texture2D(uSceneDepth, clamp(suv, vec2(0.0), vec2(1.0))).x);
+          float surfZ = linDepth(gl_FragCoord.z);
+          depthApprox = clamp(max(0.0, bedZ - surfZ), 0.05, 6.0);
+        } else {
+          float distShore = max(0.0, uShoreRadius - length(vWorldPos.xz));
+          depthApprox = clamp(distShore * 0.14 + 0.25, 0.2, 4.0);
+        }
         vec3 absorb = exp(-depthApprox * vec3(0.58, 0.26, 0.16));
-        vec3 baseCol = mix(uDeep, uShallow + vec3(0.14, 0.18, 0.16) * caust, clamp(absorb.g, 0.0, 1.0));
+        vec3 baseCol = mix(uDeep, uShallow + vec3(0.14, 0.18, 0.16) * caust * absorb.g, clamp(absorb.g, 0.0, 1.0));
 
         vec3 reflCol = mix(vec3(0.28, 0.44, 0.62), uSunColor * 0.82, max(0.0, dot(reflect(-V, N), normalize(uSunDir))));
         if (uHasRefl > 0.5) {
@@ -134,7 +161,13 @@ export function createReflectiveWater(THREE, opts = {}) {
     mat.uniforms.uHasRefl.value = 1.0;
     mat.uniforms.uReflMatrix.value.multiplyMatrices(reflCam.projectionMatrix, reflCam.matrixWorldInverse);
   }
-  return { mesh, material: mat, setTime, bindReflection };
+  function bindSceneDepth(depthTex, camNear = 0.2, camFar = 240.0) {
+    mat.uniforms.uSceneDepth.value = depthTex;
+    mat.uniforms.uHasSceneDepth.value = depthTex ? 1.0 : 0.0;
+    mat.uniforms.uDepthNear.value = camNear;
+    mat.uniforms.uDepthFar.value = camFar;
+  }
+  return { mesh, material: mat, setTime, bindReflection, bindSceneDepth };
 }
 
 /**

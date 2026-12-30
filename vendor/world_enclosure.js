@@ -88,10 +88,10 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
       }
       float fbmCloud(vec3 p) {
         float v = 0.0;
-        float a = 0.52;
-        for (int i = 0; i < 4; i++) {
+        float a = 0.54;
+        for (int i = 0; i < 3; i++) {
           v += a * noise3(p);
-          p = p * 2.03 + vec3(1.7, 9.2, 4.1);
+          p = p * 2.04 + vec3(1.7, 9.2, 4.1);
           a *= 0.48;
         }
         return v;
@@ -114,22 +114,23 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
         col += uSunColor * pow(mu, 22.0) * 0.36;
         col += uSunColor * pow(mu, 320.0) * 0.95;
 
-        // 12-step 3D Volumetric Ray-Marched Cloud Slab (y = 20..68) with Beer-Lambert sun self-shadowing
+        // Jittered 8-step 3D Volumetric Ray-Marched Cloud Slab (y = 20..68) with Beer-Lambert sun self-shadowing
         if (uVolumetric > 0.5 && d.y > 0.04) {
           float tMin = 20.0 / max(d.y, 0.045);
           float tMax = 68.0 / max(d.y, 0.045);
-          float stepLen = (tMax - tMin) / 12.0;
+          float stepLen = (tMax - tMin) / 8.0;
+          float jitter = hash31(d * 191.3) * 0.65;
           float trans = 1.0;
           vec3 cloudAcc = vec3(0.0);
           float hg = 0.22 + 0.78 * pow(mu, 6.0);
           vec3 shadowCol = mix(uZenith * 0.78, uMid * 0.65, 0.45);
           vec3 litCol = mix(uHorizon, uSunColor, 0.72) * (1.0 + 0.42 * hg);
-          for (int i = 0; i < 12; i++) {
-            float t = tMin + (float(i) + 0.5) * stepLen;
+          for (int i = 0; i < 8; i++) {
+            float t = tMin + (float(i) + jitter) * stepLen;
             vec3 pos = d * t;
             float dens = cloudDensity(pos);
             if (dens > 0.005) {
-              float occ = cloudDensity(pos + sDir * 6.0) * 1.6 + cloudDensity(pos + sDir * 14.0) * 0.9;
+              float occ = cloudDensity(pos + sDir * 8.0) * 1.9;
               float sunT = exp(-occ * 2.1);
               vec3 cCol = mix(shadowCol, litCol, sunT);
               float alpha = 1.0 - exp(-dens * stepLen * 0.14);

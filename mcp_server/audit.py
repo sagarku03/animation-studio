@@ -1,0 +1,373 @@
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-024]) and ToonForge ZIP packager."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+
+from .common import THIRD_PARTY_VENDOR, VENDOR_DIR, _sha256_file
+
+
+def _collect_local_js_graph(entry_js: str, project_dir: str) -> tuple[list[str], list[str], list[str]]:
+    """Recursively follow relative ES module imports from app.js.
+    Returns (authored_files, vendor_files, missing_rel_paths).
+    """
+    visited = set()
+    authored = []
+    vendor_mods = []
+    missing = []
+    stack = [os.path.abspath(entry_js)]
+    import_re = re.compile(r"""(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?['"](\.[^'"]+\.js)['"]""")
+
+    while stack:
+        cur = stack.pop()
+        if cur in visited or not os.path.isfile(cur):
+            continue
+        visited.add(cur)
+        rel = os.path.relpath(cur, project_dir).replace("\\", "/")
+        if rel.startswith("vendor/"):
+            vendor_mods.append(cur)
+        else:
+            authored.append(cur)
+
+        src = open(cur, "r", encoding="utf-8", errors="ignore").read()
+        base = os.path.dirname(cur)
+        for spec in import_re.findall(src):
+            target = os.path.abspath(os.path.join(base, spec))
+            if not target.startswith(project_dir + os.sep):
+                continue
+            if not os.path.isfile(target):
+                missing.append(os.path.relpath(target, project_dir).replace("\\", "/"))
+            elif target not in visited:
+                stack.append(target)
+
+    return authored, vendor_mods, sorted(set(missing))
+
+
+def _scan_js_bugs(label: str, src: str, issues: list, warnings: list, check_glsl_only: bool = False):
+    """Scan a JS/GLSL file for reversed smoothstep and unclamped fractional Math.pow."""
+    if not check_glsl_only:
+        js_no_glsl = re.sub(r"`[\s\S]*?`", "", src)
+        for m in re.finditer(r"smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,", js_no_glsl):
+            if float(m.group(2)) < float(m.group(1)):
+                issues.append(f"[{label}] Reversed JS smoothstep({m.group(1)}, {m.group(2)}, ...) — when b < a, Math.max(1e-5, b - a) clamps to step=1!")
+        for m in re.finditer(r"Math\.pow\(\s*1(?:\.0)?\s*-\s*[a-zA-Z_]\w*", src):
+            issues.append(f"[{label}] Unclamped fractional Math.pow candidate '{m.group(0)}' can emit NaN on boundary vertices; wrap with Math.max(0, ...).")
+
+    for m in re.finditer(r"`([\s\S]*?\bsmoothstep\b[\s\S]*?)`", src):
+        rev_glsl = [
+            f"smoothstep({gm.group(1)}, {gm.group(2)})"
+            for gm in re.finditer(r"smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,", m.group(1))
+            if float(gm.group(2)) < float(gm.group(1))
+        ]
+        if rev_glsl:
+            warnings.append(f"[{label}] GLSL reversed {rev_glsl[0]} (+{len(rev_glsl)-1} more) is undefined on strict GLSL ES drivers; prefer 1.0 - smoothstep(low, high, x).")
+
+
+def tool_audit_scene(args: dict) -> dict:
+    project_dir = os.path.abspath(args["project_dir"])
+    issues = []
+    warnings = []
+
+    idx_path = os.path.join(project_dir, "index.html")
+    app_path = os.path.join(project_dir, "app.js")
+    if not os.path.isfile(idx_path):
+        issues.append("Missing index.html at bundle root.")
+    if not os.path.isfile(app_path):
+        issues.append("Missing app.js at bundle root.")
+        return {"ok": False, "issues": issues, "warnings": warnings}
+
+    html = open(idx_path, "r", encoding="utf-8", errors="ignore").read()
+    app_js = open(app_path, "r", encoding="utf-8", errors="ignore").read()
+
+    authored_files, vendor_files, missing_imports = _collect_local_js_graph(app_path, project_dir)
+    for rel in missing_imports:
+        issues.append(f"app.js graph imports ./{rel} but the file is missing from project.")
+
+    # Aggregate authored source (app.js + any split local modules like ./scenes/*.js)
+    js_parts = [open(p, "r", encoding="utf-8", errors="ignore").read() for p in authored_files]
+    js = "\n".join(js_parts)
+
+    if 'name="duration"' not in html and "name='duration'" not in html:
+        warnings.append('index.html missing <meta name="duration" content="..."/> (ToonForge duration auto-detect).')
+    if "renderFrame" not in html and "renderFrame" not in js:
+        issues.append("Missing window.renderFrame(fi, tSec, w, h, fps, dur) deterministic hook.")
+    if "__toonforgeReady" not in html and "__toonforgeReady" not in js:
+        warnings.append("Missing window.__toonforgeReady = true signal after async PBR textures finish loading.")
+
+    # Scan every authored JS file AND every imported non-third-party vendor/*.js file
+    for p in authored_files:
+        rel = os.path.relpath(p, project_dir).replace("\\", "/")
+        _scan_js_bugs(rel, open(p, "r", encoding="utf-8", errors="ignore").read(), issues, warnings)
+    for p in vendor_files:
+        bn = os.path.basename(p)
+        if bn in THIRD_PARTY_VENDOR:
+            continue
+        rel = os.path.relpath(p, project_dir).replace("\\", "/")
+        _scan_js_bugs(rel, open(p, "r", encoding="utf-8", errors="ignore").read(), issues, warnings)
+        repo_copy = os.path.join(VENDOR_DIR, bn)
+        if os.path.isfile(repo_copy) and _sha256_file(p) != _sha256_file(repo_copy):
+            warnings.append(f"Vendor drift: {rel} differs from studio repo vendor/{bn} (run scaffold overwrite=true if stale).")
+
+    # Global static rules on combined authored JS
+    if "TextureLoader" in js and "anisotropy" not in js:
+        warnings.append("TextureLoader used without texture.anisotropy = maxAniso (can blur terrain/walls at oblique angles).")
+    if "TextureLoader" in js and "Promise.all" not in js and "LoadingManager" not in js:
+        warnings.append("Async TextureLoader detected without Promise.all / LoadingManager readiness wait before __toonforgeReady.")
+    if re.search(r"rand\w*\([^)]*uTime", js):
+        warnings.append("Temporal random noise uniform (uTime) found in fragment shader — can cause compression flicker.")
+    if re.search(r"HemisphereLight\([^)]*,\s*(?:0\.[7-9]|1\.\d+)", js):
+        warnings.append("High HemisphereLight intensity (> 0.6) washes out directional sun shadows.")
+    if "WebGLRenderTarget" in js and "depthTexture" in js:
+        if not any(k in js for k in ("samples", "ssScale", "supersample", "FXAA", "fxaa", "lumaEdge")):
+            warnings.append(
+                "Offscreen WebGLRenderTarget + DepthTexture disables hardware MSAA (causing jagged diagonal lines); "
+                "use ssScale (1.75..2.0) supersampling and/or luma-based FXAA edge smoothing in post."
+            )
+    if re.search(r"\bknee[LR]?\b", js) and re.search(r"\bankle[LR]?\b", js):
+        if not re.search(r"ankle\w*\.rotation\.x\s*=", js):
+            warnings.append(
+                "Articulated character rig has ankle nodes without ankle.rotation.x articulation — "
+                "locked ankles make walking/running look robotic (add heel-strike & toe-off rocker pitch)."
+            )
+
+    if re.search(r"\b(?:hip|thigh|leg)[LR]?\b[\s\S]{0,120}?Math\.sin", js) and not re.search(
+        r"(?:CatmullRomCurve3|getPointAt\(|\b(?:char\w*|character|hero|player|runner|person|actor|monk|boy|captain|guard\w*|root)\.position\.(?:set\(|x\s*=|z\s*=|copy\())",
+        js,
+    ):
+        warnings.append(
+            "[RULE-001] Treadmill locomotion risk: character legs swing with Math.sin without translating root/world position "
+            "(move character along a CatmullRomCurve3 or world path so background scrolls via camera parallax)."
+        )
+
+    has_pbr_helper = bool(re.search(r"function\s+pbr\w*\s*\([\s\S]{0,600}?(?:roughnessMap|normalMap|bumpMap)", js, re.IGNORECASE))
+    for mm in re.finditer(r"metalness\s*:\s*(0\.[5-9]\d*|1(?:\.0+)?)", js):
+        ctx_win = js[max(0, mm.start() - 250):min(len(js), mm.end() + 250)]
+        if has_pbr_helper and re.search(r"\bpbr\w*\s*\(", ctx_win, re.IGNORECASE):
+            continue
+        if not any(k in ctx_win for k in ("roughnessMap", "bumpMap", "normalMap")):
+            warnings.append(
+                f"[RULE-003] Plastic-metal risk: high metalness ({mm.group(1)}) without correlated roughnessMap/bumpMap/normalMap "
+                "(generate scratched/hammered CanvasTexture maps + PMREM environment so metal looks real, not plastic)."
+            )
+            break
+
+    if re.search(r"\b(?:sleep|mattress|lieDown|recline)\b", js, re.IGNORECASE) and re.search(r"\bpelvis\b", js):
+        if not re.search(r"elbow\w*\.rotation", js):
+            warnings.append(
+                "[RULE-004] Plank-sleep risk: sleep transition found with pelvis rig but without elbow support articulation "
+                "(use 4-phase Sit -> Elbow Support Lean -> Swing Legs -> Horizontal Spine settle)."
+            )
+
+    if re.search(r"\b(?:knee[LR]?|hip[LR]?|pelvis|character)\b", js) and len(re.findall(r"new\s+THREE\.(?:Instanced)?Mesh\b", js)) < 5 and "scatterInstancedRing" not in js:
+        warnings.append(
+            "[RULE-002] Sparse-background risk: character scene has fewer than 5 Mesh/InstancedMesh builders — "
+            "ensure 3-layer environmental storytelling (foreground framing, Rule-of-Three clutter, interior rooms/doors & horizon)."
+        )
+
+    if re.search(r"\bcam\w*Curve\s*\.\s*getPoint\s*\(", js):
+        warnings.append(
+            "[RULE-006] Uneven spline velocity: camCurve.getPoint() causes camera speed surging between uneven nodes — "
+            "use uniform arc-length camCurve.getPointAt(uCam) instead."
+        )
+    if re.search(r"\bcamera\.fov\s*=", js) and re.search(r"\breflCam\b", js):
+        if not re.search(r"\breflCam\.fov\s*=", js):
+            warnings.append(
+                "[RULE-006] Mirror reflection FOV mismatch: camera.fov animates dynamically without updating reflCam.fov = camera.fov."
+            )
+
+    uses_hybrid_2d = bool(re.search(r"characters2d|createCharacterBillboard|drawVolumetric(?:Character|Head)2D", js))
+    if uses_hybrid_2d and "ACESFilmicToneMapping" in js and "NoToneMapping" not in js:
+        warnings.append(
+            "[RULE-008] Hybrid 2D-in-3D tone mapping mismatch: ACESFilmicToneMapping darkens and shifts pastel "
+            "2D character/room colors — switch to THREE.NoToneMapping with toneMapped: false materials."
+        )
+
+    if re.search(r"new\s+THREE\.CanvasTexture\b", js) and "alphaTest" in js:
+        if "ClampToEdgeWrapping" not in js or "anisotropy" not in js:
+            warnings.append(
+                "[RULE-009] Cutout CanvasTexture billboard missing ClampToEdgeWrapping or anisotropy "
+                "(causes UV seam fringes or blurry oblique silhouettes; prefer createCharacterBillboard())."
+            )
+
+    if re.search(
+        r"create(?:Radial|Linear)Gradient\([^)]*\)(?:(?!ctx\.restore\(|ctx\.fill\(|ctx\.stroke\(|ctx\.fillRect\()[\s\S]){0,160}?ctx\.translate\(",
+        js,
+    ):
+        warnings.append(
+            "[RULE-010] Gradient created before ctx.translate() — local coordinate offset can lock the shape "
+            "into its dark outer stop; call ctx.translate()/ctx.rotate() BEFORE createRadialGradient/createLinearGradient."
+        )
+
+    if re.search(r"ctx\.filter\s*=\s*['\"`]\s*blur\(", js) and "makeBlurredCopy" not in js:
+        warnings.append(
+            "[RULE-011] Full-resolution ctx.filter blur() detected without downscaled makeBlurredCopy() helper "
+            "(slow on Android WebView and prone to banding); blur on a 0.36x..0.72x offscreen canvas."
+        )
+
+    if re.search(r"(?:car|sedan|suv|truck|vehicle)\w*[\s\S]{0,450}?ExtrudeGeometry", js, re.IGNORECASE) and "createProceduralVehicle" not in js:
+        warnings.append(
+            "[RULE-012] Boxy vehicle ExtrudeGeometry risk: replace flat extruded vehicles with createProceduralVehicle() "
+            "(vendor/vehicles3d.js lofting + recessed headlights) or an offline CC0 .glb model via vendor/asset_loader.js."
+        )
+
+    if re.search(r"\b(?:secA|secondHand|secHand)\b[\s\S]{0,160}?\b\w*Min\w*\s*\*\s*60\b", js) and "timelapse" not in js.lower():
+        warnings.append(
+            "[RULE-013] Physics-time clock trap: deriving second-hand rotation from accelerated totalMinutes * 60 makes it "
+            "spin unnaturally fast — drive second hands from real elapsed tSec unless explicit timelapse mode is declared."
+        )
+
+    is_outdoor = bool(re.search(r"\b(?:street|porch|city|neighborhood|park|outdoor|crossroads|houseFront)\b", js, re.IGNORECASE))
+    if is_outdoor and not any(k in js for k in ("createAtmosphericSkyDome", "createHorizonSilhouetteRing", "FogExp2", "world_enclosure")):
+        warnings.append(
+            "[RULE-014] Empty-void outdoor risk: outdoor scene lacks atmospheric sky dome, matched FogExp2, or 360° "
+            "horizon silhouette ring (import vendor/world_enclosure.js)."
+        )
+
+    dur_match = re.search(r'name=["\']duration["\']\s+content=["\']([0-9.]+)["\']', html)
+    dur_val = float(dur_match.group(1)) if dur_match else 0.0
+    if dur_val >= 10.0:
+        bp_path = os.path.join(project_dir, "director_blueprint.json")
+        if not os.path.isfile(bp_path) and "scene_validator" not in js:
+            warnings.append(
+                "[RULE-015] Multi-shot continuity risk: reel >= 10s without director_blueprint.json or vendor/scene_validator.js "
+                "(plan shots/portals/layers via studio_plan_film_storyboard first)."
+            )
+
+    uses_2d_chars = bool(re.search(r"character360|characters2d|createCharacter(?:360)?Billboard", js))
+    uses_raw_photo_pbr = bool(re.search(r"(?:concrete|asphalt|brick|plaster)[^'\"\s]*_(?:diff|nor|rough)\.", js, re.IGNORECASE))
+    has_style_harmonizer = any(k in js for k in ("cinema_post", "createCinemaPostPipeline", "MeshToonMaterial", "colorScript", "stylized_3d", "illustrated_25d"))
+    if uses_2d_chars and uses_raw_photo_pbr and not has_style_harmonizer:
+        warnings.append(
+            "[RULE-016] Style-clash risk: outlined 2D characters mixed with raw photogrammetry PBR textures (concrete/asphalt/brick) "
+            "without cinema_post color-script grading or stylized toon harmonization."
+        )
+
+    if re.search(r"(?:tree|canopy|foliage|bush)\w*[\s\S]{0,220}?(?:DodecahedronGeometry|IcosahedronGeometry|SphereGeometry)", js, re.IGNORECASE):
+        has_tree_glb = bool(re.search(r"(?:tree|pine|oak|fir|foliage)[^'\"\s]*\.(?:glb|gltf)", js, re.IGNORECASE))
+        if "stylized_foliage" not in js and "createStylizedTree" not in js and not has_tree_glb:
+            warnings.append(
+                "[RULE-017] Broomstick-tree risk: primitive Sphere/Dodecahedron/Icosahedron foliage detected — "
+                "use createStylizedTree() (vendor/stylized_foliage.js normal-bent leaf cards) or CC0 .glb trees."
+            )
+
+    if dur_val >= 8.0:
+        has_post = any(k in js for k in ("cinema_post", "createCinemaPostPipeline", "CrispCinemaPostPipeline", "EffectComposer"))
+        has_cam_grammar = any(k in js for k in ("cinema_camera", "applyRuleOfThirds", "lensMmToFov"))
+        if not has_post or not has_cam_grammar:
+            missing = []
+            if not has_post: missing.append("cinema_post.js")
+            if not has_cam_grammar: missing.append("cinema_camera.js")
+            warnings.append(
+                f"[RULE-018] Cinema polish gap: reel >= 8s missing {', '.join(missing)} "
+                "(add split-tone color-script grading/bloom/vignette and Rule-of-Thirds/lens-mm camera grammar)."
+            )
+
+    bp_path = os.path.join(project_dir, "director_blueprint.json")
+    bp_mode = ""
+    if os.path.isfile(bp_path):
+        try:
+            bp_json = json.load(open(bp_path, "r", encoding="utf-8"))
+            bp_mode = str((bp_json.get("style_bible") or {}).get("mode", "")).strip()
+        except Exception:
+            pass
+    if "models/kenney_" in js and bp_mode != "lowpoly_arcade":
+        warnings.append(
+            "[RULE-019] Low-poly Kenney kit detected in cinematic mode: Kenney assets produce chunky/blocky visuals! "
+            "Use Poly Haven high-poly CC0 .gltf models (studio_fetch_polyhaven_model), high-poly clearcoat vehicles3d.js, "
+            "and beveled PBR arch_kit.js — unless style_bible.mode is explicitly 'lowpoly_arcade'."
+        )
+    if dur_val >= 8.0 and is_outdoor and "rayMarchedClouds: false" in js:
+        warnings.append(
+            "[RULE-020] Flat sky clouds disabled (rayMarchedClouds: false) in outdoor reel >= 8s — keep 3D volumetric ray-marched clouds enabled."
+        )
+    if dur_val >= 8.0 and ("enableSSAO: false" in js or "enableSSGI: false" in js):
+        warnings.append(
+            "[RULE-020] Depth-aware SSAO/SSGI disabled in reel >= 8s — keep deterministic SSAO + 8-tap SSGI indirect bounce active for cinematic grounding."
+        )
+
+    if "scene.environment" in js:
+        shiny_matte = re.search(
+            r"pbrMat\([^)]*['\"](?:plaster|brick|concrete|grass|bark|fabric|asphalt|stucco|soil)['\"][^)]*roughness\s*:\s*(0?\.[0-6]\d*)",
+            js, re.IGNORECASE,
+        )
+        marble_mul = re.search(
+            r"(?:marble|wood|brick|plaster|grass|asphalt|tile)[\s\S]{0,140}?\.roughness\s*=\s*(0?\.[0-5]\d*)",
+            js, re.IGNORECASE,
+        )
+        has_env_clamp = "envMapIntensity" in js or "enforceDielectricMatte" in js
+        if shiny_matte or marble_mul or (not has_env_clamp and re.search(r"pbrMat\([^)]*['\"](?:plaster|brick|concrete|grass|wood)['\"]", js, re.IGNORECASE)):
+            warnings.append(
+                "[RULE-021] Shiny-matte surface risk: matte dielectric material (plaster/brick/grass/wood/asphalt/fabric/marble) lacks "
+                "roughnessMap remap via enforceDielectricMatte() (never multiply roughnessMap by roughness < 0.60!) while scene.environment is set."
+            )
+    bt_match = re.search(r"bloomThreshold\s*:\s*(0?\.\d+)", js)
+    if bt_match and float(bt_match.group(1)) < 0.95:
+        warnings.append(
+            f"[RULE-021] Low bloomThreshold ({bt_match.group(1)}) makes matte sunlit walls/floors/skin glow — keep bloomThreshold >= 1.04 so only HDR emissive lights bloom."
+        )
+
+    for pm in re.finditer(r"createParticleSystem\s*\([^)]*mode\s*:\s*['\"]motes['\"][^)]*\)", js):
+        call = pm.group(0)
+        cm = re.search(r"count\s*:\s*(\d+)", call)
+        sm = re.search(r"spread\s*:\s*([0-9.]+)", call)
+        if "bounds" not in call and ((cm and int(cm.group(1)) > 45) or (sm and float(sm.group(1)) > 6.0)):
+            warnings.append(
+                "[RULE-022] Unmotivated particle spam: 'motes' particles scattered wide/dense without a confined light-shaft 'bounds' box "
+                "(only spawn motes inside sunlit window beams, steam near kettles, or spray near water/tires)."
+            )
+            break
+
+    cs_presets = set(re.findall(r"setColorScript\s*\(\s*['\"]([a-zA-Z0-9_]+)['\"]\s*\)", js))
+    if len(cs_presets) >= 2 and not re.search(r"time_jump|timeJump|flashback|elapsed_jump|COLOR_SCRIPT_LOCK_OVERRIDE", js):
+        warnings.append(
+            f"[RULE-023] Color-script continuity risk: multiple post.setColorScript presets {sorted(cs_presets)} switched inside one video "
+            "without an explicit time_jump/flashback marker — keep ONE locked color script per time-of-day!"
+        )
+    if "createUnifiedLightRig" not in js and not re.search(r"time_jump|timeJump|flashback", js):
+        rig_calls = re.findall(r"makeLightRig\s*\(\s*[^,]+,\s*['\"]([^'\"]+)['\"]\s*,\s*['\"]([^'\"]+)['\"]\s*,\s*([0-9.]+)", js)
+        if len(set(rig_calls)) >= 2:
+            warnings.append(
+                f"[RULE-023] Inconsistent per-scene lighting rigs {sorted(set(rig_calls))}: use createUnifiedLightRig() "
+                "(world_enclosure.js) so every location in the same time-of-day shares identical sky/ground/sun/fog color & intensity!"
+            )
+
+    if shutil.which("node"):
+        for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:
+            res = subprocess.run(["node", "--check", p], capture_output=True, text=True)
+            if res.returncode != 0:
+                rel = os.path.relpath(p, project_dir).replace("\\", "/")
+                issues.append(f"node --check {rel} failed: {res.stderr.strip()}")
+
+    return {
+        "ok": len(issues) == 0,
+        "files_scanned": len(authored_files) + len([v for v in vendor_files if os.path.basename(v) not in THIRD_PARTY_VENDOR]),
+        "issues": issues,
+        "warnings": warnings,
+    }
+
+
+def tool_package_toonforge_zip(args: dict) -> dict:
+    project_dir = os.path.abspath(args["project_dir"])
+    output_zip = os.path.abspath(args["output_zip"])
+    audit = tool_audit_scene({"project_dir": project_dir})
+    if not audit["ok"]:
+        return {"ok": False, "error": "Audit failed; fix issues before packaging.", "audit": audit}
+
+    os.makedirs(os.path.dirname(output_zip), exist_ok=True)
+    added = []
+    with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for root, _, files in os.walk(project_dir):
+            for fn in sorted(files):
+                if fn.endswith((".mp4", ".wav", ".tmp.wav", ".zip", ".DS_Store")):
+                    continue
+                full = os.path.join(root, fn)
+                rel = os.path.relpath(full, project_dir).replace("\\", "/")
+                if rel.startswith((".git/", "__pycache__/")):
+                    continue
+                zf.write(full, rel)
+                added.append(rel)
+
+    return {"ok": True, "output_zip": output_zip, "bytes": os.path.getsize(output_zip), "files_count": len(added), "audit": audit}

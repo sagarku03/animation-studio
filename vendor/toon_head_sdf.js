@@ -152,7 +152,7 @@ export function createSdfFaceHead(THREE, opts = {}) {
           if (uBlush > 0.01) {
             for (int s = -1; s <= 1; s += 2) {
               vec2 bp = (uv - vec2(float(s) * 0.44, -0.16)) / vec2(0.14, 0.065);
-              col = mix(col, vec3(0.96, 0.56, 0.62), uBlush * 0.45 * smoothstep(1.0, 0.2, length(bp)));
+              col = mix(col, vec3(0.96, 0.56, 0.62), uBlush * 0.45 * (1.0 - smoothstep(0.2, 1.0, length(bp))));
             }
           }
 

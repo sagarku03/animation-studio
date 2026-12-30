@@ -107,20 +107,29 @@ const FULLSCREEN_VERT = `
 `;
 
 export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
+  const quality = opts.quality || 'balanced'; // 'preview' | 'balanced' | 'final'
+  const qDefaults = {
+    preview:  { ssScale: 1.0,  fxaa: false, depthScale: 0.5 },
+    balanced: { ssScale: 1.25, fxaa: true,  depthScale: 0.5 },
+    final:    { ssScale: 1.5,  fxaa: true,  depthScale: 0.5 },
+  }[quality] || { ssScale: 1.25, fxaa: true, depthScale: 0.5 };
   const {
     colorScript = 'warm_morning',
     toneMapping = 'aces', // 'aces' | 'none'
-    ssScale = 1.5,        // 1.0..2.0 supersampled offscreen render target
-    fxaa = true,
+    ssScale = qDefaults.ssScale,
+    fxaa = qDefaults.fxaa,
     enableSSAO = true,
     enableSSGI = true,
     enableGodRays = true,
+    depthFxScale = qDefaults.depthScale,
   } = opts;
 
   const isWebGL2 = Boolean(renderer.capabilities?.isWebGL2);
-  const rtType = isWebGL2 && renderer.extensions?.has('EXT_color_buffer_half_float')
-    ? THREE.HalfFloatType
-    : THREE.UnsignedByteType;
+  const canFloatRT = isWebGL2 && Boolean(
+    renderer.extensions?.has('EXT_color_buffer_float') ||
+    renderer.extensions?.has('EXT_color_buffer_half_float')
+  );
+  const rtType = canFloatRT ? THREE.HalfFloatType : THREE.UnsignedByteType;
 
   const makeRT = (w, h, withDepth = false) => {
     const rt = new THREE.WebGLRenderTarget(
@@ -146,6 +155,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
   let curW = 0, curH = 0;
   let sceneRT = makeRT(320, 568, true);
+  let depthFxRT = makeRT(160, 284, false);
   let bloomA = makeRT(160, 284, false);
   let bloomB = makeRT(160, 284, false);
 
@@ -157,19 +167,115 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     depthWrite: false,
     uniforms: {
       tInput: { value: sceneRT.texture },
-      uThreshold: { value: 0.8 },
+      uThreshold: { value: 1.08 },
+      uKnee: { value: 0.25 },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: `
       uniform sampler2D tInput;
       uniform float uThreshold;
+      uniform float uKnee;
       varying vec2 vUv;
       void main() {
         vec3 c = texture2D(tInput, vUv).rgb;
         float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        float soft = max(0.0, luma - uThreshold) / max(0.05, 1.0 - uThreshold);
-        float w = soft * soft / (1.0 + soft * 0.5);
-        gl_FragColor = vec4(c * clamp(w, 0.0, 2.0), 1.0);
+        // Proper quadratic soft-knee bloom curve valid for HDR thresholds >= 1.0
+        float knee = max(0.05, uKnee);
+        float soft = clamp(luma - uThreshold + knee, 0.0, 2.0 * knee);
+        soft = (soft * soft) / (4.0 * knee + 1e-4);
+        float contrib = max(soft, luma - uThreshold) / max(luma, 1e-4);
+        gl_FragColor = vec4(c * clamp(contrib, 0.0, 1.5), 1.0);
+      }
+    `,
+  });
+
+  // Dedicated half-resolution depth effects pass (SSAO + SSGI + God Rays = 4x fewer GPU taps!)
+  const depthFxMat = new THREE.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tScene: { value: sceneRT.texture },
+      tDepth: { value: sceneRT.depthTexture },
+      uTexel: { value: new THREE.Vector2(1 / 160, 1 / 284) },
+      uCamNear: { value: 0.2 },
+      uCamFar: { value: 240.0 },
+      uSunScreen: { value: new THREE.Vector2(0.75, 0.78) },
+      uSunVis: { value: 0.0 },
+      uHighlightTint: { value: new THREE.Color('#ffd89e') },
+      uSsaoStrength: { value: enableSSAO ? 0.34 : 0.0 },
+      uSsgiStrength: { value: enableSSGI ? 0.085 : 0.0 },
+      uGodRayStrength: { value: enableGodRays ? 0.20 : 0.0 },
+    },
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: `
+      uniform sampler2D tScene;
+      uniform sampler2D tDepth;
+      uniform vec2 uTexel;
+      uniform float uCamNear;
+      uniform float uCamFar;
+      uniform vec2 uSunScreen;
+      uniform float uSunVis;
+      uniform vec3 uHighlightTint;
+      uniform float uSsaoStrength;
+      uniform float uSsgiStrength;
+      uniform float uGodRayStrength;
+      varying vec2 vUv;
+
+      float readZ(vec2 uv) {
+        float d = texture2D(tDepth, clamp(uv, vec2(0.0), vec2(1.0))).x;
+        float ndc = d * 2.0 - 1.0;
+        return (2.0 * uCamNear * uCamFar) / max(1e-4, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
+      }
+
+      void main() {
+        float z0 = readZ(vUv);
+        float ao = 1.0;
+        vec3 gi = vec3(0.0);
+        if (z0 <= uCamFar * 0.72) {
+          float aoRad = clamp(24.0 / max(z0, 3.0), 2.5, 9.0);
+          float giRad = clamp(48.0 / max(z0, 6.0), 4.0, 13.0);
+          float occ = 0.0;
+          vec3 bounce = vec3(0.0);
+          float wSum = 0.0;
+          for (int i = 0; i < 8; i++) {
+            float fi = float(i);
+            float ang = fi * 2.3999632 + 0.35;
+            float rFrac = 0.45 + 0.55 * (fi / 7.0);
+            vec2 dir = vec2(cos(ang), sin(ang));
+            if (uSsaoStrength > 0.005) {
+              float zs = readZ(vUv + dir * uTexel * aoRad * rFrac);
+              float dz = z0 - zs;
+              float rangeCheck = 1.0 - smoothstep(0.15, 2.2, abs(dz));
+              occ += smoothstep(0.04, 0.35, dz) * rangeCheck;
+            }
+            if (uSsgiStrength > 0.005) {
+              vec2 guv = clamp(vUv + dir * uTexel * giRad * rFrac, vec2(0.0), vec2(1.0));
+              float zgi = readZ(guv);
+              float wt = 1.0 - smoothstep(2.0, 16.0, abs(zgi - z0));
+              bounce += texture2D(tScene, guv).rgb * wt;
+              wSum += wt;
+            }
+          }
+          ao = clamp(1.0 - (occ / 8.0) * uSsaoStrength * 1.45, 0.48, 1.0);
+          if (wSum > 1e-4) gi = (bounce / wSum) * uSsgiStrength;
+        }
+        float rays = 0.0;
+        if (uGodRayStrength > 0.005 && uSunVis > 0.01) {
+          vec2 delta = (uSunScreen - vUv) / 10.0;
+          vec2 cuv = vUv;
+          float decay = 1.0;
+          for (int i = 0; i < 10; i++) {
+            cuv += delta;
+            if (cuv.x < 0.0 || cuv.x > 1.0 || cuv.y < 0.0 || cuv.y > 1.0) break;
+            float z = readZ(cuv);
+            rays += smoothstep(uCamFar * 0.58, uCamFar * 0.85, z) * decay;
+            decay *= 0.90;
+          }
+          rays = (rays / 10.0) * uGodRayStrength * uSunVis;
+        }
+        // RGB packs indirect GI bounce + highlight-tinted god rays; A packs ambient occlusion factor
+        vec3 addFx = clamp(gi, 0.0, 1.0) + uHighlightTint * rays;
+        gl_FragColor = vec4(clamp(addFx, 0.0, 2.0), clamp(ao, 0.0, 1.0));
       }
     `,
   });
@@ -202,13 +308,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     depthWrite: false,
     uniforms: {
       tScene: { value: sceneRT.texture },
-      tDepth: { value: sceneRT.depthTexture },
+      tDepthFx: { value: depthFxRT.texture },
       tBloom: { value: bloomA.texture },
       uTexel: { value: new THREE.Vector2(1 / 320, 1 / 568) },
-      uCamNear: { value: 0.2 },
-      uCamFar: { value: 240.0 },
-      uSunScreen: { value: new THREE.Vector2(0.75, 0.78) },
-      uSunVis: { value: 0.0 },
       uShadowTint: { value: new THREE.Color('#4f6482') },
       uMidTint: { value: new THREE.Color('#fff7ea') },
       uHighlightTint: { value: new THREE.Color('#ffd89e') },
@@ -217,22 +319,16 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uSaturation: { value: 1.08 },
       uBloomStrength: { value: 0.20 },
       uVignette: { value: 0.22 },
-      uSsaoStrength: { value: enableSSAO ? 0.34 : 0.0 },
-      uSsgiStrength: { value: enableSSGI ? 0.085 : 0.0 },
-      uGodRayStrength: { value: enableGodRays ? 0.20 : 0.0 },
+      uUseDepthFx: { value: (enableSSAO || enableSSGI || enableGodRays) ? 1.0 : 0.0 },
       uUseAces: { value: toneMapping === 'aces' ? 1.0 : 0.0 },
       uUseFxaa: { value: fxaa ? 1.0 : 0.0 },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: `
       uniform sampler2D tScene;
-      uniform sampler2D tDepth;
+      uniform sampler2D tDepthFx;
       uniform sampler2D tBloom;
       uniform vec2 uTexel;
-      uniform float uCamNear;
-      uniform float uCamFar;
-      uniform vec2 uSunScreen;
-      uniform float uSunVis;
       uniform vec3 uShadowTint;
       uniform vec3 uMidTint;
       uniform vec3 uHighlightTint;
@@ -241,18 +337,10 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uniform float uSaturation;
       uniform float uBloomStrength;
       uniform float uVignette;
-      uniform float uSsaoStrength;
-      uniform float uSsgiStrength;
-      uniform float uGodRayStrength;
+      uniform float uUseDepthFx;
       uniform float uUseAces;
       uniform float uUseFxaa;
       varying vec2 vUv;
-
-      float readZ(vec2 uv) {
-        float d = texture2D(tDepth, clamp(uv, vec2(0.0), vec2(1.0))).x;
-        float ndc = d * 2.0 - 1.0;
-        return (2.0 * uCamNear * uCamFar) / max(1e-4, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
-      }
 
       vec3 acesFilm(vec3 x) {
         const float a = 2.51;
@@ -284,57 +372,6 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
         return mix(rgbM, a, clamp(contrast * 1.45, 0.0, 0.65));
       }
 
-      // Deterministic 8-angle spiral SSAO + depth-gated 8-tap SSGI indirect color bounce (zero temporal flicker!)
-      void computeSSAOandSSGI(vec2 uv, float z0, out float ao, out vec3 gi) {
-        ao = 1.0;
-        gi = vec3(0.0);
-        if (z0 > uCamFar * 0.72) return;
-        float aoRad = clamp(42.0 / max(z0, 3.0), 4.0, 16.0);
-        float giRad = clamp(90.0 / max(z0, 6.0), 8.0, 24.0);
-        float occ = 0.0;
-        vec3 bounce = vec3(0.0);
-        float wSum = 0.0;
-        for (int i = 0; i < 8; i++) {
-          float fi = float(i);
-          float ang = fi * 2.3999632 + 0.35; // golden angle
-          float rFrac = 0.45 + 0.55 * (fi / 7.0);
-          vec2 dir = vec2(cos(ang), sin(ang));
-          if (uSsaoStrength > 0.005) {
-            float zs = readZ(uv + dir * uTexel * aoRad * rFrac);
-            float dz = z0 - zs;
-            float rangeCheck = 1.0 - smoothstep(0.15, 2.2, abs(dz));
-            occ += smoothstep(0.04, 0.35, dz) * rangeCheck;
-          }
-          if (uSsgiStrength > 0.005) {
-            vec2 guv = clamp(uv + dir * uTexel * giRad * rFrac, vec2(0.0), vec2(1.0));
-            float zgi = readZ(guv);
-            float wt = 1.0 - smoothstep(2.0, 16.0, abs(zgi - z0));
-            bounce += texture2D(tScene, guv).rgb * wt;
-            wSum += wt;
-          }
-        }
-        ao = clamp(1.0 - (occ / 8.0) * uSsaoStrength * 1.45, 0.48, 1.0);
-        if (wSum > 1e-4) gi = (bounce / wSum) * uSsgiStrength;
-      }
-
-      // 12-tap depth-occluded Volumetric God Rays streaming from sun direction
-      vec3 computeGodRays(vec2 uv) {
-        if (uGodRayStrength <= 0.005 || uSunVis <= 0.01) return vec3(0.0);
-        vec2 delta = (uSunScreen - uv) / 12.0;
-        vec2 cuv = uv;
-        float rays = 0.0;
-        float decay = 1.0;
-        for (int i = 0; i < 12; i++) {
-          cuv += delta;
-          if (cuv.x < 0.0 || cuv.x > 1.0 || cuv.y < 0.0 || cuv.y > 1.0) break;
-          float z = readZ(cuv);
-          float skyMask = smoothstep(uCamFar * 0.58, uCamFar * 0.85, z);
-          rays += skyMask * decay;
-          decay *= 0.91;
-        }
-        return uHighlightTint * (rays / 12.0) * uGodRayStrength * uSunVis;
-      }
-
       vec3 splitTone(vec3 col) {
         float l = clamp(lumaOf(col), 0.0, 1.0);
         vec3 sh = mix(vec3(1.0), uShadowTint / max(0.25, lumaOf(uShadowTint)), 0.14);
@@ -352,12 +389,10 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
       void main() {
         vec3 col = sampleFxaa(vUv);
-        float z0 = readZ(vUv);
-        float ao;
-        vec3 gi;
-        computeSSAOandSSGI(vUv, z0, ao, gi);
-        col = col * ao + gi;
-        col += computeGodRays(vUv);
+        if (uUseDepthFx > 0.5) {
+          vec4 dfx = texture2D(tDepthFx, vUv);
+          col = col * dfx.a + dfx.rgb;
+        }
 
         vec3 bloom = texture2D(tBloom, vUv).rgb;
         col = (col + bloom * uBloomStrength) * uExposure;
@@ -380,6 +415,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     `,
   });
 
+  const depthFxScene = new THREE.Scene(); depthFxScene.add(new THREE.Mesh(quadGeo, depthFxMat));
   const brightScene = new THREE.Scene(); brightScene.add(new THREE.Mesh(quadGeo, brightMat));
   const blurScene = new THREE.Scene(); blurScene.add(new THREE.Mesh(quadGeo, blurMat));
   const gradeScene = new THREE.Scene(); gradeScene.add(new THREE.Mesh(quadGeo, gradeMat));
@@ -406,9 +442,10 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     gradeMat.uniforms.uSaturation.value = p.saturation;
     gradeMat.uniforms.uBloomStrength.value = p.bloomStrength;
     gradeMat.uniforms.uVignette.value = p.vignette;
-    gradeMat.uniforms.uSsaoStrength.value = enableSSAO ? (p.ssaoStrength ?? 0.32) : 0.0;
-    gradeMat.uniforms.uSsgiStrength.value = enableSSGI ? (p.ssgiStrength ?? 0.085) : 0.0;
-    gradeMat.uniforms.uGodRayStrength.value = enableGodRays ? (p.godRayStrength ?? 0.20) : 0.0;
+    depthFxMat.uniforms.uHighlightTint.value.set(p.highlightTint);
+    depthFxMat.uniforms.uSsaoStrength.value = enableSSAO ? (p.ssaoStrength ?? 0.32) : 0.0;
+    depthFxMat.uniforms.uSsgiStrength.value = enableSSGI ? (p.ssgiStrength ?? 0.085) : 0.0;
+    depthFxMat.uniforms.uGodRayStrength.value = enableGodRays ? (p.godRayStrength ?? 0.20) : 0.0;
     brightMat.uniforms.uThreshold.value = p.bloomThreshold;
     return p;
   }
@@ -422,6 +459,11 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     if (rw === curW && rh === curH) return;
     curW = rw; curH = rh;
     sceneRT.setSize(rw, rh);
+    const ds = Math.max(0.25, Math.min(1.0, depthFxScale));
+    const dw = Math.max(64, Math.round(rw * ds));
+    const dh = Math.max(64, Math.round(rh * ds));
+    depthFxRT.setSize(dw, dh);
+    depthFxMat.uniforms.uTexel.value.set(1 / dw, 1 / dh);
     const bw = Math.max(64, Math.round(rw * 0.35));
     const bh = Math.max(64, Math.round(rh * 0.35));
     bloomA.setSize(bw, bh);
@@ -431,8 +473,8 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
   function render(scene, camera, w, h, sunPosOverride = null) {
     ensureSize(w, h);
-    gradeMat.uniforms.uCamNear.value = camera.near || 0.2;
-    gradeMat.uniforms.uCamFar.value = camera.far || 240.0;
+    depthFxMat.uniforms.uCamNear.value = camera.near || 0.2;
+    depthFxMat.uniforms.uCamFar.value = camera.far || 240.0;
 
     const sPos = sunPosOverride || sunWorldVec;
     if (sPos && enableGodRays) {
@@ -441,10 +483,10 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       tmpToSun.subVectors(sv, camera.position).normalize();
       const align = Math.max(0, tmpFwd.dot(tmpToSun));
       tmpProj.copy(sv).project(camera);
-      gradeMat.uniforms.uSunScreen.value.set(tmpProj.x * 0.5 + 0.5, tmpProj.y * 0.5 + 0.5);
-      gradeMat.uniforms.uSunVis.value = Math.max(0, Math.min(1, align * 1.6));
+      depthFxMat.uniforms.uSunScreen.value.set(tmpProj.x * 0.5 + 0.5, tmpProj.y * 0.5 + 0.5);
+      depthFxMat.uniforms.uSunVis.value = Math.max(0, Math.min(1, align * 1.6));
     } else {
-      gradeMat.uniforms.uSunVis.value = 0.0;
+      depthFxMat.uniforms.uSunVis.value = 0.0;
     }
 
     const prevTarget = renderer.getRenderTarget();
@@ -453,6 +495,13 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     renderer.setRenderTarget(sceneRT);
     renderer.clear();
     renderer.render(scene, camera);
+
+    if (gradeMat.uniforms.uUseDepthFx.value > 0.5) {
+      depthFxMat.uniforms.tScene.value = sceneRT.texture;
+      depthFxMat.uniforms.tDepth.value = sceneRT.depthTexture;
+      renderer.setRenderTarget(depthFxRT);
+      renderer.render(depthFxScene, orthoCam);
+    }
 
     if (gradeMat.uniforms.uBloomStrength.value > 0.005) {
       brightMat.uniforms.tInput.value = sceneRT.texture;
@@ -471,7 +520,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     }
 
     gradeMat.uniforms.tScene.value = sceneRT.texture;
-    gradeMat.uniforms.tDepth.value = sceneRT.depthTexture;
+    gradeMat.uniforms.tDepthFx.value = depthFxRT.texture;
     gradeMat.uniforms.tBloom.value = bloomA.texture;
     renderer.setRenderTarget(prevTarget);
     renderer.render(gradeScene, orthoCam);
@@ -480,9 +529,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
   function dispose() {
     sceneRT.depthTexture?.dispose();
-    sceneRT.dispose(); bloomA.dispose(); bloomB.dispose();
-    quadGeo.dispose(); brightMat.dispose(); blurMat.dispose(); gradeMat.dispose();
+    sceneRT.dispose(); depthFxRT.dispose(); bloomA.dispose(); bloomB.dispose();
+    quadGeo.dispose(); depthFxMat.dispose(); brightMat.dispose(); blurMat.dispose(); gradeMat.dispose();
   }
 
-  return { render, setColorScript, setSunWorldPosition, dispose, COLOR_SCRIPTS };
+  return { render, setColorScript, setSunWorldPosition, dispose, COLOR_SCRIPTS, quality, isFloatRT: canFloatRT };
 }

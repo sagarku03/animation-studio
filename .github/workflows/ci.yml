@@ -1,0 +1,27 @@
+name: Animation Studio CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Syntax-check all vendor JS modules
+        run: |
+          for f in vendor/*.js; do
+            node --check "$f"
+          done
+      - name: Run MCP, Audit & Node Unit Tests
+        run: python3 tests/test_mcp_and_audit.py

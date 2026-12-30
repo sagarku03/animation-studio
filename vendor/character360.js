@@ -417,7 +417,23 @@ export function createCharacter360Billboard(THREE, opts = {}) {
   function update(camera, cfg = {}) {
     const sel = selectTurnaroundView(camera.position, bill.mesh.position, forwardYaw, lastSectorIdx, opts.hysteresisDeg ?? 8);
     lastSectorIdx = sel.idx;
-    const key = `${sel.view}:${sel.mirror}:${cfg.pose || 'idle'}:${cfg.expr || 'neutral'}:${cfg.blink || 0}:${Math.floor((cfg.phase || 0) * 10)}:${Math.round((cfg.headTilt || 0) * 20)}`;
+    const pose = cfg.pose || 'idle';
+    const phaseRate = pose === 'idle' ? 4 : 10;
+    const propTag = cfg.propKey ?? (cfg.onDrawProp ? 'custom' : 'none');
+    const lookTag = cfg.styleKey ?? `${cfg.topLit || ''}_${cfg.skin || ''}_${cfg.hairBase || ''}_${cfg.glasses ? (cfg.glasses.color || 'g') : 'n'}`;
+    const key = [
+      sel.view,
+      sel.mirror ? 1 : 0,
+      pose,
+      cfg.expr || 'neutral',
+      cfg.blink ? 1 : 0,
+      Math.floor((cfg.phase || 0) * phaseRate),
+      Math.round((cfg.headTilt || 0) * 20),
+      Math.round((cfg.gazeX || 0) * 10),
+      Math.round((cfg.gazeY || 0) * 10),
+      propTag,
+      lookTag,
+    ].join(':');
     if (key !== lastKey) {
       lastKey = key;
       bill.update((ctx, cw, ch) => {

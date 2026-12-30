@@ -1,0 +1,467 @@
+"""Fast procedural audio synthesis (optional NumPy + stdlib array fast path), adaptive pause aligner & LUFS mixer."""
+
+from array import array
+import math
+import os
+import random
+import shutil
+import struct
+import subprocess
+import wave
+
+try:
+    import numpy as _np  # Optional accelerator (zero hard dependency)
+except Exception:
+    _np = None
+
+
+def _karplus_strong_note(freq: float, dur: float, sr: int, rng: random.Random, damping: float = 0.994, brightness: float = 0.5) -> list:
+    n_samples = int(sr * dur)
+    period = max(2, int(sr / max(20.0, freq)))
+    buf = [rng.uniform(-1.0, 1.0) for _ in range(period)]
+    k = max(1, int((1.0 - brightness) * 6))
+    if k > 1:
+        buf = [sum(buf[(i + j) % period] for j in range(k)) / k for i in range(period)]
+    mean = sum(buf) / period
+    buf = [x - mean for x in buf]
+    decay_k = math.exp(-1.0 / (sr * 2.4))
+    env = 1.0
+    out = [0.0] * n_samples
+    for i in range(n_samples):
+        idx = i % period
+        nxt = idx + 1 if idx + 1 < period else 0
+        val = buf[idx]
+        out[i] = val * env
+        env *= decay_k
+        buf[idx] = damping * 0.5 * (val + buf[nxt])
+    return out
+
+
+def _synth_perc(kind: str, sr: int, rng: random.Random) -> list:
+    n = int(sr * 0.24)
+    if _np is not None:
+        t = _np.arange(n, dtype=_np.float64) / sr
+        if kind == "kick":
+            arr = _np.sin(2.0 * _np.pi * (68.0 * t + 18.0 * (1.0 - _np.exp(-t * 22.0)))) * _np.exp(-t * 14.0)
+        elif kind == "snare":
+            nr = _np.random.default_rng(rng.randrange(1 << 30))
+            arr = (_np.sin(2.0 * _np.pi * 210.0 * t) * 0.35 + nr.uniform(-1.0, 1.0, n) * 0.65) * _np.exp(-t * 36.0)
+        else:
+            nr = _np.random.default_rng(rng.randrange(1 << 30))
+            arr = nr.uniform(-1.0, 1.0, n) * _np.exp(-t * 85.0) * 0.28
+        return arr.tolist()
+    out = [0.0] * n
+    for i in range(n):
+        t = i / sr
+        if kind == "kick":
+            out[i] = math.sin(2 * math.pi * (68.0 * t + 18.0 * (1.0 - math.exp(-t * 22.0)))) * math.exp(-t * 14.0)
+        elif kind == "snare":
+            out[i] = (math.sin(2 * math.pi * 210.0 * t) * 0.35 + rng.uniform(-1.0, 1.0) * 0.65) * math.exp(-t * 36.0)
+        else:
+            out[i] = rng.uniform(-1.0, 1.0) * math.exp(-t * 85.0) * 0.28
+    return out
+
+
+def _pack_stereo_pcm(mix_L, mix_R, sr: int) -> bytes:
+    n_total = len(mix_L)
+    fade = max(1, int(sr * 0.45))
+    if _np is not None:
+        l_arr = _np.asarray(mix_L, dtype=_np.float64)
+        r_arr = _np.asarray(mix_R, dtype=_np.float64)
+        peak = max(1e-5, float(max(_np.max(_np.abs(l_arr)), _np.max(_np.abs(r_arr)))))
+        idx = _np.arange(n_total, dtype=_np.float64)
+        env = _np.minimum(1.0, idx / fade) * _np.minimum(1.0, (n_total - idx) / fade)
+        sL = _np.clip((l_arr / peak) * env * 0.85, -0.92, 0.92)
+        sR = _np.clip((r_arr / peak) * env * 0.85, -0.92, 0.92)
+        stereo = _np.empty(n_total * 2, dtype="<i2")
+        stereo[0::2] = (sL * 32000.0).astype("<i2")
+        stereo[1::2] = (sR * 32000.0).astype("<i2")
+        return stereo.tobytes()
+
+    peak = max(1e-5, max(max(abs(x) for x in mix_L), max(abs(x) for x in mix_R)))
+    inv_peak = 0.85 / peak
+    pcm = array("h", [0] * (n_total * 2))
+    for i in range(n_total):
+        env = min(1.0, i / fade) * min(1.0, (n_total - i) / fade) * inv_peak
+        sL = mix_L[i] * env
+        sR = mix_R[i] * env
+        if sL > 0.92: sL = 0.92
+        elif sL < -0.92: sL = -0.92
+        if sR > 0.92: sR = 0.92
+        elif sR < -0.92: sR = -0.92
+        pcm[i * 2] = int(sL * 32000.0)
+        pcm[i * 2 + 1] = int(sR * 32000.0)
+    return pcm.tobytes()
+
+
+def _render_plucked_music(preset: str, dur: float, sr: int, seed: int) -> bytes:
+    rng = random.Random(seed)
+    cfg = {
+        "plucked_upbeat":    (112, [0, 2, 4, 7, 9], True),
+        "plucked_emotional": (74,  [0, 2, 3, 7, 8], False),
+        "plucked_suspense":  (84,  [0, 1, 4, 5, 8], True),
+        "plucked_action":    (128, [0, 2, 3, 5, 7, 10], True),
+    }[preset]
+    bpm, scale, use_perc = cfg
+    step_sec = 60.0 / bpm / 2.0
+    root_hz = 146.83 * (2.0 ** (rng.randint(-2, 4) / 12.0))
+    n_total = int(sr * dur)
+    mix_L = _np.zeros(n_total, dtype=_np.float64) if _np is not None else [0.0] * n_total
+    mix_R = _np.zeros(n_total, dtype=_np.float64) if _np is not None else [0.0] * n_total
+
+    def add_buf(buf, t_sec, gain, pan=0.0):
+        start = int(t_sec * sr)
+        if start >= n_total:
+            return
+        gL = gain * math.sqrt(max(0.0, 0.5 * (1.0 - pan)))
+        gR = gain * math.sqrt(max(0.0, 0.5 * (1.0 + pan)))
+        end = min(n_total, start + len(buf))
+        span = end - start
+        if _np is not None:
+            seg = buf[:span] if isinstance(buf, _np.ndarray) else _np.asarray(buf[:span], dtype=_np.float64)
+            mix_L[start:end] += seg * gL
+            mix_R[start:end] += seg * gR
+        else:
+            for i in range(span):
+                v = buf[i]
+                mix_L[start + i] += v * gL
+                mix_R[start + i] += v * gR
+
+    def freq_of(deg_idx: int) -> float:
+        semi = scale[deg_idx % len(scale)] + 12 * (deg_idx // len(scale))
+        return root_hz * (2.0 ** (semi / 12.0))
+
+    note_cache = {}
+    def get_note(deg_idx: int, ndur: float, br: float):
+        key = (deg_idx, round(ndur, 2), round(br, 2))
+        if key not in note_cache:
+            raw = _karplus_strong_note(freq_of(deg_idx), ndur, sr, rng, brightness=br)
+            note_cache[key] = _np.asarray(raw, dtype=_np.float64) if _np is not None else raw
+        return note_cache[key]
+
+    motif = [4]
+    for _ in range(7):
+        motif.append(max(0, min(11, motif[-1] + rng.randint(-2, 2))))
+    prog = [0, 3, 4, 2]
+    kick = _np.asarray(_synth_perc("kick", sr, rng), dtype=_np.float64) if _np is not None else _synth_perc("kick", sr, rng)
+    snare = _np.asarray(_synth_perc("snare", sr, rng), dtype=_np.float64) if _np is not None else _synth_perc("snare", sr, rng)
+    hat = _np.asarray(_synth_perc("hat", sr, rng), dtype=_np.float64) if _np is not None else _synth_perc("hat", sr, rng)
+
+    step = 0
+    while step * step_sec < dur:
+        t = step * step_sec
+        bar = step // 8
+        beat = step % 8
+        if beat % 2 == 0 or rng.random() > 0.35:
+            add_buf(get_note(motif[beat] + (1 if bar % 4 == 3 else 0), 0.72, 0.62), t, 0.24, 0.25 * math.sin(step * 1.4))
+        if beat in (0, 4):
+            add_buf(get_note(prog[bar % 4] - len(scale), 1.35, 0.30), t, 0.36, -0.15)
+        if use_perc and bar >= 1:
+            if preset == "plucked_suspense":
+                if beat in (0, 1):
+                    add_buf(kick, t, 0.26, 0.0)
+            else:
+                if beat in (0, 3, 6):
+                    add_buf(kick, t, 0.25, 0.0)
+                if beat in (2, 4, 7):
+                    add_buf(snare, t, 0.14, 0.2)
+                add_buf(hat, t, 0.06, -0.25)
+        step += 1
+
+    return _pack_stereo_pcm(mix_L, mix_R, sr)
+
+
+def _render_ambient_noise(preset: str, dur: float, sr: int, seed: int) -> bytes:
+    n = int(sr * dur)
+    rng = random.Random(seed)
+    notes = (73.42, 110.0, 174.61) if preset != "forest_wind" else (82.41, 123.47, 196.0)
+    lp1_L = lp2_L = lp1_R = lp2_R = 0.0
+    hp_L = hp_R = 0.0
+    pcm = array("h", [0] * (n * 2))
+    inv_sr = 1.0 / sr
+    for i in range(n):
+        t = i * inv_sr
+        env = min(1.0, t / 0.35) * min(1.0, (dur - t) / 0.35)
+        gust = 0.85 + 0.15 * math.sin(t * 1.4) + 0.08 * math.sin(t * 3.7)
+        wL = rng.uniform(-1.0, 1.0)
+        wR = rng.uniform(-1.0, 1.0)
+        lp1_L += 0.032 * (wL - lp1_L)
+        lp2_L += 0.008 * (wL - lp2_L)
+        lp1_R += 0.032 * (wR - lp1_R)
+        lp2_R += 0.008 * (wR - lp2_R)
+        hiss_L = (wL - hp_L) * 0.15
+        hp_L = wL * 0.65 + hp_L * 0.35
+        hiss_R = (wR - hp_R) * 0.15
+        hp_R = wR * 0.65 + hp_R * 0.35
+        pad = (
+            math.sin(2 * math.pi * notes[0] * t) * 0.06
+            + math.sin(2 * math.pi * notes[1] * t) * 0.045
+            + math.sin(2 * math.pi * notes[2] * t) * 0.028
+        ) * math.sin(min(1.0, t / dur) * math.pi)
+        if preset == "forest_wind":
+            nL = (lp2_L * 3.0 + hiss_L * 0.35) * (0.65 + 0.35 * math.sin(t * 0.9))
+            nR = (lp2_R * 3.0 + hiss_R * 0.35) * (0.65 + 0.35 * math.sin(t * 0.9 + 0.4))
+        elif preset == "cinematic_drone":
+            nL = lp2_L * 1.2
+            nR = lp2_R * 1.2
+        else:
+            nL = (lp1_L * 2.2 + lp2_L * 4.5 + hiss_L * 0.65) * gust
+            nR = (lp1_R * 2.2 + lp2_R * 4.5 + hiss_R * 0.65) * gust
+        sL = max(-0.92, min(0.92, (nL + pad) * env * 0.72))
+        sR = max(-0.92, min(0.92, (nR + pad) * env * 0.72))
+        pcm[i * 2] = int(sL * 32000.0)
+        pcm[i * 2 + 1] = int(sR * 32000.0)
+    return pcm.tobytes()
+
+
+def tool_generate_audio_soundscape(args: dict) -> dict:
+    out_path = os.path.abspath(args["output_path"])
+    preset = args.get("preset", "waterfall")
+    dur = float(args.get("duration_sec", 5.0))
+    seed = int(args.get("seed", 777))
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+
+    sr = 48000
+    wav_tmp = out_path + ".tmp.wav"
+    with wave.open(wav_tmp, "wb") as wf:
+        wf.setnchannels(2)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        if preset in ("plucked_upbeat", "plucked_emotional", "plucked_suspense", "plucked_action"):
+            frames = _render_plucked_music(preset, dur, sr, seed)
+        else:
+            frames = _render_ambient_noise(preset, dur, sr, seed)
+        wf.writeframes(frames)
+
+    if out_path.lower().endswith((".m4a", ".aac")) and shutil.which("ffmpeg"):
+        res = subprocess.run(
+            ["ffmpeg", "-y", "-i", wav_tmp, "-c:a", "aac", "-b:a", "192k", "-t", str(dur), out_path],
+            capture_output=True, text=True,
+        )
+        os.remove(wav_tmp)
+        if res.returncode != 0:
+            raise RuntimeError(f"ffmpeg failed: {res.stderr}")
+    else:
+        shutil.move(wav_tmp, out_path)
+
+    return {
+        "output_path": out_path,
+        "duration_sec": dur,
+        "preset": preset,
+        "seed": seed,
+        "accel": "numpy" if (_np is not None and preset.startswith("plucked_")) else "stdlib_array",
+        "bytes": os.path.getsize(out_path),
+    }
+
+
+def tool_align_voice_pauses(args: dict) -> dict:
+    """Offline adaptive-noise-floor RMS silence detector + DP line-to-pause aligner (zero API keys)."""
+    audio_path = os.path.abspath(args["audio_path"])
+    lines = [str(x).strip() for x in (args.get("lines") or []) if str(x).strip()]
+    if not os.path.isfile(audio_path):
+        raise FileNotFoundError(f"Audio file not found: {audio_path}")
+    if not lines:
+        raise ValueError("lines must be a non-empty list of spoken line strings.")
+
+    sr = 16000
+    env_fps = int(args.get("envelope_fps", 25))
+    if shutil.which("ffmpeg"):
+        raw_bytes = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", audio_path, "-f", "s16le", "-ac", "1", "-ar", str(sr), "-"],
+            capture_output=True, check=True,
+        ).stdout
+    else:
+        with wave.open(audio_path, "rb") as wf:
+            sr = wf.getframerate()
+            raw_bytes = wf.readframes(wf.getnframes())
+
+    n_samples = len(raw_bytes) // 2
+    if n_samples < 160:
+        raise ValueError("Audio clip too short to analyze.")
+
+    hop = max(1, sr // 100)  # 10ms RMS frames
+    if _np is not None:
+        arr = _np.frombuffer(raw_bytes[: n_samples * 2], dtype="<i2").astype(_np.float64) / 32768.0
+        n_frames = n_samples // hop
+        rms = _np.sqrt(_np.mean(arr[: n_frames * hop].reshape(n_frames, hop) ** 2, axis=1)).tolist()
+    else:
+        samples = struct.unpack(f"<{n_samples}h", raw_bytes[: n_samples * 2])
+        rms = [
+            math.sqrt(sum(v * v for v in samples[i : i + hop]) / hop) / 32768.0
+            for i in range(0, n_samples - hop + 1, hop)
+        ]
+
+    srt = sorted(rms)
+    p15 = srt[min(len(srt) - 1, int(len(srt) * 0.15))]
+    p95 = srt[min(len(srt) - 1, int(len(srt) * 0.95))]
+    # Adaptive threshold tolerates slight TTS hum/room floor better than fixed p95 * 0.06
+    thresh = min(p95 * 0.45, max(p15 * 2.5, p95 * 0.06, 1e-4))
+    quiet = [v < thresh for v in rms]
+    voiced_idx = [i for i, q in enumerate(quiet) if not q]
+    if not voiced_idx:
+        t0, t1 = 0.0, n_samples / sr
+    else:
+        t0, t1 = voiced_idx[0] / 100.0, min(n_samples / sr, voiced_idx[-1] / 100.0 + 0.05)
+
+    pauses = []
+    i = 0
+    while i < len(quiet):
+        if quiet[i]:
+            j = i
+            while j < len(quiet) and quiet[j]:
+                j += 1
+            a, b = i / 100.0, j / 100.0
+            if (j - i) >= 9 and a > t0 and b < t1:
+                pauses.append((a, b))
+            i = j
+        else:
+            i += 1
+
+    k_lines = len(lines)
+    if k_lines == 1:
+        aligned = [(t0, t1)]
+    else:
+        weights = [max(1.0, len(x.replace(" ", "")) + 3.0 * sum(x.count(ch) for ch in ",.?!;:")) for x in lines]
+        w_sum = sum(weights)
+        est_dur = [max(0.15, (t1 - t0) * w / w_sum) for w in weights]
+        if len(pauses) < k_lines - 1:
+            cur = t0
+            aligned = []
+            for idx, d in enumerate(est_dur):
+                nxt = t1 if idx == k_lines - 1 else cur + d
+                aligned.append((cur, nxt))
+                cur = nxt
+        else:
+            m = len(pauses)
+            mids = [(a + b) * 0.5 for a, b in pauses]
+            lens = [b - a for a, b in pauses]
+            inf = 1e18
+            dp = [[inf] * m for _ in range(k_lines - 1)]
+            back = [[0] * m for _ in range(k_lines - 1)]
+            for x in range(m):
+                dp[0][x] = ((mids[x] - t0 - est_dur[0]) / (math.sqrt(est_dur[0]) + 0.3)) ** 2 - min(lens[x], 0.6) * 1.2
+            for lk in range(1, k_lines - 1):
+                for x in range(lk, m):
+                    best_c, best_j = inf, 0
+                    for j in range(x):
+                        c = dp[lk - 1][j] + ((mids[x] - mids[j] - est_dur[lk]) / (math.sqrt(est_dur[lk]) + 0.3)) ** 2
+                        if c < best_c:
+                            best_c, best_j = c, j
+                    dp[lk][x] = best_c - min(lens[x], 0.6) * 1.2
+                    back[lk][x] = best_j
+            best_last = min(range(k_lines - 2, m), key=lambda x: dp[k_lines - 2][x] + ((t1 - mids[x] - est_dur[-1]) / (math.sqrt(est_dur[-1]) + 0.3)) ** 2)
+            picks = [best_last]
+            for lk in range(k_lines - 2, 0, -1):
+                picks.append(back[lk][picks[-1]])
+            chosen = [pauses[idx] for idx in reversed(picks)]
+            starts = [t0] + [p[1] for p in chosen]
+            ends = [p[0] for p in chosen] + [t1]
+            aligned = list(zip(starts, ends))
+
+    env_hop = max(1, int(round(100 / max(1, env_fps))))
+    denom = max(p95, 1e-4)
+    envelope = [
+        round(max(0.0, min(1.0, ((sum(rms[i : i + env_hop]) / max(1, len(rms[i : i + env_hop]))) / denom - 0.10) / 0.80)), 3)
+        for i in range(0, len(rms), env_hop)
+    ]
+
+    return {
+        "ok": True,
+        "duration_sec": round(n_samples / sr, 3),
+        "threshold": round(thresh, 6),
+        "noise_floor_p15": round(p15, 6),
+        "pauses_found": len(pauses),
+        "segments": [
+            {"index": i + 1, "start": round(a, 3), "end": round(b, 3), "line": lines[i]}
+            for i, (a, b) in enumerate(aligned)
+        ],
+        "envelope_fps": env_fps,
+        "envelope": envelope,
+    }
+
+
+def tool_mix_audio_lufs(args: dict) -> dict:
+    """Mix voiceover + sidechain-ducked music bed + timed SFX cues normalized to target LUFS (default -14)."""
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("ffmpeg is required for studio_mix_audio_lufs.")
+    output_path = os.path.abspath(args["output_path"])
+    voice_path = os.path.abspath(args["voice_path"]) if args.get("voice_path") else None
+    music_path = os.path.abspath(args["music_path"]) if args.get("music_path") else None
+    sfx_cues = args.get("sfx") or []
+    target_lufs = float(args.get("target_lufs", -14.0))
+    music_gain_db = float(args.get("music_gain_db", -12.0))
+    duration_sec = args.get("duration_sec")
+
+    if not voice_path and not music_path:
+        raise ValueError("Provide at least voice_path or music_path.")
+    for label, p in [("voice_path", voice_path), ("music_path", music_path)]:
+        if p and not os.path.isfile(p):
+            raise FileNotFoundError(f"{label} not found: {p}")
+
+    cmd = ["ffmpeg", "-y"]
+    idx = 0
+    v_idx = m_idx = None
+    if voice_path:
+        cmd += ["-i", voice_path]
+        v_idx = idx
+        idx += 1
+    if music_path:
+        cmd += ["-stream_loop", "-1", "-i", music_path]
+        m_idx = idx
+        idx += 1
+
+    sfx_entries = []
+    for cue in sfx_cues:
+        sp = os.path.abspath(cue["path"])
+        if not os.path.isfile(sp):
+            raise FileNotFoundError(f"SFX file not found: {sp}")
+        cmd += ["-i", sp]
+        sfx_entries.append((idx, max(0, int(round(float(cue.get("at_sec", 0.0)) * 1000))), float(cue.get("gain_db", -3.0))))
+        idx += 1
+
+    filters = []
+    mix_labels = []
+    if v_idx is not None and m_idx is not None:
+        filters.append(f"[{v_idx}:a]aresample=48000,asplit=2[vo_main][vo_sc]")
+        filters.append(f"[{m_idx}:a]aresample=48000,volume={music_gain_db}dB[mus_pre]")
+        filters.append("[mus_pre][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=260[mus_duck]")
+        mix_labels.extend(["[vo_main]", "[mus_duck]"])
+    elif v_idx is not None:
+        filters.append(f"[{v_idx}:a]aresample=48000[vo_main]")
+        mix_labels.append("[vo_main]")
+    elif m_idx is not None:
+        filters.append(f"[{m_idx}:a]aresample=48000,volume={music_gain_db}dB[mus_only]")
+        mix_labels.append("[mus_only]")
+
+    for n_i, (s_idx, delay_ms, g_db) in enumerate(sfx_entries):
+        lbl = f"sfx_{n_i}"
+        filters.append(f"[{s_idx}:a]aresample=48000,volume={g_db}dB,adelay={delay_ms}|{delay_ms}[{lbl}]")
+        mix_labels.append(f"[{lbl}]")
+
+    if len(mix_labels) == 1:
+        filters.append(f"{mix_labels[0]}loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]")
+    else:
+        filters.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0,"
+            f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]"
+        )
+
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    cmd += ["-filter_complex", ";".join(filters), "-map", "[aout]", "-ar", "48000", "-ac", "2"]
+    if duration_sec is not None:
+        cmd += ["-t", str(float(duration_sec))]
+    if output_path.lower().endswith((".m4a", ".aac")):
+        cmd += ["-c:a", "aac", "-b:a", "192k"]
+    cmd.append(output_path)
+
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        raise RuntimeError(f"ffmpeg mix failed: {res.stderr[-800:]}")
+
+    return {
+        "ok": True,
+        "output_path": output_path,
+        "target_lufs": target_lufs,
+        "sfx_count": len(sfx_entries),
+        "bytes": os.path.getsize(output_path),
+    }
