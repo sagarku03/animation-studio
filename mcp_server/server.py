@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v3.6.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v3.7.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 20 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 21 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -35,6 +35,7 @@ if __package__ in (None, ""):
     from mcp_server.char3d_preview import tool_preview_char
     from mcp_server.char3d_anim import tool_plan_char_anim
     from mcp_server.char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
+    from mcp_server.char3d_motion_preview import tool_preview_motion
 else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
@@ -57,6 +58,7 @@ else:
     from .char3d_preview import tool_preview_char
     from .char3d_anim import tool_plan_char_anim
     from .char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
+    from .char3d_motion_preview import tool_preview_motion
 
 
 TOOLS = [
@@ -230,7 +232,7 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-030] plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-031] plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -370,12 +372,29 @@ TOOLS = [
                 "duration_sec": {"type": "number"},
                 "max_frames": {"type": "integer"},
                 "hip_rest_y": {"type": "number", "description": "Target pelvis rest height in meters (default 0.72)."},
+                "smooth_sigma": {"type": "number", "description": "Zero-phase Gaussian filter sigma in continuous SO(3)/R^3 space (default 1.35)."},
+                "ground_feet": {"type": "boolean", "description": "Pin lowest foot to y=0 & keep head clear during flips (default true)."},
                 "loop_crossfade_sec": {"type": "number", "description": "Optional end->start crossfade seconds for seamless looping."},
                 "character_id": {"type": "string"},
                 "emit_js": {"type": "boolean"},
                 "js_export_name": {"type": "string"},
                 "use_cache": {"type": "boolean"},
             },
+        },
+    },
+    {
+        "name": "studio_preview_motion",
+        "description": "Render an offline shaded 3D articulated multi-frame contact sheet PNG (exact char3d_rig.js YXZ/XZY FK + props + ball + opponents + PASS/FAIL contact badges) using Pillow so motions are visually verified before packaging.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_path": {"type": "string"},
+                "cols": {"type": "integer"},
+                "card_width": {"type": "integer"},
+                "card_height": {"type": "integer"},
+                "frames": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["output_path", "frames"],
         },
     },
     {
@@ -412,6 +431,7 @@ DISPATCH = {
     "studio_plan_char_anim": tool_plan_char_anim,
     "studio_fetch_motion_clip": tool_fetch_motion_clip,
     "studio_retarget_motion": tool_retarget_motion,
+    "studio_preview_motion": tool_preview_motion,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -428,7 +448,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "3.6.0"},
+                "serverInfo": {"name": "animation-studio", "version": "3.7.0"},
             },
         }
     if method == "notifications/initialized":

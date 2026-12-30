@@ -445,6 +445,20 @@ def tool_audit_scene(args: dict) -> dict:
             "fetch & retarget real CC0 CMU BVH mocap on demand via studio_fetch_motion_clip + studio_retarget_motion + vendor/char3d_mocap.js."
         )
 
+    # [RULE-031] Event-driven contact physics & paired fight coupling (zero blind launch timers!)
+    uses_events = any(k in js for k in ("char3d_events", "detectImpactEvent", "evaluateBallisticLaunch", "solvePairedFightFrame"))
+    if uses_mocap and not uses_events:
+        if re.search(r"kickDt\s*=\s*\w+\s*-\s*\d+(?:\.\d+)?", js):
+            warnings.append(
+                "[RULE-031] Blind hardcoded kick/impact timer (`kickDt = t - const`): prop may launch before foot touches it! "
+                "Use detectImpactEvent() + evaluateBallisticLaunch() (vendor/char3d_events.js) and assert verifySceneEvents()."
+            )
+        if re.search(r"MOCAP_PUNCH|MOCAP_BOXING", js):
+            warnings.append(
+                "[RULE-031] Uncoupled solo fight clips: two actors playing solo boxing/punch clips without spacing/contact recoil look like dancing! "
+                "Use computePairedSpacing() + solvePairedFightFrame() (vendor/char3d_events.js) + verifySceneEvents()."
+            )
+
     if shutil.which("node"):
         for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:
             res = subprocess.run(["node", "--check", p], capture_output=True, text=True)

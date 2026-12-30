@@ -59,9 +59,10 @@ def main():
             "studio_plan_char_anim",
             "studio_fetch_motion_clip",
             "studio_retarget_motion",
+            "studio_preview_motion",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "3.6.0"
+        assert init["result"]["serverInfo"]["version"] == "3.7.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
@@ -618,7 +619,9 @@ Frame Time: 0.0333333
             "arguments": {"bvh_path": synth_bvh, "project_dir": proj, "target_fps": 30, "loop_crossfade_sec": 0.04, "emit_js": True},
         }, req_id=140)["result"]["content"][0]["text"])
         assert ret_res["ok"] is True and ret_res["output_frames"] >= 4 and os.path.isfile(ret_res["clip_json_path"]) and os.path.isfile(ret_res["clip_js_path"]), f"Retarget failed: {ret_res}"
-        assert len(ret_res["bones_mapped"]) >= 12 and ret_res["min_pelvis_y"] >= 0.22
+        assert len(ret_res["bones_mapped"]) >= 12 and ret_res["min_pelvis_y"] >= 0.22 and ret_res["min_foot_y"] >= -0.02
+        clip_j = json.load(open(ret_res["clip_json_path"], encoding="utf-8"))
+        assert "shoulderY" in clip_j["frames"][0]["armL"] and "hipZ" in clip_j["frames"][0]["legL"] and "pelvisPitch" in clip_j["frames"][0]
 
         # Verify [RULE-030] complex dance/fight raw Math.sin warning
         m30_dir = os.path.join(tmp, "r30_reel")
@@ -627,6 +630,33 @@ Frame Time: 0.0333333
             f.write("\nimport { createToon3DCharacter } from './vendor/char3d_rig.js';\n// boxing dance combo\nhero.armL.shoulder.rotation.x = Math.sin(t * 8);\n")
         m30_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m30_dir}}, req_id=141)["result"]["content"][0]["text"])
         assert any("[RULE-030]" in w for w in m30_d["warnings"]), f"Expected [RULE-030] warning: {m30_d}"
+
+        # Verify [RULE-031] blind kick timer & uncoupled solo fight clip warnings
+        m31_dir = os.path.join(tmp, "r31_reel")
+        shutil.copytree(proj, m31_dir)
+        with open(os.path.join(m31_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nimport { sampleMocapClip } from './vendor/char3d_mocap.js';\nconst kickDt = lt - 2.80;\nconst a = MOCAP_PUNCH;\n")
+        m31_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m31_dir}}, req_id=142)["result"]["content"][0]["text"])
+        assert sum(1 for w in m31_d["warnings"] if "[RULE-031]" in w) >= 2, f"Expected both [RULE-031] warnings: {m31_d}"
+
+        # Verify studio_preview_motion (when Pillow is available)
+        mp_out = os.path.join(tmp, "motion_sheet.png")
+        mp_rpc = rpc(proc, "tools/call", {
+            "name": "studio_preview_motion",
+            "arguments": {
+                "output_path": mp_out,
+                "cols": 2,
+                "frames": [
+                    {"label": "F1", "status": "PASS", "actors": [{"state": {"pelvisY": 0.72, "armL": {"shoulderX": -0.22, "shoulderY": 1.55, "shoulderZ": 1.72, "elbowX": -1.42}, "armR": {"shoulderX": -0.08, "shoulderZ": -0.08, "elbowX": -0.22}, "legL": {"hipX": 0, "kneeX": 0.03, "ankleX": -0.03}, "legR": {"hipX": 0, "kneeX": 0.03, "ankleX": -0.03}}}]},
+                    {"label": "F2", "status": "FAIL", "props": [{"pos": [0.2, 0.18, 0.5], "radius": 0.18}], "actors": [{"state": {"pelvisY": 0.72}}]},
+                ],
+            },
+        }, req_id=143)
+        if importlib.util.find_spec("PIL") is not None:
+            mp_res = json.loads(mp_rpc["result"]["content"][0]["text"])
+            assert mp_res["ok"] is True and mp_res["frames_rendered"] == 2 and mp_res["bytes"] > 2000, f"Motion preview failed: {mp_res}"
+        else:
+            assert mp_rpc["result"].get("isError") is True
 
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
@@ -657,6 +687,7 @@ import { createSmoothOutlineGeo, getSharedInkMaterial, createToon3ZoneMaterial, 
 import { solveTwoBoneLegIK, evaluateGait, sampleBeatPose, applyCharacterMotion } from './vendor/char3d_anim.js';
 import { createSmartObject, solveTwoBoneArmIK, deadBlend, evaluatePickupLift, evaluateTwoHandHold, verifyCharacterContacts } from './vendor/char3d_interact.js';
 import { wrapAngle, lerpAngle, blendCharacterStates, sampleMocapClip, applyMocapRootAndMotion } from './vendor/char3d_mocap.js';
+import { computeRigEffectors, detectImpactEvent, evaluateBallisticLaunch, computePairedSpacing, solvePairedFightFrame, verifySceneEvents } from './vendor/char3d_events.js';
 import { createWhipCameraPath, createSpeedStreaks, findDuplicateCastSignatures, computeCharacterSignature } from './vendor/motion_fx.js';
 import { createSceneValidator } from './vendor/scene_validator.js';
 import { FACS_EMOTIONS, VISEMES, computeAutoBlink, sampleVisemeTrack } from './vendor/face_anim_pack.js';
@@ -864,6 +895,37 @@ const mcFake = {
 };
 applyMocapRootAndMotion(mcFake, ms, { applyRoot: true, basePos: [1, 0, 2] });
 assert.ok(mcFake.root.position.x > 1.0 && mcFake.expr === 'angry');
+
+// v3.7 char3d_events generic impact physics, paired fight spacing/recoil & wave gesture QA
+const wEffA = computeRigEffectors(sampleBeatPose(0.1, [{ id: 'w', t_start: 0, t_end: 2, pose: 'wave' }]), [0, 0, 0], 0, 1.02);
+const wEffB = computeRigEffectors(sampleBeatPose(0.5, [{ id: 'w', t_start: 0, t_end: 2, pose: 'wave' }]), [0, 0, 0], 0, 1.02);
+assert.ok(wEffA.handL[1] > wEffA.shoulderL[1] + 0.12, `Wave hand must rise above shoulder! got h=${wEffA.handL[1]} sh=${wEffA.shoulderL[1]}`);
+assert.ok(Math.hypot(wEffA.handL[0] - wEffB.handL[0], wEffA.handL[1] - wEffB.handL[1]) > 0.10, 'Wave hand must actually swing!');
+
+const ballTgt = [0.0, 0.18, 0.52];
+const impEv = detectImpactEvent((t) => computeRigEffectors({
+  pelvisY: 0.72,
+  legL: { hipX: -Math.sin(Math.min(1, t) * Math.PI * 0.5) * 1.15, kneeX: 0.1, ankleX: 0 },
+  legR: { hipX: 0, kneeX: 0.02, ankleX: -0.02 },
+}, [0, 0, 0], 0, 1.02), ballTgt, { tStart: 0, tEnd: 1.5, fps: 60, effector: 'toeL', effectorRadius: 0.14, targetRadius: 0.18 });
+assert.equal(impEv.hit, true, `Expected real foot->ball impact detection, minDist=${impEv.minDistM}`);
+const preBall = evaluateBallisticLaunch(impEv.tImpact - 0.1, impEv, { restPos: ballTgt });
+const postBall = evaluateBallisticLaunch(impEv.tImpact + 0.35, impEv, { restPos: ballTgt });
+assert.equal(preBall.launched, false);
+assert.equal(preBall.pos[2], ballTgt[2], 'Ball MUST stay pinned before contact!');
+assert.ok(postBall.launched && postBall.pos[2] > ballTgt[2] + 0.5, 'Ball must fly forward after impact!');
+
+const sp = computePairedSpacing([-1.5, 0, 0], [1.5, 0, 0], { mode: 'fight' });
+assert.ok(Math.abs(sp.distance - 1.08) < 0.01 && Math.abs(sp.yawA - Math.PI * 0.5) < 0.01);
+const punchSt = { pelvisY: 0.72, torsoPitch: 0.28, armR: { shoulderX: -1.55, shoulderY: 0, shoulderZ: -0.04, elbowX: -0.04 }, armL: { shoulderX: -0.8, shoulderY: 0, shoulderZ: 0.2, elbowX: -1.4 }, legL: { hipX: 0, kneeX: 0.05, ankleX: 0 }, legR: { hipX: 0, kneeX: 0.05, ankleX: 0 } };
+const idleSt = { pelvisY: 0.72, armL: { shoulderX: 0, shoulderZ: 0.05, elbowX: -0.2 }, armR: { shoulderX: 0, shoulderZ: -0.05, elbowX: -0.2 }, legL: { hipX: 0, kneeX: 0.03, ankleX: 0 }, legR: { hipX: 0, kneeX: 0.03, ankleX: 0 } };
+const pf = solvePairedFightFrame(punchSt, sp.posA, sp.yawA, idleSt, sp.posB, sp.yawB, { hitRadius: 0.56 });
+assert.equal(pf.hitB, true, `Expected paired fight hit recoil, dist=${pf.minFistDistAtoB}`);
+assert.equal(pf.stateB.expr, 'shock');
+assert.equal(verifySceneEvents({ impacts: [{ ...impEv, prematureMoves: 0 }], fights: [{ hitFrames: 4, minFistDist: pf.minFistDistAtoB, bodyDist: sp.distance, minBodyDist: sp.distance }], gestures: [{ kind: 'wave', maxHandAboveShoulder: 0.24, handSwingSpan: 0.22 }] }).ok, true);
+const badEv = verifySceneEvents({ impacts: [{ hit: false, effector: 'toeL', minDistM: 0.85, hitThreshold: 0.30, prematureMoves: 5 }], fights: [{ hitFrames: 0, minFistDist: 1.3, bodyDist: 1.96, minBodyDist: 1.96 }], gestures: [{ kind: 'wave', maxHandAboveShoulder: 0.02, handSwingSpan: 0.04 }] });
+assert.equal(badEv.ok, false);
+assert.ok(badEv.errors.length >= 4, `Expected auto-fail QA to catch missed kick, premature move, whiffed attack & bad wave: ${JSON.stringify(badEv)}`);
 
 console.log('NODE_UNIT_OK');
 """

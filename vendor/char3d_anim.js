@@ -223,14 +223,65 @@ export const POSE_LIBRARY = {
     squashY: 1.0,
   },
   wave: {
-    pelvisY: 0.725, pelvisX: -0.015, pelvisRoll: -0.02, pelvisYaw: 0.04,
-    torsoPitch: -0.03, torsoYaw: -0.05, torsoRoll: -0.02,
-    headPitch: -0.05, headYaw: 0.06, headRoll: 0.05,
-    armL: { shoulderX: -0.46, shoulderZ: 1.62, elbowX: -0.26 },
-    armR: { shoulderX: -0.12, shoulderZ: -0.10, elbowX: -0.22 },
+    pelvisY: 0.725, pelvisX: -0.012, pelvisRoll: -0.018, pelvisYaw: 0.04,
+    torsoPitch: -0.02, torsoYaw: -0.04, torsoRoll: -0.02,
+    headPitch: -0.04, headYaw: 0.05, headRoll: 0.04,
+    // XZY: shoulderY=+1.55 aligns elbow hinge so elbowX=-1.45 lifts forearm STRAIGHT UP beside ear!
+    armL: { shoulderX: -0.22, shoulderY: 1.55, shoulderZ: 1.72, elbowX: -1.42 },
+    armR: { shoulderX: -0.08, shoulderY: 0.0, shoulderZ: -0.08, elbowX: -0.22 },
     legL: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
     legR: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
     squashY: 1.01,
+  },
+  point: {
+    pelvisY: 0.72, pelvisX: 0.0, pelvisRoll: 0.0, pelvisYaw: -0.08,
+    torsoPitch: 0.03, torsoYaw: 0.08, torsoRoll: 0.0,
+    headPitch: -0.02, headYaw: 0.04, headRoll: 0.0,
+    armL: { shoulderX: -0.08, shoulderY: 0.0, shoulderZ: 0.08, elbowX: -0.25 },
+    armR: { shoulderX: -1.48, shoulderY: 0.0, shoulderZ: -0.06, elbowX: -0.10 },
+    legL: { hipX: -0.06, kneeX: 0.08, ankleX: -0.02 },
+    legR: { hipX: 0.06, kneeX: 0.06, ankleX: -0.08 },
+    squashY: 1.0,
+  },
+  clap: {
+    pelvisY: 0.72, pelvisX: 0.0, pelvisRoll: 0.0, pelvisYaw: 0.0,
+    torsoPitch: 0.04, torsoYaw: 0.0, torsoRoll: 0.0,
+    headPitch: 0.04, headYaw: 0.0, headRoll: 0.0,
+    armL: { shoulderX: -0.95, shoulderY: -0.82, shoulderZ: 0.25, elbowX: -1.18 },
+    armR: { shoulderX: -0.95, shoulderY: 0.82, shoulderZ: -0.25, elbowX: -1.18 },
+    legL: { hipX: 0, kneeX: 0.04, ankleX: -0.04 },
+    legR: { hipX: 0, kneeX: 0.04, ankleX: -0.04 },
+    squashY: 1.0,
+  },
+  nod: {
+    pelvisY: 0.72, pelvisX: 0.0, pelvisRoll: 0.0, pelvisYaw: 0.0,
+    torsoPitch: 0.02, torsoYaw: 0.0, torsoRoll: 0.0,
+    headPitch: 0.04, headYaw: 0.0, headRoll: 0.0,
+    armL: { shoulderX: 0.0, shoulderY: 0.0, shoulderZ: 0.08, elbowX: -0.20 },
+    armR: { shoulderX: 0.0, shoulderY: 0.0, shoulderZ: -0.08, elbowX: -0.20 },
+    legL: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    legR: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    squashY: 1.0,
+  },
+  guard_block: {
+    pelvisY: 0.65, pelvisX: 0.0, pelvisRoll: 0.0, pelvisYaw: -0.18,
+    torsoPitch: 0.14, torsoYaw: 0.14, torsoRoll: 0.0,
+    headPitch: 0.08, headYaw: 0.04, headRoll: 0.0,
+    armL: { shoulderX: -1.08, shoulderY: -0.68, shoulderZ: 0.26, elbowX: -1.78 },
+    armR: { shoulderX: -1.14, shoulderY: 0.68, shoulderZ: -0.22, elbowX: -1.84 },
+    legL: { hipX: -0.34, hipZ: 0.12, kneeX: 0.56, ankleX: -0.22 },
+    legR: { hipX: 0.16, hipZ: -0.12, kneeX: 0.36, ankleX: -0.22 },
+    squashY: 0.96,
+  },
+  hit_recoil: {
+    pelvisY: 0.67, pelvisX: 0.0, pelvisRoll: 0.0, pelvisYaw: -0.14,
+    torsoPitch: -0.34, torsoYaw: -0.22, torsoRoll: 0.08,
+    headPitch: -0.36, headYaw: -0.18, headRoll: 0.12,
+    armL: { shoulderX: -0.45, shoulderY: 0.2, shoulderZ: 0.62, elbowX: -0.65 },
+    armR: { shoulderX: -0.38, shoulderY: -0.2, shoulderZ: -0.58, elbowX: -0.58 },
+    legL: { hipX: -0.18, hipZ: 0.14, kneeX: 0.42, ankleX: -0.20 },
+    legR: { hipX: 0.18, hipZ: -0.14, kneeX: 0.24, ankleX: -0.18 },
+    squashY: 0.93,
   },
   think: {
     pelvisY: 0.72, pelvisX: 0.015, pelvisRoll: 0.02, pelvisYaw: -0.04,
@@ -248,6 +299,8 @@ function _blendState(a, b, w) {
   return {
     pelvisY: lerp(a.pelvisY, b.pelvisY, w),
     pelvisX: lerp(a.pelvisX, b.pelvisX, w),
+    pelvisZ: lerp(a.pelvisZ ?? 0, b.pelvisZ ?? 0, w),
+    pelvisPitch: lerp(a.pelvisPitch ?? 0, b.pelvisPitch ?? 0, w),
     pelvisRoll: lerp(a.pelvisRoll, b.pelvisRoll, w),
     pelvisYaw: lerp(a.pelvisYaw, b.pelvisYaw, w),
     torsoPitch: lerp(a.torsoPitch, b.torsoPitch, w),
@@ -258,21 +311,27 @@ function _blendState(a, b, w) {
     headRoll: lerp(a.headRoll, b.headRoll, w),
     armL: {
       shoulderX: lerp(a.armL.shoulderX, b.armL.shoulderX, w),
+      shoulderY: lerp(a.armL.shoulderY ?? 0, b.armL.shoulderY ?? 0, w),
       shoulderZ: lerp(a.armL.shoulderZ, b.armL.shoulderZ, w),
       elbowX: lerp(a.armL.elbowX, b.armL.elbowX, w),
     },
     armR: {
       shoulderX: lerp(a.armR.shoulderX, b.armR.shoulderX, w),
+      shoulderY: lerp(a.armR.shoulderY ?? 0, b.armR.shoulderY ?? 0, w),
       shoulderZ: lerp(a.armR.shoulderZ, b.armR.shoulderZ, w),
       elbowX: lerp(a.armR.elbowX, b.armR.elbowX, w),
     },
     legL: {
       hipX: lerp(a.legL.hipX, b.legL.hipX, w),
+      hipY: lerp(a.legL.hipY ?? 0, b.legL.hipY ?? 0, w),
+      hipZ: lerp(a.legL.hipZ ?? 0, b.legL.hipZ ?? 0, w),
       kneeX: lerp(a.legL.kneeX, b.legL.kneeX, w),
       ankleX: lerp(a.legL.ankleX, b.legL.ankleX, w),
     },
     legR: {
       hipX: lerp(a.legR.hipX, b.legR.hipX, w),
+      hipY: lerp(a.legR.hipY ?? 0, b.legR.hipY ?? 0, w),
+      hipZ: lerp(a.legR.hipZ ?? 0, b.legR.hipZ ?? 0, w),
       kneeX: lerp(a.legR.kneeX, b.legR.kneeX, w),
       ankleX: lerp(a.legR.ankleX, b.legR.ankleX, w),
     },
@@ -309,8 +368,18 @@ function _poseForBeat(beat, t, distOverride = null) {
     squashY: (base.squashY ?? 1.0) + br * 0.008,
   };
   if (pose === 'wave') {
-    s.armL.shoulderZ += Math.sin(t * 7.2) * 0.24;
-    s.armL.elbowX += Math.sin(t * 7.2 - 0.45) * 0.14;
+    const w = Math.sin(t * 8.4);
+    s.armL.elbowX += w * 0.42;
+    s.armL.shoulderZ += w * 0.08;
+    s.headRoll += w * 0.03;
+  } else if (pose === 'clap') {
+    const c = Math.max(0, Math.sin(t * 10.5));
+    s.armL.shoulderZ = 0.25 + c * 0.22;
+    s.armR.shoulderZ = -0.25 - c * 0.22;
+    s.armL.elbowX = -1.18 + c * 0.22;
+    s.armR.elbowX = -1.18 + c * 0.22;
+  } else if (pose === 'nod') {
+    s.headPitch += Math.sin(t * 6.8) * 0.16;
   } else if (pose === 'shock') {
     s.pelvisY += Math.abs(Math.sin(rel * 3.5)) * 0.025 * Math.exp(-rel * 1.8);
   }
@@ -398,28 +467,38 @@ export function sampleBeatPose(tSec, timeline, opts = {}) {
 
 /**
  * Apply evaluated biomechanical state cleanly onto a `createToon3DCharacter()` rig.
- * Resets EVERY axis so arbitrary backward/forward scrubbing has zero drift.
+ * Resets EVERY axis and enforces exact rotation orders so arbitrary scrubbing,
+ * 3-DOF mocap swing-twist arms/legs, and full-body flips have ZERO drift or Euler coupling.
  */
 export function applyCharacterMotion(char, st) {
+  char.pelvis.rotation.order = 'YXZ';
   char.pelvis.position.set(st.pelvisX || 0, st.pelvisY ?? 0.72, st.pelvisZ || 0);
-  char.pelvis.rotation.set(0, st.pelvisYaw || 0, st.pelvisRoll || 0);
+  char.pelvis.rotation.set(st.pelvisPitch || 0, st.pelvisYaw || 0, st.pelvisRoll || 0);
 
+  char.torsoGrp.rotation.order = 'YXZ';
   char.torsoGrp.rotation.set(st.torsoPitch || 0, st.torsoYaw || 0, st.torsoRoll || 0);
   const sy = clamp(st.squashY ?? 1.0, 0.88, 1.12);
   const sxz = 1.0 / Math.sqrt(sy); // volume preservation!
   char.torsoGrp.scale.set(sxz, sy, sxz);
 
+  char.headPivot.rotation.order = 'YXZ';
   char.headPivot.rotation.set(st.headPitch || 0, st.headYaw || 0, st.headRoll || 0);
 
-  char.armL.shoulder.rotation.set(st.armL.shoulderX || 0, 0, st.armL.shoulderZ || 0);
+  // XZY order: Ry(shoulderY) twists the elbow-bend plane FIRST leaving straight-down (-Y) invariant!
+  char.armL.shoulder.rotation.order = 'XZY';
+  char.armL.shoulder.rotation.set(st.armL.shoulderX || 0, st.armL.shoulderY || 0, st.armL.shoulderZ || 0);
   char.armL.elbow.rotation.set(st.armL.elbowX || 0, 0, 0);
-  char.armR.shoulder.rotation.set(st.armR.shoulderX || 0, 0, st.armR.shoulderZ || 0);
+  char.armR.shoulder.rotation.order = 'XZY';
+  char.armR.shoulder.rotation.set(st.armR.shoulderX || 0, st.armR.shoulderY || 0, st.armR.shoulderZ || 0);
   char.armR.elbow.rotation.set(st.armR.elbowX || 0, 0, 0);
 
-  char.legL.hip.rotation.set(st.legL.hipX || 0, 0, 0);
+  // XZY order: Ry(hipY) aligns knee plane FIRST, then Rz(hipZ) abducts/spreads leg, Rx(hipX) swings forward/back!
+  char.legL.hip.rotation.order = 'XZY';
+  char.legL.hip.rotation.set(st.legL.hipX || 0, st.legL.hipY || 0, st.legL.hipZ || 0);
   char.legL.knee.rotation.set(st.legL.kneeX || 0, 0, 0);
   char.legL.ankle.rotation.set(st.legL.ankleX || 0, 0, 0);
-  char.legR.hip.rotation.set(st.legR.hipX || 0, 0, 0);
+  char.legR.hip.rotation.order = 'XZY';
+  char.legR.hip.rotation.set(st.legR.hipX || 0, st.legR.hipY || 0, st.legR.hipZ || 0);
   char.legR.knee.rotation.set(st.legR.kneeX || 0, 0, 0);
   char.legR.ankle.rotation.set(st.legR.ankleX || 0, 0, 0);
 

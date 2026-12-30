@@ -1,0 +1,52 @@
+name: WebGL2 Contact Sheet Preview
+
+# On-demand real Chromium + SwiftShader WebGL2 visual verification (zero slowdown on normal pushes!)
+on:
+  workflow_dispatch:
+    inputs:
+      project_path:
+        description: "Relative path inside repo (or zip URL) of Three.js scene to inspect"
+        required: true
+      num_frames:
+        description: "Number of keyframes to stitch into contact sheet (6..16)"
+        default: "12"
+      duration_sec:
+        description: "Duration in seconds"
+        default: "20.0"
+
+jobs:
+  webgl_preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright Chromium + Pillow
+        run: |
+          python3 -m pip install --quiet playwright pillow
+          python3 -m playwright install chromium --with-deps
+      - name: Render real WebGL2 SwiftShader contact sheet
+        run: |
+          python3 -c '
+          import json, os, sys
+          sys.path.insert(0, ".")
+          from mcp_server.verify import tool_verify_keyframes
+          proj = "${{ github.event.inputs.project_path }}"
+          out = "webgl_contact_sheet.jpg"
+          res = tool_verify_keyframes({
+              "project_dir": proj,
+              "num_frames": int("${{ github.event.inputs.num_frames }}"),
+              "width": 640,
+              "height": 360,
+              "duration_sec": float("${{ github.event.inputs.duration_sec }}"),
+              "output_sheet": out,
+              "timeout_sec": 120,
+          })
+          print(json.dumps(res, indent=2))
+          assert res.get("ok") is True and os.path.isfile(out), res
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webgl2-contact-sheet
+          path: webgl_contact_sheet.jpg

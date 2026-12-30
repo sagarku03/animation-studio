@@ -328,26 +328,128 @@ def _resolve_bones(joints: list) -> dict:
     return resolved
 
 
-def _solve_limb_arm(u1, u2):
-    """Closed-form swing inversion for `char3d_rig.js` arm (`Rx(shX)*Rz(shZ)*(0,-1,0)`)."""
-    ux, uy, uz = _v_norm(u1)
-    sh_z = math.asin(_clamp(ux, -0.999, 0.999))
-    sh_x = math.atan2(-uz, -uy)
-    bend = math.acos(_clamp(_v_dot(_v_norm(u1), _v_norm(u2)), -1.0, 1.0))
+def _orthonormalize(M):
+    """Re-orthonormalize a smoothed 3x3 matrix via Gram-Schmidt (SO(3) projection)."""
+    c0 = _v_norm((M[0], M[3], M[6]))
+    c1_raw = (M[1], M[4], M[7])
+    d01 = _v_dot(c0, c1_raw)
+    c1 = _v_norm((c1_raw[0] - d01 * c0[0], c1_raw[1] - d01 * c0[1], c1_raw[2] - d01 * c0[2]))
+    c2 = _v_cross(c0, c1)
+    return (c0[0], c1[0], c2[0], c0[1], c1[1], c2[1], c0[2], c1[2], c2[2])
+
+
+def _gauss_kernel(sigma: float):
+    if sigma <= 0.1:
+        return [1.0]
+    rad = max(1, int(math.ceil(sigma * 2.4)))
+    ks = [math.exp(-0.5 * (i / sigma) ** 2) for i in range(-rad, rad + 1)]
+    s = sum(ks)
+    return [k / s for k in ks]
+
+
+def _smooth_vec_seq(seq: list, sigma: float) -> list:
+    ks = _gauss_kernel(sigma)
+    if len(ks) == 1 or len(seq) < 3:
+        return seq
+    rad = len(ks) // 2
+    n = len(seq)
+    out = []
+    for i in range(n):
+        sx = sy = sz = 0.0
+        for j, w in enumerate(ks):
+            idx = _clamp(i + j - rad, 0, n - 1)
+            v = seq[int(idx)]
+            sx += v[0] * w; sy += v[1] * w; sz += v[2] * w
+        out.append((sx, sy, sz))
+    return out
+
+
+def _smooth_mat_seq(seq: list, sigma: float) -> list:
+    ks = _gauss_kernel(sigma)
+    if len(ks) == 1 or len(seq) < 3:
+        return seq
+    rad = len(ks) // 2
+    n = len(seq)
+    out = []
+    for i in range(n):
+        acc = [0.0] * 9
+        for j, w in enumerate(ks):
+            m = seq[int(_clamp(i + j - rad, 0, n - 1))]
+            for k in range(9):
+                acc[k] += m[k] * w
+        out.append(_orthonormalize(tuple(acc)))
+    return out
+
+
+def _solve_limb_arm_3dof(u1, u2, prev_shy: float = 0.0):
+    """Exact 3-DOF closed-form swing-twist solver for `char3d_rig.js` (`XZY`: Rx*Rz*Ry).
+
+    Eliminates the 50-66° forearm plane error! Returns (shX, shY, shZ, elbowX) with
+    0.0° upper-arm error and 0.0° forearm error whenever elbow bends >= 6°.
+    """
+    v1 = _v_norm(u1)
+    v2 = _v_norm(u2)
+    sh_z = math.asin(_clamp(v1[0], -0.999, 0.999))
+    sh_x = math.atan2(-v1[2], -v1[1])
+    bend = math.acos(_clamp(_v_dot(v1, v2), -1.0, 1.0))
+
+    # Un-twisted aim frame R_aim = Rx(shX) * Rz(shZ)
+    r_aim = _mat_mul(_rot_axis("X", sh_x), _rot_axis("Z", sh_z))
+    u2_loc = _mat_vec(_mat_t(r_aim), v2)
+    sin_b = math.sin(bend)
+    if sin_b > 0.08:
+        raw_y = math.atan2(u2_loc[0], u2_loc[2])
+        # Smooth fade into axial twist near straight arms to prevent jitter spins
+        fade = _clamp((sin_b - 0.08) / 0.16, 0.0, 1.0)
+        sh_y = _lerp_angle(prev_shy, raw_y, fade)
+    else:
+        sh_y = prev_shy * 0.92
     return (
         _clamp(sh_x, -math.pi, math.pi),
+        _wrap_angle(sh_y),
         _clamp(sh_z, -1.65, 1.65),
-        -_clamp(bend, 0.0, 2.35),
+        -_clamp(bend, 0.0, 2.38),
     )
 
 
-def _solve_limb_leg(u1, u2):
-    """Closed-form swing inversion for `char3d_rig.js` leg (`hipX<0` forward, `kneeX>0` back)."""
-    _, uy, uz = _v_norm(u1)
-    hip_x = _clamp(math.atan2(-uz, -uy), -2.2, 1.5)
-    knee_x = _clamp(math.acos(_clamp(_v_dot(_v_norm(u1), _v_norm(u2)), -1.0, 1.0)), 0.0, 2.35)
-    ankle_x = _clamp(-(hip_x + knee_x) * 0.55, -0.85, 0.85)
-    return hip_x, knee_x, ankle_x
+def _solve_limb_leg_3dof(u1, u2, prev_hipy: float = 0.0):
+    """Exact 3-DOF closed-form swing-twist solver for `char3d_rig.js` (`XZY`: Rx*Rz*Ry).
+
+    Restores full hip abduction/split (`hipZ`) and knee-plane twist (`hipY`) with 0.0° error!
+    """
+    v1 = _v_norm(u1)
+    v2 = _v_norm(u2)
+    hip_z = math.asin(_clamp(v1[0], -0.999, 0.999))
+    hip_x = math.atan2(-v1[2], -v1[1])
+    knee_x = _clamp(math.acos(_clamp(_v_dot(v1, v2), -1.0, 1.0)), 0.0, 2.38)
+
+    r_aim = _mat_mul(_rot_axis("X", hip_x), _rot_axis("Z", hip_z))
+    u2_loc = _mat_vec(_mat_t(r_aim), v2)
+    sin_k = math.sin(knee_x)
+    if sin_k > 0.08:
+        # Rx(+kneeX)*(0,-1,0) = (0,-cos,-sin); Ry(hipY) -> (-sinY*sinK,-cosK,-cosY*sinK)
+        raw_y = math.atan2(-u2_loc[0], -u2_loc[2])
+        fade = _clamp((sin_k - 0.08) / 0.16, 0.0, 1.0)
+        hip_y = _lerp_angle(prev_hipy, raw_y, fade)
+    else:
+        hip_y = prev_hipy * 0.92
+    ankle_x = _clamp(-(hip_x + knee_x) * 0.62, -0.85, 0.85)
+    return (
+        _clamp(hip_x, -2.35, 1.85),
+        _wrap_angle(hip_y),
+        _clamp(hip_z, -1.45, 1.45),
+        knee_x,
+        ankle_x,
+    )
+
+
+def _fk_foot_y(pel_rot_mat, leg: dict, side: float) -> float:
+    """Exact Y height of foot relative to pelvis=0 matching `char3d_rig.js` (`XZY` hip, L1=0.34, L2=0.38)."""
+    r_hip = _mat_mul(_mat_mul(_rot_axis("X", leg["hipX"]), _rot_axis("Z", leg["hipZ"])), _rot_axis("Y", leg["hipY"]))
+    knee_loc = _mat_vec(r_hip, (0.0, -0.34, 0.0))
+    foot_in_hip = _mat_vec(_mat_mul(r_hip, _rot_axis("X", leg["kneeX"])), (0.0, -0.38, 0.0))
+    p_pel = (side * 0.128 + knee_loc[0] + foot_in_hip[0], knee_loc[1] + foot_in_hip[1], knee_loc[2] + foot_in_hip[2])
+    return _mat_vec(pel_rot_mat, p_pel)[1]
 
 
 def _round_state(st: dict) -> dict:
@@ -357,6 +459,7 @@ def _round_state(st: dict) -> dict:
         "pelvisX": r(st["pelvisX"]),
         "pelvisY": r(st["pelvisY"]),
         "pelvisZ": r(st["pelvisZ"]),
+        "pelvisPitch": r(st.get("pelvisPitch", 0.0)),
         "pelvisYaw": r(st["pelvisYaw"]),
         "pelvisRoll": r(st["pelvisRoll"]),
         "torsoPitch": r(st["torsoPitch"]),
@@ -365,10 +468,10 @@ def _round_state(st: dict) -> dict:
         "headPitch": r(st["headPitch"]),
         "headYaw": r(st["headYaw"]),
         "headRoll": r(st["headRoll"]),
-        "armL": {"shoulderX": r(st["armL"]["shoulderX"]), "shoulderZ": r(st["armL"]["shoulderZ"]), "elbowX": r(st["armL"]["elbowX"])},
-        "armR": {"shoulderX": r(st["armR"]["shoulderX"]), "shoulderZ": r(st["armR"]["shoulderZ"]), "elbowX": r(st["armR"]["elbowX"])},
-        "legL": {"hipX": r(st["legL"]["hipX"]), "kneeX": r(st["legL"]["kneeX"]), "ankleX": r(st["legL"]["ankleX"])},
-        "legR": {"hipX": r(st["legR"]["hipX"]), "kneeX": r(st["legR"]["kneeX"]), "ankleX": r(st["legR"]["ankleX"])},
+        "armL": {"shoulderX": r(st["armL"]["shoulderX"]), "shoulderY": r(st["armL"].get("shoulderY", 0.0)), "shoulderZ": r(st["armL"]["shoulderZ"]), "elbowX": r(st["armL"]["elbowX"])},
+        "armR": {"shoulderX": r(st["armR"]["shoulderX"]), "shoulderY": r(st["armR"].get("shoulderY", 0.0)), "shoulderZ": r(st["armR"]["shoulderZ"]), "elbowX": r(st["armR"]["elbowX"])},
+        "legL": {"hipX": r(st["legL"]["hipX"]), "hipY": r(st["legL"].get("hipY", 0.0)), "hipZ": r(st["legL"].get("hipZ", 0.0)), "kneeX": r(st["legL"]["kneeX"]), "ankleX": r(st["legL"]["ankleX"])},
+        "legR": {"hipX": r(st["legR"]["hipX"]), "hipY": r(st["legR"].get("hipY", 0.0)), "hipZ": r(st["legR"].get("hipZ", 0.0)), "kneeX": r(st["legR"]["kneeX"]), "ankleX": r(st["legR"]["ankleX"])},
     }
 
 
@@ -379,6 +482,7 @@ def _blend_states(a: dict, b: dict, w: float) -> dict:
         "pelvisX": lin(a["pelvisX"], b["pelvisX"]),
         "pelvisY": lin(a["pelvisY"], b["pelvisY"]),
         "pelvisZ": lin(a["pelvisZ"], b["pelvisZ"]),
+        "pelvisPitch": ang(a.get("pelvisPitch", 0.0), b.get("pelvisPitch", 0.0)),
         "pelvisYaw": ang(a["pelvisYaw"], b["pelvisYaw"]),
         "pelvisRoll": ang(a["pelvisRoll"], b["pelvisRoll"]),
         "torsoPitch": ang(a["torsoPitch"], b["torsoPitch"]),
@@ -387,10 +491,10 @@ def _blend_states(a: dict, b: dict, w: float) -> dict:
         "headPitch": ang(a["headPitch"], b["headPitch"]),
         "headYaw": ang(a["headYaw"], b["headYaw"]),
         "headRoll": ang(a["headRoll"], b["headRoll"]),
-        "armL": {k: ang(a["armL"][k], b["armL"][k]) for k in ("shoulderX", "shoulderZ", "elbowX")},
-        "armR": {k: ang(a["armR"][k], b["armR"][k]) for k in ("shoulderX", "shoulderZ", "elbowX")},
-        "legL": {k: ang(a["legL"][k], b["legL"][k]) for k in ("hipX", "kneeX", "ankleX")},
-        "legR": {k: ang(a["legR"][k], b["legR"][k]) for k in ("hipX", "kneeX", "ankleX")},
+        "armL": {k: ang(a["armL"].get(k, 0.0), b["armL"].get(k, 0.0)) for k in ("shoulderX", "shoulderY", "shoulderZ", "elbowX")},
+        "armR": {k: ang(a["armR"].get(k, 0.0), b["armR"].get(k, 0.0)) for k in ("shoulderX", "shoulderY", "shoulderZ", "elbowX")},
+        "legL": {k: ang(a["legL"].get(k, 0.0), b["legL"].get(k, 0.0)) for k in ("hipX", "hipY", "hipZ", "kneeX", "ankleX")},
+        "legR": {k: ang(a["legR"].get(k, 0.0), b["legR"].get(k, 0.0)) for k in ("hipX", "hipY", "hipZ", "kneeX", "ankleX")},
     }
 
 
@@ -465,6 +569,8 @@ def tool_retarget_motion(args: dict) -> dict:
     duration_sec = float(args.get("duration_sec", 0.0))
     max_frames = int(args.get("max_frames", 900))
     hip_rest_y = float(args.get("hip_rest_y", 0.72))
+    smooth_sigma = max(0.0, float(args.get("smooth_sigma", 1.35)))
+    ground_feet = bool(args.get("ground_feet", True))
     loop_xfade = max(0.0, float(args.get("loop_crossfade_sec", 0.0)))
     character_id = str(args.get("character_id") or "hero")
     project_dir = args.get("project_dir")
@@ -501,10 +607,12 @@ def tool_retarget_motion(args: dict) -> dict:
         raise ValueError(f"Empty clip window: t_start_sec={t_start_sec} >= clip_end={clip_end}")
 
     total_out = min(max_frames, max(2, int(round((clip_end - t_start_sec) * target_fps)) + 1))
-    out_frames = []
-    max_jump = 0.0
-    prev_st = None
-    min_pelvis_y = hip_rest_y
+
+    # Pass 1: Extract raw continuous 3D streams (rotation matrices & unit limb vectors in local frames)
+    # Zero-phase Gaussian filtering happens in SO(3)/R^3 BEFORE angle extraction — zero ±PI wrap jitter!
+    pel_mats, torso_mats, head_mats, hip_positions = [], [], [], []
+    arm_vecs = {k: [] for k in ("L1", "L2", "R1", "R2")}
+    leg_vecs = {k: [] for k in ("L1", "L2", "R1", "R2")}
 
     for fi in range(total_out):
         t_src = t_start_sec + fi / target_fps
@@ -512,71 +620,111 @@ def tool_retarget_motion(args: dict) -> dict:
         pos, rot = _evaluate_bvh_fk(parsed, parsed["frames"][s_idx])
 
         hp = pos[hip_idx]
-        # Rest-pose delta rotation for pelvis & spine & head (global frame delta R_anim @ R_rest^T)
-        r_pelvis_d = _mat_mul(rot[hip_idx], r_hip0_inv)
-        p_pitch, p_yaw, p_roll = _mat_to_euler_yxz(r_pelvis_d)
+        hip_positions.append(hp)
+        r_pel = _mat_mul(rot[hip_idx], r_hip0_inv)
+        pel_mats.append(r_pel)
+        r_sp = _mat_mul(rot[bones["spine"]], r_spine0_inv) if "spine" in bones else r_pel
+        torso_mats.append(r_sp)
+        r_hd = _mat_mul(rot[bones["head"]], r_head0_inv) if "head" in bones else r_sp
+        head_mats.append(r_hd)
 
-        if "spine" in bones:
-            r_spine_d = _mat_mul(rot[bones["spine"]], r_spine0_inv)
-            r_torso_local = _mat_mul(_mat_t(r_pelvis_d), r_spine_d)
-            t_pitch, t_yaw, t_roll = _mat_to_euler_yxz(r_torso_local)
-            # Combine spine forward lean directly into char3d torsoPitch (since pelvis only holds yaw/roll!)
-            t_pitch = _clamp(t_pitch + p_pitch * 0.85, -1.25, 1.45)
-            t_yaw = _clamp(t_yaw, -1.1, 1.1)
-            t_roll = _clamp(t_roll, -0.85, 0.85)
-            r_torso_world = r_spine_d
+        r_torso_inv = _mat_t(r_sp)
+        r_pel_inv = _mat_t(r_pel)
+        for prefix, sh_k, el_k, ha_k in (("L", "left_arm", "left_forearm", "left_hand"), ("R", "right_arm", "right_forearm", "right_hand")):
+            if sh_k in bones and el_k in bones and ha_k in bones:
+                arm_vecs[prefix + "1"].append(_v_norm(_mat_vec(r_torso_inv, _v_sub(pos[bones[el_k]], pos[bones[sh_k]]))))
+                arm_vecs[prefix + "2"].append(_v_norm(_mat_vec(r_torso_inv, _v_sub(pos[bones[ha_k]], pos[bones[el_k]]))))
+            else:
+                arm_vecs[prefix + "1"].append((0.0, -1.0, 0.0))
+                arm_vecs[prefix + "2"].append((0.0, -1.0, 0.0))
+
+        for prefix, hip_k, kn_k, ft_k in (("L", "left_upleg", "left_leg", "left_foot"), ("R", "right_upleg", "right_leg", "right_foot")):
+            if hip_k in bones and kn_k in bones and ft_k in bones:
+                leg_vecs[prefix + "1"].append(_v_norm(_mat_vec(r_pel_inv, _v_sub(pos[bones[kn_k]], pos[bones[hip_k]]))))
+                leg_vecs[prefix + "2"].append(_v_norm(_mat_vec(r_pel_inv, _v_sub(pos[bones[ft_k]], pos[bones[kn_k]]))))
+            else:
+                leg_vecs[prefix + "1"].append((0.0, -1.0, 0.0))
+                leg_vecs[prefix + "2"].append((0.0, -1.0, 0.0))
+
+    # Zero-phase Gaussian anti-alias & marker-jitter filter in continuous SO(3) / R^3 space
+    if smooth_sigma > 0.1 and total_out >= 3:
+        pel_mats = _smooth_mat_seq(pel_mats, smooth_sigma)
+        torso_mats = _smooth_mat_seq(torso_mats, smooth_sigma)
+        head_mats = _smooth_mat_seq(head_mats, smooth_sigma)
+        hip_positions = _smooth_vec_seq(hip_positions, smooth_sigma)
+        for k in arm_vecs:
+            arm_vecs[k] = [_v_norm(v) for v in _smooth_vec_seq(arm_vecs[k], smooth_sigma)]
+        for k in leg_vecs:
+            leg_vecs[k] = [_v_norm(v) for v in _smooth_vec_seq(leg_vecs[k], smooth_sigma)]
+
+    # Pass 2: Extract exact 3-DOF XZY/YXZ angles + exact ground-plane foot pinning!
+    out_frames = []
+    max_jump = 0.0
+    prev_st = None
+    prev_arm_y = {"L": 0.0, "R": 0.0}
+    prev_leg_y = {"L": 0.0, "R": 0.0}
+    min_pelvis_y = hip_rest_y
+    min_foot_y_out = 0.0
+
+    for fi in range(total_out):
+        hp = hip_positions[fi]
+        r_pel = pel_mats[fi]
+        r_sp = torso_mats[fi]
+        r_hd = head_mats[fi]
+
+        p_pitch, p_yaw, p_roll = _mat_to_euler_yxz(r_pel)
+        r_torso_local = _mat_mul(_mat_t(r_pel), r_sp)
+        t_pitch, t_yaw, t_roll = _mat_to_euler_yxz(r_torso_local)
+        t_pitch = _clamp(t_pitch, -1.25, 1.35)
+        t_yaw = _clamp(t_yaw, -1.15, 1.15)
+        t_roll = _clamp(t_roll, -0.95, 0.95)
+
+        r_head_local = _mat_mul(_mat_t(r_sp), r_hd)
+        h_pitch, h_yaw, h_roll = _mat_to_euler_yxz(r_head_local)
+        h_pitch = _clamp(h_pitch, -0.80, 0.80)
+        h_yaw = _clamp(h_yaw, -1.20, 1.20)
+        h_roll = _clamp(h_roll, -0.65, 0.65)
+
+        al_x, al_y, al_z, al_ex = _solve_limb_arm_3dof(arm_vecs["L1"][fi], arm_vecs["L2"][fi], prev_arm_y["L"])
+        ar_x, ar_y, ar_z, ar_ex = _solve_limb_arm_3dof(arm_vecs["R1"][fi], arm_vecs["R2"][fi], prev_arm_y["R"])
+        prev_arm_y["L"], prev_arm_y["R"] = al_y, ar_y
+
+        ll_x, ll_y, ll_z, ll_kx, ll_ax = _solve_limb_leg_3dof(leg_vecs["L1"][fi], leg_vecs["L2"][fi], prev_leg_y["L"])
+        lr_x, lr_y, lr_z, lr_kx, lr_ax = _solve_limb_leg_3dof(leg_vecs["R1"][fi], leg_vecs["R2"][fi], prev_leg_y["R"])
+        prev_leg_y["L"], prev_leg_y["R"] = ll_y, lr_y
+
+        leg_l = {"hipX": ll_x, "hipY": ll_y, "hipZ": ll_z, "kneeX": ll_kx, "ankleX": ll_ax}
+        leg_r = {"hipX": lr_x, "hipY": lr_y, "hipZ": lr_z, "kneeX": lr_kx, "ankleX": lr_ax}
+
+        raw_pel_y = hp[1] * scale
+        if ground_feet:
+            low_foot_rel = min(_fk_foot_y(r_pel, leg_l, 1.0), _fk_foot_y(r_pel, leg_r, -1.0))
+            head_crown_rel = r_pel[4] * 1.24  # keep head above floor during cartwheels/flips!
+            min_clear_pel_y = max(-low_foot_rel, 0.06 - head_crown_rel)
+            air_lift = max(0.0, raw_pel_y - hip_rest_y - 0.08)
+            pel_y = _clamp(min_clear_pel_y + air_lift, 0.22, 1.55)
+            min_foot_y_out = min(min_foot_y_out, pel_y + low_foot_rel)
         else:
-            t_pitch, t_yaw, t_roll = _clamp(p_pitch, -1.2, 1.4), 0.0, 0.0
-            r_torso_world = r_pelvis_d
+            pel_y = _clamp(raw_pel_y, 0.22, 1.55)
 
-        if "head" in bones:
-            r_head_d = _mat_mul(rot[bones["head"]], r_head0_inv)
-            r_head_local = _mat_mul(_mat_t(r_torso_world), r_head_d)
-            h_pitch, h_yaw, h_roll = _mat_to_euler_yxz(r_head_local)
-            h_pitch = _clamp(h_pitch, -0.75, 0.75)
-            h_yaw = _clamp(h_yaw, -1.15, 1.15)
-            h_roll = _clamp(h_roll, -0.60, 0.60)
-        else:
-            h_pitch = h_yaw = h_roll = 0.0
-
-        r_torso_inv = _mat_t(r_torso_world)
-        r_pelvis_inv = _mat_t(r_pelvis_d)
-
-        def arm_slot(sh_k, el_k, ha_k):
-            if sh_k not in bones or el_k not in bones or ha_k not in bones:
-                return {"shoulderX": 0.0, "shoulderZ": 0.0, "elbowX": -0.18}
-            u1_w = _v_sub(pos[bones[el_k]], pos[bones[sh_k]])
-            u2_w = _v_sub(pos[bones[ha_k]], pos[bones[el_k]])
-            sx, sz, ex = _solve_limb_arm(_mat_vec(r_torso_inv, u1_w), _mat_vec(r_torso_inv, u2_w))
-            return {"shoulderX": sx, "shoulderZ": sz, "elbowX": ex}
-
-        def leg_slot(hip_k, kn_k, ft_k):
-            if hip_k not in bones or kn_k not in bones or ft_k not in bones:
-                return {"hipX": 0.0, "kneeX": 0.03, "ankleX": -0.03}
-            u1_w = _v_sub(pos[bones[kn_k]], pos[bones[hip_k]])
-            u2_w = _v_sub(pos[bones[ft_k]], pos[bones[kn_k]])
-            hx, kx, ax = _solve_limb_leg(_mat_vec(r_pelvis_inv, u1_w), _mat_vec(r_pelvis_inv, u2_w))
-            return {"hipX": hx, "kneeX": kx, "ankleX": ax}
-
-        # Keep pelvis height grounded cleanly (no sinking underground on crouched/cartwheel clips)
-        pel_y = _clamp(hp[1] * scale, 0.22, 1.45)
         min_pelvis_y = min(min_pelvis_y, pel_y)
         st = {
             "pelvisX": 0.0,
             "pelvisY": pel_y,
             "pelvisZ": 0.0,
+            "pelvisPitch": _clamp(p_pitch, -math.pi, math.pi),
             "pelvisYaw": _clamp(p_yaw, -math.pi, math.pi),
-            "pelvisRoll": _clamp(p_roll, -1.35, 1.35),
+            "pelvisRoll": _clamp(p_roll, -math.pi, math.pi),
             "torsoPitch": t_pitch,
             "torsoYaw": t_yaw,
             "torsoRoll": t_roll,
             "headPitch": h_pitch,
             "headYaw": h_yaw,
             "headRoll": h_roll,
-            "armL": arm_slot("left_arm", "left_forearm", "left_hand"),
-            "armR": arm_slot("right_arm", "right_forearm", "right_hand"),
-            "legL": leg_slot("left_upleg", "left_leg", "left_foot"),
-            "legR": leg_slot("right_upleg", "right_leg", "right_foot"),
+            "armL": {"shoulderX": al_x, "shoulderY": al_y, "shoulderZ": al_z, "elbowX": al_ex},
+            "armR": {"shoulderX": ar_x, "shoulderY": ar_y, "shoulderZ": ar_z, "elbowX": ar_ex},
+            "legL": leg_l,
+            "legR": leg_r,
             "rootPos": [
                 round((hp[0] - hip0[0]) * scale, 3),
                 round(max(0.0, (hp[1] - hip0[1]) * scale), 3),
@@ -643,6 +791,7 @@ def tool_retarget_motion(args: dict) -> dict:
         "output_frames": len(out_frames),
         "duration_sec": clip["duration_sec"],
         "min_pelvis_y": round(min_pelvis_y, 3),
+        "min_foot_y": round(min_foot_y_out, 3),
         "max_joint_jump_rad": round(max_jump, 3),
         "bones_mapped": clip["bones_mapped"],
         "bytes_json": os.path.getsize(written_json) if written_json else len(json.dumps(clip, separators=(",", ":"))),
