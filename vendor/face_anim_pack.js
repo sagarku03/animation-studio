@@ -3,20 +3,21 @@
 // Implements minimal FACS Action Units (14 emotions) + Preston Blair / Rhubarb 6+1 viseme set (X, A-F).
 
 export const FACS_EMOTIONS = {
-  neutral:  { eyeOpen: 0.85, pupilScale: 1.00, browY:  0.00, browTilt:  0.00, mouth: 'smile_soft', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  happy:    { eyeOpen: 0.95, pupilScale: 1.08, browY:  0.14, browTilt:  0.06, mouth: 'smile_big',  blush: 0.45, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: true  },
-  laugh:    { eyeOpen: 0.25, pupilScale: 1.00, browY:  0.22, browTilt:  0.08, mouth: 'laugh_open', blush: 0.60, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: true  },
-  angry:    { eyeOpen: 0.68, pupilScale: 0.85, browY: -0.22, browTilt: -0.68, mouth: 'frown_firm', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  furious:  { eyeOpen: 0.92, pupilScale: 0.72, browY: -0.32, browTilt: -0.90, mouth: 'shout',      blush: 0.25, tear: 0.0, sweat: 0.0, anger: 1.0, happyArc: false },
-  sad:      { eyeOpen: 0.60, pupilScale: 1.06, browY:  0.16, browTilt:  0.58, mouth: 'frown_soft', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  cry:      { eyeOpen: 0.35, pupilScale: 1.12, browY:  0.24, browTilt:  0.74, mouth: 'wail',       blush: 0.35, tear: 1.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  shock:    { eyeOpen: 1.25, pupilScale: 0.68, browY:  0.48, browTilt:  0.00, mouth: 'open_o',     blush: 0.00, tear: 0.0, sweat: 0.4, anger: 0.0, happyArc: false },
-  scared:   { eyeOpen: 1.15, pupilScale: 0.62, browY:  0.34, browTilt:  0.52, mouth: 'wavy_tense', blush: 0.00, tear: 0.0, sweat: 0.85,anger: 0.0, happyArc: false },
-  smug:     { eyeOpen: 0.48, pupilScale: 0.95, browY:  0.08, browTilt: -0.30, mouth: 'smirk',      blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  worried:  { eyeOpen: 0.80, pupilScale: 0.96, browY:  0.20, browTilt:  0.56, mouth: 'flat_tilt',  blush: 0.00, tear: 0.0, sweat: 0.65,anger: 0.0, happyArc: false },
-  thinking: { eyeOpen: 0.72, pupilScale: 0.96, browY:  0.16, browTilt: -0.22, mouth: 'small_flat', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  sleepy:   { eyeOpen: 0.20, pupilScale: 0.92, browY: -0.10, browTilt:  0.10, mouth: 'yawn_soft',  blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false },
-  loving:   { eyeOpen: 0.82, pupilScale: 1.20, browY:  0.18, browTilt:  0.18, mouth: 'smile_big',  blush: 0.75, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: true  },
+  neutral:  { eyeOpen: 0.85, pupilScale: 1.00, browY:  0.00, browTilt:  0.00, mouth: 'smile_soft', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  proud:    { eyeOpen: 0.00, pupilScale: 1.00, browY:  0.16, browTilt:  0.06, mouth: 'smile_bold', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: true  },
+  happy:    { eyeOpen: 0.95, pupilScale: 1.08, browY:  0.14, browTilt:  0.06, mouth: 'smile_big',  blush: 0.40, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: true,  calmArc: false },
+  laugh:    { eyeOpen: 0.25, pupilScale: 1.00, browY:  0.22, browTilt:  0.08, mouth: 'laugh_open', blush: 0.55, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: true,  calmArc: false },
+  angry:    { eyeOpen: 0.72, pupilScale: 0.88, browY: -0.22, browTilt: -0.72, mouth: 'frown_firm', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  furious:  { eyeOpen: 0.95, pupilScale: 0.72, browY: -0.32, browTilt: -0.92, mouth: 'shout',      blush: 0.22, tear: 0.0, sweat: 0.0, anger: 1.0, happyArc: false, calmArc: false },
+  sad:      { eyeOpen: 0.62, pupilScale: 1.06, browY:  0.16, browTilt:  0.60, mouth: 'frown_soft', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  cry:      { eyeOpen: 0.35, pupilScale: 1.12, browY:  0.24, browTilt:  0.74, mouth: 'wail',       blush: 0.35, tear: 1.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  shock:    { eyeOpen: 1.25, pupilScale: 0.68, browY:  0.48, browTilt:  0.00, mouth: 'open_o',     blush: 0.00, tear: 0.0, sweat: 0.4, anger: 0.0, happyArc: false, calmArc: false },
+  scared:   { eyeOpen: 1.15, pupilScale: 0.62, browY:  0.34, browTilt:  0.52, mouth: 'wavy_tense', blush: 0.00, tear: 0.0, sweat: 0.85,anger: 0.0, happyArc: false, calmArc: false },
+  smug:     { eyeOpen: 0.48, pupilScale: 0.95, browY:  0.08, browTilt: -0.30, mouth: 'smirk',      blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  worried:  { eyeOpen: 0.80, pupilScale: 0.96, browY:  0.20, browTilt:  0.56, mouth: 'flat_tilt',  blush: 0.00, tear: 0.0, sweat: 0.65,anger: 0.0, happyArc: false, calmArc: false },
+  thinking: { eyeOpen: 0.72, pupilScale: 0.96, browY:  0.16, browTilt: -0.22, mouth: 'small_flat', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  sleepy:   { eyeOpen: 0.20, pupilScale: 0.92, browY: -0.10, browTilt:  0.10, mouth: 'yawn_soft',  blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },
+  loving:   { eyeOpen: 0.82, pupilScale: 1.20, browY:  0.18, browTilt:  0.18, mouth: 'smile_big',  blush: 0.70, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: true,  calmArc: false },
 };
 
 // Preston Blair / Rhubarb minimal mouth visemes (w, h normalized relative to mouth scale)
@@ -71,9 +72,10 @@ export function drawFacePack2D(ctx, cfg = {}) {
     scale = 1.0,
     isSide = false,
     faceShiftX = 0,
-    ink = '#23192b',
+    ink = '#250e47',
     mouthInner = '#5a1e38',
     tongueColor = '#df6f7d',
+    strokeBoost = 1.0,
   } = cfg;
 
   const em = FACS_EMOTIONS[expr] || FACS_EMOTIONS.neutral;
@@ -105,21 +107,29 @@ export function drawFacePack2D(ctx, cfg = {}) {
     const by = eyeY - 38 - em.browY * 22;
 
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 7.5;
+    ctx.lineWidth = 8.8 * strokeBoost;
     ctx.beginPath();
-    ctx.moveTo(ex - 20, by - bt);
-    ctx.quadraticCurveTo(ex, by - 5 - Math.abs(em.browY) * 8, ex + 20, by + bt);
+    ctx.moveTo(ex - 25, by - bt);
+    ctx.quadraticCurveTo(ex, by - 9 - Math.abs(em.browY) * 8, ex + 25, by + bt);
     ctx.stroke();
 
     if (blink > 0.5) {
+      ctx.lineWidth = 9.2 * strokeBoost;
       ctx.beginPath();
-      ctx.moveTo(ex - 18, eyeY + 4);
-      ctx.quadraticCurveTo(ex, eyeY + 13, ex + 18, eyeY + 4);
+      ctx.moveTo(ex - 24, eyeY + 4);
+      ctx.quadraticCurveTo(ex, eyeY + 15, ex + 24, eyeY + 4);
+      ctx.stroke();
+    } else if (em.calmArc) {
+      // Bold plush-toon serene closed eyes (content downward smile curve!)
+      ctx.lineWidth = 10.6 * strokeBoost;
+      ctx.beginPath();
+      ctx.moveTo(ex - 28, eyeY - 2);
+      ctx.quadraticCurveTo(ex, eyeY + 15, ex + 28, eyeY - 2);
       ctx.stroke();
     } else if (em.happyArc) {
-      ctx.lineWidth = 8.0;
+      ctx.lineWidth = 9.2 * strokeBoost;
       ctx.beginPath();
-      ctx.arc(ex, eyeY + 12, 16, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.arc(ex, eyeY + 12, 18, Math.PI * 1.12, Math.PI * 1.88);
       ctx.stroke();
     } else {
       const rx = isSide ? 12 : 15;
@@ -252,10 +262,17 @@ export function drawFacePack2D(ctx, cfg = {}) {
       ctx.moveTo(mx - half, mouthY + 2);
       ctx.lineTo(mx + half, mouthY + (m === 'flat_tilt' ? -4 : 2));
       ctx.stroke();
-    } else {
+    } else if (m === 'smile_bold') {
+      ctx.lineWidth = 11.2 * strokeBoost;
       ctx.beginPath();
-      ctx.moveTo(mx - 18, mouthY);
-      ctx.quadraticCurveTo(mx, mouthY + 13, mx + 18, mouthY);
+      ctx.moveTo(mx - 26, mouthY - 6);
+      ctx.quadraticCurveTo(mx, mouthY + 18, mx + 26, mouthY - 6);
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = 8.6 * strokeBoost;
+      ctx.beginPath();
+      ctx.moveTo(mx - 20, mouthY);
+      ctx.quadraticCurveTo(mx, mouthY + 14, mx + 20, mouthY);
       ctx.stroke();
     }
   }

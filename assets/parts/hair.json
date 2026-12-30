@@ -2,6 +2,7 @@
   "version": "3.0.0",
   "slot": "hair",
   "parts": [
+    { "id": "hood_band", "label": "Sleek Hood Band", "gender": "unisex", "base": "band", "bangs": "none", "length": 0.08, "volume": 0.1 },
     { "id": "short_crop", "label": "Short Crop", "gender": "unisex", "base": "crop", "bangs": "textured", "length": 0.18, "volume": 0.25, "waves": 0.1 },
     { "id": "textured_fringe", "label": "Textured Fringe", "gender": "unisex", "base": "fringe", "bangs": "forward", "length": 0.26, "volume": 0.35, "waves": 0.2 },
     { "id": "side_part", "label": "Classic Side Part", "gender": "male", "base": "part", "bangs": "side_sweep", "length": 0.22, "volume": 0.28, "waves": 0.05 },

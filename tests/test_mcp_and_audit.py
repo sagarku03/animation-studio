@@ -488,8 +488,8 @@ hero.position.set(0, 0.9, 0.0);
 const errs = validator.checkTriangleCollisions([hero], [lowBar], { radius: 0.28, minDepth: 0.04 });
 assert.ok(errs.some(e => e.type === 'TRIANGLE_COLLISION'), 'Expected low-bar capsule TRIANGLE_COLLISION');
 
-// v3.0 modular asset library tests
-assert.equal(Object.keys(FACS_EMOTIONS).length, 14);
+// v3.1 modular asset library tests
+assert.equal(Object.keys(FACS_EMOTIONS).length, 15);
 assert.equal(Object.keys(VISEMES).length, 7);
 assert.equal(sampleVisemeTrack([{ t_start: 0.2, t_end: 0.5, viseme: 'D' }], 0.35), 'D');
 assert.equal(sampleVisemeTrack([{ t_start: 0.2, t_end: 0.5, viseme: 'D' }], 1.0), 'X');
