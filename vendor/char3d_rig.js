@@ -1,7 +1,7 @@
 import * as THREE from './three.module.js';
 
 /**
- * Modular Zero-Box 3D Anime-Ink Toon Character Rig (`vendor/toon3d_char_rig.js`)
+ * Modular Zero-Box 3D Anime-Ink Toon Character Rig (`vendor/char3d_rig.js`)
  * ----------------------------------------------------------------------------
  * Clean-room Three.js WebGL2 character builder distilled from iterative 3D SDF
  * and Android ToonForge hardware testing:
@@ -401,37 +401,42 @@ function makeFaceTexture(expr = 'proud', inkHex = '#160434') {
 }
 
 /**
- * Clean tightly-aligned graduated 4-finger curled plush fist + neat thumb.
- * Outer palm uses full outline; inner fingers use softer 0.005 outline so hands stay cute.
+ * Anatomical stylized 4-finger hand (EXACTLY 1 higher/thicker opposing thumb on a plump
+ * thenar pad + 3 asymmetrical gently-curled fingers: Index, Middle longest, Pinky shortest).
+ * Anatomical thumb-side law:
+ *   - isOpenPalm=true  (palm faces +Z forward): thumb & index sit on OUTER (+side) edge!
+ *   - isOpenPalm=false (fists-on-hips, knuckles face +Z): thumb sits on INNER (-side) top edge!
  */
-function buildCleanRoundedFist(whiteMat, inkHex, side = 1) {
+function buildCleanRoundedFist(whiteMat, inkHex, side = 1, isOpenPalm = false) {
   const fist = new THREE.Group();
-  addWithInk(fist, new THREE.SphereGeometry(0.082, 18, 16), whiteMat, inkHex, 0.011, [-side * 0.006, 0, 0], null, [0.96, 1.12, 0.76]);
+  const ts = isOpenPalm ? side : -side; // thumb X sign
+  addWithInk(fist, new THREE.SphereGeometry(0.062, 18, 14), whiteMat, inkHex, 0.010, [0, 0.004, -0.004], null, [1.0, 0.80, 0.62]);
+  addWithInk(fist, new THREE.SphereGeometry(0.030, 12, 10), whiteMat, inkHex, 0.005, [ts * 0.032, 0.006, 0.014], null, [1.0, 0.94, 0.82]);
+  // 3 asymmetrical forward-curled fingers (Index near thumb, Middle longest peak, Pinky shortest)
   const fingers = [
-    [ 0.054, -side * 0.052, 0.026, 0.028, 0.036],
-    [ 0.018, -side * 0.058, 0.030, 0.029, 0.042],
-    [-0.020, -side * 0.054, 0.028, 0.027, 0.038],
-    [-0.056, -side * 0.046, 0.022, 0.024, 0.030],
+    [ ts * 0.038, -0.048, 0.016, 0.0185, 0.042], // Index
+    [ 0.000,      -0.056, 0.018, 0.0195, 0.050], // Middle (longest!)
+    [-ts * 0.038, -0.040, 0.014, 0.0170, 0.032], // Pinky (shortest!)
   ];
-  for (const [fy, fx, fz, fr, fl] of fingers) {
+  for (const [fx, fy, fz, fr, fl] of fingers) {
     addWithInk(
       fist,
       new THREE.CapsuleGeometry(fr, fl, 6, 12),
       whiteMat,
       inkHex,
-      0.005,
+      0.007,
       [fx, fy, fz],
-      [0.20, 0, side * Math.PI * 0.46]
+      [-0.36, 0, 0]
     );
   }
   addWithInk(
     fist,
-    new THREE.CapsuleGeometry(0.027, 0.048, 6, 12),
+    new THREE.CapsuleGeometry(0.025, 0.046, 6, 12),
     whiteMat,
     inkHex,
-    0.005,
-    [-side * 0.028, 0.068, 0.042],
-    [0.10, -side * 0.18, side * 1.18]
+    0.007,
+    [ts * 0.064, 0.014, 0.028],
+    [-0.48, 0, ts * 1.15]
   );
   return fist;
 }
@@ -525,43 +530,175 @@ function buildSeamlessHeadband(headPivotGrp, bandMat, inkHex, cfg) {
   return { bandGrp, tailL: makeTail(-1), tailR: makeTail(1) };
 }
 
+function _deriveShadeHex(baseHex, factor) {
+  const c = new THREE.Color(baseHex || '#ffe23d');
+  return '#' + c.multiplyScalar(factor).getHexString();
+}
+
+function buildRoundedEars(headCenter, earMat, inkHex) {
+  for (const s of [-1, 1]) {
+    addWithInk(headCenter, new THREE.SphereGeometry(0.056, 14, 12), earMat, inkHex, 0.010, [s * 0.316, -0.016, 0.014], null, [0.82, 1.15, 0.62]);
+  }
+}
+
+/**
+ * Zero-box sculpted 3D anime hair (crown dome, parted sweeping bangs clear of brows/glasses,
+ * feathered nape locks, ear-safe side tufts, single ahoge curl — zero horn lumps!).
+ */
+function buildSculptedHairShortFluffy(headCenter, hairMat, inkHex) {
+  const hg = new THREE.Group();
+  headCenter.add(hg);
+  // Main crown dome hugging upper/back skull (kept sleek at rear)
+  const capG = new THREE.SphereGeometry(0.352, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  capG.scale(1.03, 0.99, 1.01);
+  addWithInk(hg, capG, hairMat, inkHex, 0.014, [0, 0.032, -0.022], [-0.22, 0, 0]);
+  // Back volume shell + 5 tapered curved nape locks
+  addWithInk(hg, new THREE.SphereGeometry(0.326, 22, 16), hairMat, inkHex, 0.013, [0, -0.012, -0.088], null, [0.99, 0.88, 0.82]);
+  for (const [lx, tx, ty] of [[-0.19, -0.21, -0.23], [-0.10, -0.10, -0.26], [0, 0, -0.27], [0.10, 0.10, -0.26], [0.19, 0.21, -0.23]]) {
+    const lockG = new THREE.CapsuleGeometry(0.044, 0.17, 6, 12);
+    addWithInk(hg, lockG, hairMat, inkHex, 0.008, [(lx + tx) * 0.5, (0.0 + ty) * 0.5 - 0.02, -0.215], [0.22, 0, (tx - lx) * 1.4], [1.1, 1.0, 0.8]);
+  }
+  // Sweeping parted front bangs curving cleanly above eyebrows & glasses
+  const bangs = [
+    [-0.19, 0.20, 0.235, 0.42, 0.25, 0.55],
+    [-0.08, 0.225, 0.275, 0.36, 0.15, 0.28],
+    [ 0.03, 0.228, 0.285, 0.34, -0.06, -0.08],
+    [ 0.14, 0.220, 0.268, 0.38, -0.18, -0.34],
+    [ 0.23, 0.195, 0.212, 0.42, -0.28, -0.58],
+  ];
+  for (const [bx, by, bz, rx, ry, rz] of bangs) {
+    addWithInk(hg, new THREE.CapsuleGeometry(0.046, 0.11, 6, 12), hairMat, inkHex, 0.007, [bx, by, bz], [rx, ry, rz], [0.95, 1.0, 0.72]);
+  }
+  // Ear-safe cheek-framing sideburn locks
+  for (const s of [-1, 1]) {
+    addWithInk(hg, new THREE.CapsuleGeometry(0.038, 0.15, 6, 12), hairMat, inkHex, 0.007, [s * 0.302, 0.065, 0.125], [0.16, 0, -s * 0.18], [0.85, 1.0, 0.72]);
+    addWithInk(hg, new THREE.CapsuleGeometry(0.042, 0.16, 6, 12), hairMat, inkHex, 0.007, [s * 0.308, -0.015, -0.105], [-0.14, 0, -s * 0.12], [0.85, 1.0, 0.78]);
+  }
+  // Single playful sweeping crown ahoge curl (no cat-horn twin spikes!)
+  const ahCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.342, 0.01),
+    new THREE.Vector3(0.065, 0.425, 0.035),
+    new THREE.Vector3(0.145, 0.408, 0.048),
+  ]);
+  addWithInk(hg, new THREE.TubeGeometry(ahCurve, 12, 0.026, 10, false), hairMat, inkHex, 0.008);
+  return hg;
+}
+
+/**
+ * Closed 360° round dark-rimmed glasses pushed proud (+Z=0.326) so curved head never C-clips rims.
+ */
+function buildRoundGlasses(headCenter, glassMat, inkHex) {
+  const gg = new THREE.Group();
+  headCenter.add(gg);
+  for (const s of [-1, 1]) {
+    addWithInk(gg, new THREE.TorusGeometry(0.075, 0.013, 10, 28), glassMat, inkHex, 0.003, [s * 0.108, -0.006, 0.322]);
+    const tCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.182, -0.004, 0.302),
+      new THREE.Vector3(s * 0.292, -0.002, 0.172),
+      new THREE.Vector3(s * 0.312, -0.004, 0.015),
+    ]);
+    addWithInk(gg, new THREE.TubeGeometry(tCurve, 10, 0.0095, 8, false), glassMat, inkHex, 0.002);
+  }
+  addWithInk(gg, new THREE.CapsuleGeometry(0.0095, 0.056, 4, 8).rotateZ(Math.PI * 0.5), glassMat, inkHex, 0.002, [0, 0.002, 0.330]);
+  return gg;
+}
+
+/**
+ * Chunky rounded lace-up adventure boot with thick flat-bottomed rubber lugged sole (ZERO BoxGeometry!).
+ */
+function buildAdventureBoot(bootMat, soleMat, inkHex) {
+  const boot = new THREE.Group();
+  const clampFlat = (g, oy) => {
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) if (p.getY(i) + oy < 0.0) p.setY(i, -oy);
+    p.needsUpdate = true; g.computeVertexNormals(); return g;
+  };
+  // Tall ankle boot shaft + padded rounded collar
+  addWithInk(boot, new THREE.CylinderGeometry(0.088, 0.094, 0.105, 20), bootMat, inkHex, 0.010, [0, 0.100, -0.006]);
+  addWithInk(boot, new THREE.TorusGeometry(0.086, 0.020, 10, 24).rotateX(Math.PI * 0.5), bootMat, inkHex, 0.008, [0, 0.148, -0.006]);
+  // Rounded upper heel, arch & domed toe
+  addWithInk(boot, clampFlat(new THREE.SphereGeometry(0.084, 16, 12).scale(1.0, 0.72, 0.92), 0.055), bootMat, inkHex, 0.009, [0, 0.055, -0.036]);
+  addWithInk(boot, clampFlat(new THREE.CapsuleGeometry(0.078, 0.118, 8, 16).rotateX(Math.PI * 0.5), 0.056), bootMat, inkHex, 0.009, [0, 0.056, 0.040]);
+  addWithInk(boot, clampFlat(new THREE.SphereGeometry(0.090, 18, 12).scale(1.0, 0.66, 1.02), 0.052), bootMat, inkHex, 0.009, [0, 0.052, 0.106]);
+  // Thick dark lugged rubber sole clamped flat at y=0
+  addWithInk(boot, clampFlat(new THREE.CapsuleGeometry(0.088, 0.142, 8, 16).rotateX(Math.PI * 0.5).scale(1.04, 0.42, 1.0), 0.020), soleMat, inkHex, 0.006, [0, 0.020, 0.038]);
+  addWithInk(boot, clampFlat(new THREE.SphereGeometry(0.096, 16, 12).scale(1.02, 0.36, 1.04), 0.020), soleMat, inkHex, 0.006, [0, 0.020, 0.108]);
+  return boot;
+}
+
 /**
  * Create a complete articulated, zero-box, anime-ink 3D toon character.
+ * Supports outfit: 'hoodie' | 'varsity_jacket', hairStyle: 'none' | 'short_fluffy',
+ * eyewear/accessories (glasses, hasEars, hasScarf, hasBackpack, hasStrap), and footwear ('skate_sneaker' | 'boots').
  */
 export function createToon3DCharacter(config = {}) {
   const {
     scale = 0.96,
     inkColor = '#160434',
-    headLit = '#ffffff', headMid = '#f0ecf8', headShd = '#b8add0',
-    hoodieLit = '#e81432', hoodieMid = '#c40c2a', hoodieShd = '#6a042a',
-    headwear = 'headband', headwearLit = '#ec1636', headwearMid = '#c60c2c', headwearShd = '#6c042a',
-    pantsLit = '#4a5070', pantsMid = '#323650', pantsShd = '#1d1f34',
+    outfit = 'hoodie',
+    hairStyle = 'none',
+    glasses = false,
+    hasEars = hairStyle !== 'none',
+    hasScarf = outfit === 'varsity_jacket',
+    hasBackpack = outfit === 'varsity_jacket',
+    hasStrap = hasBackpack,
+    footwear = outfit === 'varsity_jacket' ? 'boots' : 'skate_sneaker',
+    headLit = outfit === 'varsity_jacket' ? '#fff7ee' : '#ffffff',
+    headMid = outfit === 'varsity_jacket' ? '#f4e2d3' : '#f0ecf8',
+    headShd = outfit === 'varsity_jacket' ? '#cbb0a8' : '#b8add0',
+    hairLit = '#78422c', hairMid = '#4f271c', hairShd = '#29110d',
+    hoodieLit = outfit === 'varsity_jacket' ? '#2e8f6c' : '#e81432',
+    hoodieMid = outfit === 'varsity_jacket' ? '#1f684e' : '#c40c2a',
+    hoodieShd = outfit === 'varsity_jacket' ? '#0f3c2d' : '#6a042a',
+    teeLit = '#fff8ea', teeMid = '#e8dcc4', teeShd = '#b9a690',
+    sleeveLit = outfit === 'varsity_jacket' ? '#f4e5cb' : hoodieLit,
+    sleeveMid = outfit === 'varsity_jacket' ? '#d6c2a0' : hoodieMid,
+    sleeveShd = outfit === 'varsity_jacket' ? '#9d866b' : hoodieShd,
+    scarfLit = '#f5a623', scarfMid = '#d47f12', scarfShd = '#884606',
+    packLit = '#ba7238', packMid = '#8c4f20', packShd = '#4e280d',
+    headwear = outfit === 'varsity_jacket' ? 'none' : 'headband',
+    headwearLit = '#ec1636', headwearMid = '#c60c2c', headwearShd = '#6c042a',
+    pantsLit = outfit === 'varsity_jacket' ? '#4e78bf' : '#4a5070',
+    pantsMid = outfit === 'varsity_jacket' ? '#355691' : '#323650',
+    pantsShd = outfit === 'varsity_jacket' ? '#1c2e57' : '#1d1f34',
+    cuffColor = outfit === 'varsity_jacket' ? '#d6e4f7' : pantsMid,
+    bootLit = '#bd7036', bootMid = '#8e4f21', bootShd = '#52280f',
     badgeColor = '#ffe23d',
     shoeRightAccent = '#245ce8', // viewer-left in Front view
     shoeLeftAccent = '#df1828',  // viewer-right in Front view
     ribTickHex = '#420622',
-    hasBadge = true,
-    hasPocket = true,
-    hasDrawstrings = true,
-    hasBackHood = true,
+    hasBadge = outfit === 'hoodie',
+    hasPocket = outfit === 'hoodie',
+    hasDrawstrings = outfit === 'hoodie',
+    hasBackHood = outfit === 'hoodie',
     lightDir = new THREE.Vector3(-0.52, 0.58, 0.62).normalize(),
-    expression = 'proud',
+    expression = outfit === 'varsity_jacket' ? 'happy' : 'proud',
   } = config;
 
   const root = new THREE.Group();
   root.scale.setScalar(scale);
 
   const matHead  = createToon3ZoneMaterial(headLit, headMid, headShd, { aoBottom: 0.16, sheenAmt: 0.10, rimAmt: 0.22, rimHex: '#eef2ff', lightDir, boost: 1.15 });
+  const matHair  = createToon3ZoneMaterial(hairLit, hairMid, hairShd, { sheenAmt: 0.18, rimAmt: 0.22, rimHex: '#ffeed8', lightDir, boost: 1.12 });
+  const matGlass = createToon3ZoneMaterial('#3a2844', '#24172b', '#140b18', { sheenAmt: 0.35, rimAmt: 0.12, lightDir, boost: 1.05 });
   const matRed   = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { aoBottom: 0.20, aoTop: 0.24, sheenAmt: 0.14, rimAmt: 0.24, rimHex: '#ffb0bd', lightDir, boost: 1.15 });
+  const matTee   = createToon3ZoneMaterial(teeLit, teeMid, teeShd, { aoBottom: 0.14, sheenAmt: 0.08, rimAmt: 0.16, lightDir, boost: 1.14 });
+  const matSlv   = createToon3ZoneMaterial(sleeveLit, sleeveMid, sleeveShd, { aoBottom: 0.18, aoTop: 0.20, sheenAmt: 0.12, rimAmt: 0.20, lightDir, boost: 1.14 });
+  const matScarf = createToon3ZoneMaterial(scarfLit, scarfMid, scarfShd, { aoBottom: 0.18, sheenAmt: 0.12, rimAmt: 0.20, lightDir, boost: 1.15 });
+  const matPack  = createToon3ZoneMaterial(packLit, packMid, packShd, { aoBottom: 0.22, sheenAmt: 0.10, rimAmt: 0.18, lightDir, boost: 1.13 });
+  const matStrap = createToon3ZoneMaterial('#a8632e', '#7d441b', '#47220a', { sheenAmt: 0.10, rimAmt: 0.14, lightDir, boost: 1.12 });
   const matCowl  = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { aoBottom: 0.24, aoTop: 0.24, sheenAmt: 0.12, rimAmt: 0.20, rimHex: '#ffb0bd', lightDir, boost: 1.14 });
   const matRib   = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makeRibTicksTex(24, ribTickHex), aoTop: 0.18, sheenAmt: 0.10, rimAmt: 0.18, lightDir, boost: 1.14 });
   const matCuffR = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makeRibTicksTex(10, ribTickHex), sheenAmt: 0.10, rimAmt: 0.18, lightDir, boost: 1.14 });
   const matPk    = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makePocketTex(ribTickHex), aoTop: 0.14, sheenAmt: 0.12, rimAmt: 0.18, lightDir, boost: 1.14 });
   const matBand  = createToon3ZoneMaterial(headwearLit, headwearMid, headwearShd, { sheenAmt: 0.14, rimAmt: 0.22, rimHex: '#ffb0bd', lightDir, boost: 1.16 });
   const matWhite = createToon3ZoneMaterial('#ffffff', '#eeeaf6', '#b6aecb', { aoBottom: 0.14, sheenAmt: 0.10, rimAmt: 0.18, rimHex: '#eef2ff', lightDir, boost: 1.14 });
-  const matBadge = createToon3ZoneMaterial(badgeColor, '#f0c01c', '#ad7906', { sheenAmt: 0.14, rimAmt: 0.12, rimHex: '#fff5b0', lightDir, boost: 1.16 });
+  const matHand  = outfit === 'varsity_jacket' ? matHead : matWhite;
+  const matBadge = createToon3ZoneMaterial(badgeColor, _deriveShadeHex(badgeColor, 0.84), _deriveShadeHex(badgeColor, 0.56), { sheenAmt: 0.14, rimAmt: 0.12, rimHex: '#fff5b0', lightDir, boost: 1.16 });
   const matPants = createToon3ZoneMaterial(pantsLit, pantsMid, pantsShd, { aoTop: 0.34, sheenAmt: 0.08, rimAmt: 0.18, rimHex: '#94a2d8', lightDir, boost: 1.14 });
-  const matCuffP = createToon3ZoneMaterial(pantsMid, pantsShd, '#121322', { sheenAmt: 0.06, rimAmt: 0.16, rimHex: '#94a2d8', lightDir, boost: 1.12 });
+  const matCuffP = createToon3ZoneMaterial(cuffColor, _deriveShadeHex(cuffColor, 0.78), _deriveShadeHex(cuffColor, 0.50), { sheenAmt: 0.06, rimAmt: 0.16, rimHex: '#94a2d8', lightDir, boost: 1.12 });
+  const matBoot  = createToon3ZoneMaterial(bootLit, bootMid, bootShd, { sheenAmt: 0.10, rimAmt: 0.16, lightDir, boost: 1.13 });
+  const matSole  = createToon3ZoneMaterial('#453d4a', '#2e2833', '#19151d', { sheenAmt: 0.06, rimAmt: 0.10, lightDir, boost: 1.10 });
 
   // Warm neutral contact shadow blob (avoids indigo/purple tint on warm floors!)
   const shCanvas = document.createElement('canvas'); shCanvas.width = 128; shCanvas.height = 128;
@@ -585,17 +722,79 @@ export function createToon3DCharacter(config = {}) {
   const torsoGrp = new THREE.Group();
   pelvis.add(torsoGrp);
 
-  // Smooth rounded egg-bell hoodie torso + rounded torus waist hem + slim rounded collar
-  addWithInk(torsoGrp, makeRoundedEggTorsoGeo(0.58, 18, 32), matRed, inkColor, 0.015, [0, 0.30, 0]);
-  const waistG = new THREE.TorusGeometry(0.256, 0.050, 14, 38).rotateX(Math.PI * 0.5).scale(1.06, 1.0, 0.68);
-  addWithInk(torsoGrp, waistG, matRib, inkColor, 0.014, [0, 0.018, 0]);
-  const cowlG = new THREE.TorusGeometry(0.196, 0.044, 14, 34).rotateX(Math.PI * 0.5).scale(1.04, 1.0, 0.86);
-  addWithInk(torsoGrp, cowlG, matCowl, inkColor, 0.013, [0, 0.598, 0.006]);
+  // Smooth rounded torso: closed egg-bell hoodie OR open varsity/bomber jacket over cream tee
+  if (outfit === 'varsity_jacket') {
+    // Inner cream crewneck tee core + open left/right curved jacket panels + belt & brass buckle
+    addWithInk(torsoGrp, new THREE.SphereGeometry(0.242, 24, 18), matTee, inkColor, 0.013, [0, 0.285, 0], null, [1.0, 1.16, 0.76]);
+    const shellG = new THREE.SphereGeometry(0.282, 26, 18, Math.PI * 0.62, Math.PI * 1.76, 0.16, Math.PI * 0.76);
+    shellG.scale(1.0, 0.96, 0.78);
+    matRed.side = THREE.DoubleSide;
+    addWithInk(torsoGrp, shellG, matRed, inkColor, 0.013, [0, 0.29, -0.005]);
+    const beltG = new THREE.TorusGeometry(0.205, 0.025, 10, 30).rotateX(Math.PI * 0.5).scale(1.06, 1.0, 0.74);
+    addWithInk(torsoGrp, beltG, matStrap, inkColor, 0.009, [0, 0.022, 0]);
+    addWithInk(torsoGrp, new THREE.TorusGeometry(0.030, 0.009, 8, 16), matBadge, inkColor, 0.005, [0, 0.022, 0.172]);
+    // Vertical brass snap buttons along open lapel
+    for (const by of [0.39, 0.29, 0.19]) {
+      addWithInk(torsoGrp, new THREE.SphereGeometry(0.018, 10, 8), matBadge, inkColor, 0.005, [-0.118, by, 0.206], null, [1.0, 1.0, 0.6]);
+    }
+    for (const sx of [-1, 1]) {
+      addWithInk(torsoGrp, new THREE.CapsuleGeometry(0.023, 0.34, 6, 10), matRed, inkColor, 0.008, [sx * 0.095, 0.29, 0.184]);
+    }
+  } else {
+    addWithInk(torsoGrp, makeRoundedEggTorsoGeo(0.58, 18, 32), matRed, inkColor, 0.015, [0, 0.30, 0]);
+    const waistG = new THREE.TorusGeometry(0.256, 0.050, 14, 38).rotateX(Math.PI * 0.5).scale(1.06, 1.0, 0.68);
+    addWithInk(torsoGrp, waistG, matRib, inkColor, 0.014, [0, 0.018, 0]);
+    const cowlG = new THREE.TorusGeometry(0.196, 0.044, 14, 34).rotateX(Math.PI * 0.5).scale(1.04, 1.0, 0.86);
+    addWithInk(torsoGrp, cowlG, matCowl, inkColor, 0.013, [0, 0.598, 0.006]);
+  }
 
-  // Organic rounded teardrop folded back hood (ZERO box corners!)
+  // Organic rounded teardrop folded back hood (pushed gently proud so it reads in side & back shots!)
   if (hasBackHood) {
-    addWithInk(torsoGrp, new THREE.SphereGeometry(0.185, 22, 16), matRed, inkColor, 0.013, [0, 0.535, -0.175], [0.22, 0, 0], [1.18, 0.64, 0.58]);
-    addWithInk(torsoGrp, new THREE.SphereGeometry(0.145, 20, 14), matRed, inkColor, 0.012, [0, 0.440, -0.195], [0.16, 0, 0], [1.02, 0.76, 0.56]);
+    addWithInk(torsoGrp, new THREE.SphereGeometry(0.188, 22, 16), matRed, inkColor, 0.013, [0, 0.538, -0.194], [0.22, 0, 0], [1.18, 0.64, 0.60]);
+    addWithInk(torsoGrp, new THREE.SphereGeometry(0.148, 20, 14), matRed, inkColor, 0.012, [0, 0.442, -0.214], [0.16, 0, 0], [1.02, 0.76, 0.58]);
+  }
+
+  // Wrapped knit scarf + draped curved front tail + animated rear tail
+  let scarfRearTail = null;
+  if (hasScarf) {
+    const sRing = new THREE.TorusGeometry(0.192, 0.062, 12, 30).rotateX(Math.PI * 0.5).scale(1.06, 0.86, 0.98);
+    addWithInk(torsoGrp, sRing, matScarf, inkColor, 0.011, [0, 0.510, 0.010]);
+    const fCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.095, 0.490, 0.210),
+      new THREE.Vector3(0.125, 0.340, 0.232),
+      new THREE.Vector3(0.150, 0.215, 0.236),
+    ]);
+    addWithInk(torsoGrp, new THREE.TubeGeometry(fCurve, 12, 0.044, 10, false), matScarf, inkColor, 0.009);
+    const rPiv = new THREE.Group();
+    rPiv.position.set(-0.098, 0.485, -0.182);
+    const rCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(-0.036, -0.105, -0.044),
+      new THREE.Vector3(-0.062, -0.195, -0.068),
+    ]);
+    addWithInk(rPiv, new THREE.TubeGeometry(rCurve, 10, 0.036, 8, false), matScarf, inkColor, 0.008);
+    torsoGrp.add(rPiv);
+    scarfRearTail = rPiv;
+  }
+
+  // Torso-hugging curved crossbody strap + rounded explorer backpack with brass clasp
+  if (hasStrap) {
+    const stFront = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.176, 0.460, 0.156),
+      new THREE.Vector3(-0.032, 0.290, 0.224),
+      new THREE.Vector3(0.128, 0.145, 0.214),
+      new THREE.Vector3(0.225, 0.030, 0.118),
+    ]);
+    addWithInk(torsoGrp, new THREE.TubeGeometry(stFront, 16, 0.019, 8, false), matStrap, inkColor, 0.006);
+  }
+  if (hasBackpack) {
+    const pkGrp = new THREE.Group();
+    pkGrp.position.set(0, 0.235, -0.242);
+    addWithInk(pkGrp, new THREE.SphereGeometry(0.175, 20, 16), matPack, inkColor, 0.012, [0, 0, 0], null, [1.02, 1.16, 0.58]);
+    addWithInk(pkGrp, new THREE.SphereGeometry(0.168, 18, 14), matPack, inkColor, 0.010, [0, 0.095, -0.016], null, [1.02, 0.54, 0.58]);
+    addWithInk(pkGrp, new THREE.SphereGeometry(0.118, 16, 12), matPack, inkColor, 0.009, [0, -0.068, -0.092], null, [1.05, 0.70, 0.38]);
+    addWithInk(pkGrp, new THREE.SphereGeometry(0.022, 10, 8), matBadge, inkColor, 0.005, [0, 0.022, -0.118], null, [1.0, 0.92, 0.62]);
+    torsoGrp.add(pkGrp);
   }
 
   // Smooth curved rounded kangaroo pocket pouch
@@ -638,14 +837,14 @@ export function createToon3DCharacter(config = {}) {
     const shoulder = new THREE.Group();
     shoulder.position.set(side * 0.238, 0.505, -0.005);
     torsoGrp.add(shoulder);
-    addWithInk(shoulder, new THREE.CapsuleGeometry(0.080, 0.195, 8, 16), matRed, inkColor, 0.014, [side * 0.040, -0.108, 0], [0, 0, side * 0.28]);
+    addWithInk(shoulder, new THREE.CapsuleGeometry(0.080, 0.195, 8, 16), matSlv, inkColor, 0.014, [side * 0.040, -0.108, 0], [0, 0, side * 0.28]);
     const elbow = new THREE.Group();
     elbow.position.set(side * 0.080, -0.228, 0.006);
     shoulder.add(elbow);
-    addWithInk(elbow, new THREE.CapsuleGeometry(0.072, 0.162, 8, 16), matRed, inkColor, 0.013, [0, -0.098, 0.014], [0.12, 0, 0]);
+    addWithInk(elbow, new THREE.CapsuleGeometry(0.072, 0.162, 8, 16), matSlv, inkColor, 0.013, [0, -0.098, 0.014], [0.12, 0, 0]);
     const cuffG = new THREE.TorusGeometry(0.066, 0.026, 12, 22).rotateX(Math.PI * 0.5);
     addWithInk(elbow, cuffG, matCuffR, inkColor, 0.011, [0, -0.182, 0.024], [0.12, 0, 0]);
-    const fist = buildCleanRoundedFist(matWhite, inkColor, side);
+    const fist = buildCleanRoundedFist(matHand, inkColor, side, outfit === 'varsity_jacket');
     fist.position.set(0, -0.258, 0.036);
     fist.rotation.set(0.16, 0, 0);
     elbow.add(fist);
@@ -675,6 +874,10 @@ export function createToon3DCharacter(config = {}) {
   const faceMat = new THREE.MeshBasicMaterial({ map: faceTexMap[expression] || faceTexMap.proud, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
   headCenter.add(new THREE.Mesh(fpGeo, faceMat));
 
+  if (hasEars) buildRoundedEars(headCenter, matHead, inkColor);
+  if (hairStyle === 'short_fluffy') buildSculptedHairShortFluffy(headCenter, matHair, inkColor);
+  if (glasses) buildRoundGlasses(headCenter, matGlass, inkColor);
+
   let tailL = null, tailR = null;
   if (headwear === 'headband') {
     const hb = buildSeamlessHeadband(headCenter, matBand, inkColor, config);
@@ -697,7 +900,7 @@ export function createToon3DCharacter(config = {}) {
     const ankle = new THREE.Group();
     ankle.position.set(0, -0.38, 0);
     knee.add(ankle);
-    ankle.add(buildRoundedSkateSneaker(matWhite, accentHex, inkColor));
+    ankle.add(footwear === 'boots' ? buildAdventureBoot(matBoot, matSole, inkColor) : buildRoundedSkateSneaker(matWhite, accentHex, inkColor));
     return { hip, knee, ankle };
   }
   const legR = makeLeg(-1, shoeRightAccent);
@@ -722,13 +925,16 @@ export function createToon3DCharacter(config = {}) {
       headPivot.rotation.y = sL * 0.032;
       if (tailL) tailL.rotation.x = 0.06 + Math.sin(phase * 2.0 - 0.8) * 0.14;
       if (tailR) tailR.rotation.x = 0.10 + Math.sin(phase * 2.0 - 1.3) * 0.16;
+      if (scarfRearTail) scarfRearTail.rotation.x = -0.08 + Math.sin(phase * 2.0 - 0.9) * 0.14;
+      // Right-hand +X convention: +rotX swings downward limb BACK (-Z), -rotX swings FORWARD (+Z)
       legL.hip.rotation.x = sL * 0.40; legR.hip.rotation.x = sR * 0.40;
       legL.knee.rotation.x = Math.max(0, -sL) * 0.60 + 0.06;
       legR.knee.rotation.x = Math.max(0, -sR) * 0.60 + 0.06;
-      legL.ankle.rotation.x = -sL * 0.22; legR.ankle.rotation.x = -sR * 0.22;
-      armR.shoulder.rotation.x = sL * 0.38; armL.shoulder.rotation.x = sR * 0.38;
-      armR.elbow.rotation.x = -0.26 - Math.max(0, -sL) * 0.26;
-      armL.elbow.rotation.x = -0.26 - Math.max(0, -sR) * 0.26;
+      legL.ankle.rotation.x = sL * 0.22; legR.ankle.rotation.x = sR * 0.22;
+      // Contralateral swing: opposite arm swings forward when leg goes backward
+      armR.shoulder.rotation.x = -sL * 0.38; armL.shoulder.rotation.x = -sR * 0.38;
+      armR.elbow.rotation.x = -0.26 - Math.max(0, sL) * 0.26;
+      armL.elbow.rotation.x = -0.26 - Math.max(0, sR) * 0.26;
     } else {
       const br = Math.sin(t * 2.2) * 0.012;
       pelvis.position.set(0, 0.72 + br, 0);
@@ -737,6 +943,7 @@ export function createToon3DCharacter(config = {}) {
       headPivot.rotation.set(-0.04 + br * 0.5, 0, 0);
       if (tailL) tailL.rotation.x = 0.04 + Math.sin(t * 1.8) * 0.05;
       if (tailR) tailR.rotation.x = 0.06 + Math.sin(t * 1.8 - 0.5) * 0.05;
+      if (scarfRearTail) scarfRearTail.rotation.x = -0.04 + Math.sin(t * 1.8 - 0.3) * 0.06;
       legL.hip.rotation.x = legR.hip.rotation.x = 0;
       legL.knee.rotation.x = legR.knee.rotation.x = 0;
       legL.ankle.rotation.x = legR.ankle.rotation.x = 0;

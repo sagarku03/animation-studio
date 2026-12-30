@@ -55,10 +55,10 @@ def main():
             "studio_search_library",
             "studio_generate_character_part",
             "studio_register_asset",
-            "studio_preview_toon3d_character",
+            "studio_preview_char",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "3.2.0"
+        assert init["result"]["serverInfo"]["version"] == "3.3.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
@@ -423,7 +423,7 @@ def main():
         shutil.copytree(proj, m27_dir)
         with open(os.path.join(m27_dir, "app.js"), "a", encoding="utf-8") as f:
             f.write(
-                "\nimport { createToon3DCharacter } from './vendor/toon3d_char_rig.js';\n"
+                "\nimport { createToon3DCharacter } from './vendor/char3d_rig.js';\n"
                 "const cfg = { ssScale: 1.80 };\n"
                 "const reflRT = new THREE.WebGLRenderTarget(1024, 1024);\n"
                 "function addInkPart(geo) { return new THREE.ShaderMaterial({ side: THREE.BackSide }); }\n"
@@ -433,10 +433,10 @@ def main():
         r27_warns = [w for w in m27_d["warnings"] if "[RULE-027]" in w]
         assert len(r27_warns) >= 4, f"Expected all 4 [RULE-027] warnings, got: {m27_d}"
 
-        # Fast 2-angle smoke test for studio_preview_toon3d_character (handles optional numpy/Pillow)
+        # Fast 2-angle smoke test for studio_preview_char (handles optional numpy/Pillow)
         prev_png = os.path.join(tmp, "toon3d_test.png")
         prev_rpc = rpc(proc, "tools/call", {
-            "name": "studio_preview_toon3d_character",
+            "name": "studio_preview_char",
             "arguments": {
                 "output_path": prev_png,
                 "supersample": 1.0,
@@ -454,6 +454,21 @@ def main():
             assert not prev_rpc["result"].get("isError"), f"Preview returned error: {prev_rpc}"
             prev_res = json.loads(prev_rpc["result"]["content"][0]["text"])
             assert prev_res["ok"] is True and prev_res["angles_rendered"] == 2 and prev_res["bytes"] > 5000, f"Preview failed: {prev_res}"
+            # Also verify varsity_jacket + sculpted hair + glasses + scarf + backpack + boots archetype
+            exp_png = os.path.join(tmp, "toon3d_explorer.png")
+            exp_rpc = rpc(proc, "tools/call", {
+                "name": "studio_preview_char",
+                "arguments": {
+                    "output_path": exp_png,
+                    "supersample": 1.0,
+                    "card_width": 240,
+                    "card_height": 300,
+                    "spec": {"name": "Test Explorer", "outfit": "varsity_jacket", "hair_style": "short_fluffy", "glasses": True, "has_scarf": True, "has_backpack": True, "footwear": "boots"},
+                    "angles": [{"label": "Front", "yaw": 0.0, "pitch": -1.0, "pose": "friendly", "expr": "friendly", "dist": 4.28, "target_y": 1.03}],
+                },
+            }, req_id=135)
+            exp_res = json.loads(exp_rpc["result"]["content"][0]["text"])
+            assert exp_res["ok"] is True and exp_res["outfit"] == "varsity_jacket" and exp_res["hair_style"] == "short_fluffy" and exp_res["bytes"] > 4000, f"Explorer preview failed: {exp_res}"
         else:
             assert prev_rpc["result"].get("isError") is True, f"Expected clean missing-dep error: {prev_rpc}"
             err_txt = prev_rpc["result"]["content"][0]["text"]
@@ -484,7 +499,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from './vendor/three.module.js';
 import { createWeldedOutlineGeometry, createSdfFaceHead, attachPropToHandBone } from './vendor/toon_head_sdf.js';
-import { createSmoothOutlineGeo, getSharedInkMaterial, createToon3ZoneMaterial, createToon3DCharacter } from './vendor/toon3d_char_rig.js';
+import { createSmoothOutlineGeo, getSharedInkMaterial, createToon3ZoneMaterial, createToon3DCharacter } from './vendor/char3d_rig.js';
 import { createWhipCameraPath, createSpeedStreaks, findDuplicateCastSignatures, computeCharacterSignature } from './vendor/motion_fx.js';
 import { createSceneValidator } from './vendor/scene_validator.js';
 import { FACS_EMOTIONS, VISEMES, computeAutoBlink, sampleVisemeTrack } from './vendor/face_anim_pack.js';
@@ -585,15 +600,19 @@ const testCam = new THREE.PerspectiveCamera(45, 1, 0.2, 100); testCam.position.s
 applyFlipAndReframe(testCam, { mirrorX: true, yawOffsetDeg: 30, fovShift: 5 });
 assert.equal(testCam.fov, 50);
 
-// v3.2 toon3d_char_rig zero-box shared ink cache check (Node-safe: skip canvas face textures cleanly if unavailable)
+// v3.3 char3d_rig zero-box shared ink cache check (Node-safe: skip canvas face textures cleanly if unavailable)
 const mInk1 = getSharedInkMaterial('#160434', 0.014);
 const mInk2 = getSharedInkMaterial('#160434', 0.014);
 assert.equal(mInk1, mInk2, 'getSharedInkMaterial must reuse cached ShaderMaterial');
 const smGeo = createSmoothOutlineGeo(new THREE.SphereGeometry(0.3, 12, 8));
 assert.ok(smGeo.attributes.aSmoothNormal, 'Expected aSmoothNormal attribute');
 const tMat = createToon3ZoneMaterial('#ffffff', '#eeeaf8', '#bcb2d6');
-assert.ok(tMat.fragmentShader.includes('1.0 - smoothstep(-0.26, 0.28, vLocalY)'), 'Expected non-reversed smoothstep in toon3d_char_rig.js');
+assert.ok(tMat.fragmentShader.includes('1.0 - smoothstep(-0.26, 0.28, vLocalY)'), 'Expected non-reversed smoothstep in char3d_rig.js');
 assert.equal(typeof createToon3DCharacter, 'function');
+const rigSrc = fs.readFileSync('./vendor/char3d_rig.js', 'utf8');
+assert.ok(rigSrc.includes('armR.shoulder.rotation.x = -sL * 0.38'), 'Expected contralateral arm swing fix');
+assert.ok(rigSrc.includes('legL.ankle.rotation.x = sL * 0.22'), 'Expected fixed heel-strike ankle rocker sign');
+assert.ok(rigSrc.includes('buildSculptedHairShortFluffy') && rigSrc.includes('buildRoundGlasses') && rigSrc.includes('buildAdventureBoot'), 'Expected explorer archetype builders');
 
 console.log('NODE_UNIT_OK');
 """

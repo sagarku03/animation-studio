@@ -1,6 +1,6 @@
-# Toon3D Character Design & Rigging Guide (`vendor/toon3d_char_rig.js`)
+# Toon3D Character Design & Rigging Guide (`vendor/char3d_rig.js`)
 
-Reusable engineering rules for building **rounded, zero-box, anime-ink 3D characters** in Three.js WebGL2 & previewing them via `studio_preview_toon3d_character` before committing or rendering full videos.
+Reusable engineering rules for building **rounded, zero-box, anime-ink 3D characters** in Three.js WebGL2 & previewing them via `studio_preview_char` before committing or rendering full videos.
 
 ---
 
@@ -19,13 +19,12 @@ Reusable engineering rules for building **rounded, zero-box, anime-ink 3D charac
 - Build headbands/bands from a **`SphereGeometry` equator band strip** scaled identically to the head `(1.02, 0.97, 0.96)` at `radius = headR + 0.011m`, tilted cleanly (`rotation.x = 0.34`), with `thetaStart >= Math.PI * 0.21` so eyebrows stay 100% unobstructed across Front, 3/4, Side, Back, and Overhead angles.
 - Attach a rounded rear knot pillow + curved `TubeGeometry` cloth tails animated with phase-lagged secondary motion.
 
-## 3. Clean Rounded Hands & Finger Nesting
-- Never splay finger capsules apart with thick full-strength borders — they read as crumpled sausages.
-- Sculpt a cohesive plump palm ellipsoid + **4 tightly-aligned parallel graduated curled finger capsules** (index/middle longest, pinky tucked shorter) + opposing top-inner thumb.
-- **Ink Weight Hierarchy:**
-  - Outer silhouette hull: **`1.0` (`0.014 – 0.016m`)**
-  - Inner garment seams (sleeve/torso, collar, pocket, cuffs, badge, drawstrings): **`0.75 – 0.85` (`0.008 – 0.013m`)**
-  - Inner finger creases: **`0.45 – 0.55` (`0.005m`)**
+## 3. Stylized 4-Finger Hands (Anatomical Thumb-Side Law)
+- **EXACTLY 4 digits total:** 1 noticeably thicker opposing **thumb** on a plump thenar pad (high near wrist with clear L-notch) + **3 asymmetrical 2-segment curled fingers** (Index near thumb, Middle longest peak, Pinky shortest). Use `np.minimum` between fingers and tight `0.006` palm blend.
+- **CRITICAL Thumb-Side Mirror Check (Never Attach Backwards/Inside-Out Hands!):**
+  - **Open palm facing forward (`+Z`, fingers down `-Y`):** Character's RIGHT hand (viewer-LEFT, `-X`) has thumb on **OUTER `-X` edge**; LEFT hand (viewer-RIGHT, `+X`) has thumb on **OUTER `+X` edge** (`ts = +side`)! Draw subtle curved palm life-line & knuckle crease ONLY on `+Z` palm surface so Palm vs Back is unmistakable.
+  - **Closed fists-on-hips (`+Z` knuckles outward):** Thumb sits on **INNER `-side` top edge** (`ts = -side`).
+- **Ink Weight Hierarchy:** Outer hull **`1.0` (`0.014–0.016m`)**, inner garment seams **`0.75–0.85` (`0.008–0.013m`)**, finger separation creases **`0.70–0.88` (`0.007m` hull or `ndot < 0.72` SDF crease)**.
 
 ## 4. Curved Spherical Face Mapping (Three.js UV Rule)
 - In Three.js `SphereGeometry`, `phi = Math.PI * 0.5` ALREADY faces **`+Z` forward** (`x = -r cos(phi) sin(theta)`, `z = r sin(phi) sin(theta)`). **Do NOT apply `rotateY(-Math.PI / 2)`** or the face lands on the character's ear!
@@ -43,6 +42,15 @@ Reusable engineering rules for building **rounded, zero-box, anime-ink 3D charac
 - On 1080×1920 multi-pass WebGL2 bundles, cap `ssScale <= 1.25`, `reflRT <= 512`, and avoid calling `sun.shadow.camera.updateProjectionMatrix()` every frame when frustum bounds are static.
 
 ## 7. Preview-Before-Push Workflow
-1. Call `studio_preview_toon3d_character(output_path=..., spec={...})` to render a **5-angle supersampled turnaround PNG (`Front`, `3/4`, `Side Walk`, `Back`, `Overhead`)** locally in chat.
+1. Call `studio_preview_char(output_path=..., spec={...})` to render a **5-angle supersampled turnaround PNG (`Front`, `3/4`, `Side Walk`, `Back`, `Overhead`)** locally in chat.
 2. Inspect visually via `read_file` and iterate with the user until explicitly approved.
-3. Only after approval, plug the matching config into `createToon3DCharacter(config)` (`vendor/toon3d_char_rig.js`), run `studio_audit_scene`, package the ZIP, and push to GitHub.
+3. Only after approval, plug the matching config into `createToon3DCharacter(config)` (`vendor/char3d_rig.js`), run `studio_audit_scene`, package the ZIP, and push to GitHub.
+
+## 8. Contralateral Biomechanics, SDF Sign Convention & Accessory Fit
+- **SDF Query-Space Rotation Sign Law (`mcp_server/char3d_preview.py`):** Because raymarched SDFs rotate *query points* by the opposite angle:
+  - `rot_z(lx, ly, lz, -side * out_ang)` swings arms **OUTWARD** when `out_ang > 0` (wrong sign tucks arms inward!).
+  - `rot_x(lx, ly, lz, +fwd_ang)` swings downward limbs **FORWARD (`+Z`)** when `fwd_ang > 0` (wrong sign bends arms behind the back!).
+  - `rot_x(hx, hy, hz, +up_ang)` tilts head **UP** toward `+Y` overhead cameras (negative tilts head down!).
+- **Three.js Contralateral Walk & Ankle Rocker (`vendor/char3d_rig.js`):** Right-hand `+rotX` sends downward limbs **BACK (`-Z`)**. Always drive `armR.shoulder.rotation.x = -sL * amp` (opposite `legL.hip.rotation.x = sL * amp`) and `legL.ankle.rotation.x = sL * amp` (heel-strike toe-up when `sL < 0`). Never swing same-side arm & leg in phase!
+- **Closed Glasses Rims & Curved Straps:** Push `TorusGeometry` / `sd_torus_z` glasses frames **`+0.016m` proud of the head sphere** (`z >= 0.318m`, tube `>= 0.0128m`) so rims close 360° without `C`-shaped cheek clipping. Use **3-segment curved / `CatmullRomCurve3` torso-hugging crossbody straps** — never straight single-segment sticks floating across curved chests.
+- **Hair & Overhead Turnaround Framing:** Use **1 natural sweeping ahoge curl** (never twin outward crown cones that read as cat horns!), place rounded ears cleanly ahead of rear hair locks (`z >= -0.015`), and frame **`Overhead` cards at front-3/4 `yaw: ~32°`** (not `142°` rear-3/4) so facial expressions stay visible.

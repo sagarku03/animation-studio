@@ -31,10 +31,10 @@ jobs:
           python3 -c '
           import os, sys, tempfile
           sys.path.insert(0, ".")
-          from mcp_server.toon3d_preview import tool_preview_toon3d_character
+          from mcp_server.char3d_preview import tool_preview_char
           with tempfile.TemporaryDirectory() as td:
               out = os.path.join(td, "ci_preview.png")
-              res = tool_preview_toon3d_character({
+              res = tool_preview_char({
                   "output_path": out,
                   "supersample": 1.0,
                   "card_width": 240,

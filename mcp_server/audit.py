@@ -351,12 +351,12 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-027] Zero-box Toon3D anime-ink character quality & Android WebView VRAM guardrails
-    uses_toon3d = bool(re.search(r"toon3d_char_rig|createToon3DCharacter", js))
+    uses_toon3d = bool(re.search(r"char3d_rig|createToon3DCharacter", js))
     if uses_toon3d:
         ss_m = re.search(r"\bssScale\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", js)
         if ss_m and float(ss_m.group(1)) > 1.35:
             warnings.append(
-                f"[RULE-027] VRAM context-loss risk: ssScale ({ss_m.group(1)}) > 1.35 with toon3d_char_rig — "
+                f"[RULE-027] VRAM context-loss risk: ssScale ({ss_m.group(1)}) > 1.35 with char3d_rig — "
                 "cap ssScale <= 1.25 on 1080x1920 Android WebView / ToonForge bundles to prevent mid-render blank frames."
             )
         rt_m = re.search(
@@ -366,7 +366,7 @@ def tool_audit_scene(args: dict) -> dict:
         if rt_m:
             rt_val = rt_m.group(1) or rt_m.group(2)
             warnings.append(
-                f"[RULE-027] VRAM context-loss risk: {rt_val}px offscreen/reflection render target with toon3d_char_rig — "
+                f"[RULE-027] VRAM context-loss risk: {rt_val}px offscreen/reflection render target with char3d_rig — "
                 "cap reflRT <= 512 on Android ToonForge to stay within mobile VRAM budgets."
             )
     if (
@@ -380,7 +380,7 @@ def tool_audit_scene(args: dict) -> dict:
     ):
         warnings.append(
             "[RULE-027] Shader bloat risk: unshared BackSide ink `new THREE.ShaderMaterial` inside helper — "
-            "reuse cached getSharedInkMaterial() from vendor/toon3d_char_rig.js to avoid WebGL context loss."
+            "reuse cached getSharedInkMaterial() from vendor/char3d_rig.js to avoid WebGL context loss."
         )
     if uses_toon3d or re.search(r"\b(?:toon3d|build\w*(?:Hood|Sneaker|Shoe|Character|Hero))\b", js, re.IGNORECASE):
         if re.search(
@@ -393,6 +393,11 @@ def tool_audit_scene(args: dict) -> dict:
                 "[RULE-027] Boxy toon3D character risk: `new THREE.BoxGeometry` used near organic character parts "
                 "(hood/cowl/aglet/sneaker/pocket/headband/fingers) — replace with rounded Sphere/Capsule/Torus geometry."
             )
+    if re.search(r"armR\.shoulder\.rotation\.x\s*=\s*\+?\s*sL\b", js) or re.search(r"legL\.ankle\.rotation\.x\s*=\s*-\s*sL\b", js):
+        warnings.append(
+            "[RULE-027] Biomechanics sign bug: same-phase arm/leg walk (`armR = sL`) or inverted ankle rocker (`legL.ankle = -sL`) — "
+            "use contralateral `armR.shoulder.rotation.x = -sL * amp` and `legL.ankle.rotation.x = sL * amp`."
+        )
 
     if shutil.which("node"):
         for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:

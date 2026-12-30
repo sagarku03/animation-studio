@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v3.2.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v3.3.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
 Modular JSON-RPC 2.0 stdio server exposing 17 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
@@ -32,7 +32,7 @@ if __package__ in (None, ""):
     from mcp_server.audit import tool_audit_scene, tool_package_toonforge_zip
     from mcp_server.verify import tool_verify_keyframes
     from mcp_server.library import tool_generate_character_part, tool_register_asset, tool_search_library
-    from mcp_server.toon3d_preview import tool_preview_toon3d_character
+    from mcp_server.char3d_preview import tool_preview_char
 else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
@@ -52,7 +52,7 @@ else:
     from .audit import tool_audit_scene, tool_package_toonforge_zip
     from .verify import tool_verify_keyframes
     from .library import tool_generate_character_part, tool_register_asset, tool_search_library
-    from .toon3d_preview import tool_preview_toon3d_character
+    from .char3d_preview import tool_preview_char
 
 
 TOOLS = [
@@ -293,15 +293,15 @@ TOOLS = [
         },
     },
     {
-        "name": "studio_preview_toon3d_character",
-        "description": "Render a config-driven supersampled 3D SDF rounded zero-box anime-ink turnaround PNG sheet (Front, 3/4, Side Walk, Back, Overhead) using NumPy + Pillow before committing or building full video renders.",
+        "name": "studio_preview_char",
+        "description": "Render a config-driven supersampled 3D SDF rounded zero-box anime-ink turnaround PNG sheet (hoodie or varsity_jacket + optional sculpted 3D hair, glasses, scarf, backpack, boots) using NumPy + Pillow before committing or building full video renders.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "output_path": {"type": "string", "description": "Absolute output PNG path for the turnaround sheet."},
                 "spec": {
                     "type": "object",
-                    "description": "Character config: name, palette (hex colors), headwear ('headband'|'none'), has_badge, has_pocket, has_drawstrings, has_back_hood.",
+                    "description": "Character config: name, outfit ('hoodie'|'varsity_jacket'), hair_style ('none'|'short_fluffy'), headwear ('headband'|'none'), glasses (bool), has_ears (bool), has_scarf (bool), has_backpack (bool), has_strap (bool), footwear ('skate_sneaker'|'boots'), has_badge, has_pocket, has_drawstrings, has_back_hood, palette (hex colors).",
                 },
                 "angles": {
                     "type": "array",
@@ -345,7 +345,7 @@ DISPATCH = {
     "studio_search_library": tool_search_library,
     "studio_generate_character_part": tool_generate_character_part,
     "studio_register_asset": tool_register_asset,
-    "studio_preview_toon3d_character": tool_preview_toon3d_character,
+    "studio_preview_char": tool_preview_char,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -362,7 +362,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "3.2.0"},
+                "serverInfo": {"name": "animation-studio", "version": "3.3.0"},
             },
         }
     if method == "notifications/initialized":
