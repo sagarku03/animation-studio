@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v3.7.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v3.8.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 21 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 23 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -17,6 +17,7 @@ if __package__ in (None, ""):
     from mcp_server.common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from mcp_server.scaffold import tool_scaffold_project
     from mcp_server.storyboard import tool_plan_film_storyboard
+    from mcp_server.director import tool_critique_storyboard, tool_direct_storyboard
     from mcp_server.assets import (
         tool_fetch_cc0_kit_model,
         tool_fetch_cc0_model,
@@ -40,6 +41,7 @@ else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
     from .storyboard import tool_plan_film_storyboard
+    from .director import tool_critique_storyboard, tool_direct_storyboard
     from .assets import (
         tool_fetch_cc0_kit_model,
         tool_fetch_cc0_model,
@@ -384,7 +386,7 @@ TOOLS = [
     },
     {
         "name": "studio_preview_motion",
-        "description": "Render an offline shaded 3D articulated multi-frame contact sheet PNG (exact char3d_rig.js YXZ/XZY FK + props + ball + opponents + PASS/FAIL contact badges) using Pillow so motions are visually verified before packaging.",
+        "description": "Render an offline shaded 3D articulated multi-frame contact sheet PNG (exact char3d_rig.js YXZ/XZY FK + props + ball + opponents + PASS/FAIL badges + optional director_overlay & Pixar squint_silhouette) using Pillow so motions and framing are visually verified before packaging.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -392,9 +394,46 @@ TOOLS = [
                 "cols": {"type": "integer"},
                 "card_width": {"type": "integer"},
                 "card_height": {"type": "integer"},
+                "director_overlay": {"type": "boolean"},
+                "squint_silhouette": {"type": "boolean"},
                 "frames": {"type": "array", "items": {"type": "object"}},
             },
             "required": ["output_path", "frames"],
+        },
+    },
+    {
+        "name": "studio_direct_storyboard",
+        "description": "Creative Director brain: converts script lines, VTT word timings, or rich shots into a ShotSheet + director_blueprint.json (beat board, eye-trace targets, tension curve, prop continuity graph, camera motivation) and auto-runs the 10-check critique rubric.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string"},
+                "title": {"type": "string"},
+                "style_preset": {"type": "string", "enum": ["explainer_fast", "thriller_story", "comedy_punch", "cinematic_arc"]},
+                "aspect": {"type": "string", "enum": ["9:16", "16:9"]},
+                "duration_sec": {"type": "number"},
+                "vtt_path": {"type": "string"},
+                "script_lines": {"type": "array", "items": {"type": "string"}},
+                "locations": {"type": "array", "items": {"type": "object"}},
+                "cast": {"type": "array", "items": {"type": "object"}},
+                "props": {"type": "array", "items": {"type": "object"}},
+                "assets": {"type": "array", "items": {"type": "object"}},
+                "style_bible": {"type": "object"},
+                "shots": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["project_dir"],
+        },
+    },
+    {
+        "name": "studio_critique_storyboard",
+        "description": "Deterministic 10-check Creative Director anti-boring gate ([CD-01]..[CD-10]: 0-3s hook, ASL tension compression, Shannon shot diversity, eye-trace continuity, motivated camera, 180/30 axis math, prop continuity graph, anti-slop blocker, Bruce Block curve, audio-visual clarity). Pass >= 80/100 & 0 hard fails.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string"},
+                "blueprint": {"type": "object"},
+                "style_preset": {"type": "string"},
+            },
         },
     },
     {
@@ -432,6 +471,8 @@ DISPATCH = {
     "studio_fetch_motion_clip": tool_fetch_motion_clip,
     "studio_retarget_motion": tool_retarget_motion,
     "studio_preview_motion": tool_preview_motion,
+    "studio_direct_storyboard": tool_direct_storyboard,
+    "studio_critique_storyboard": tool_critique_storyboard,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -448,7 +489,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "3.7.0"},
+                "serverInfo": {"name": "animation-studio", "version": "3.8.0"},
             },
         }
     if method == "notifications/initialized":

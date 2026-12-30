@@ -1,0 +1,566 @@
+"""Creative Director Engine (`studio_direct_storyboard` & `studio_critique_storyboard`).
+
+Two-part deterministic brain supporting the 4-layer Creative Director workflow:
+  1. `tool_direct_storyboard`: Compiles script / VTT word timings / phrases into a structured
+     ShotSheet + `director_blueprint.json` with beat board, prop continuity graph, camera intent,
+     tension curve, eye-trace targets, and audio-visual transition cues.
+  2. `evaluate_storyboard_critique` / `tool_critique_storyboard`: Hard 10-check anti-boring gate
+     ([CD-01]..[CD-10]) scored 0-100 with zero LLM sycophancy. Minimum pass: score >= 80 & 0 hard fails.
+"""
+
+from collections import Counter
+import json
+import math
+import os
+import re
+
+from .common import VALID_COMPOSITIONS, VALID_SHOT_TYPES, VALID_STYLE_BIBLE_MODES
+from .storyboard import tool_plan_film_storyboard
+
+STYLE_PRESETS = {
+    "explainer_fast": {"target_asl": 2.4, "max_shot_sec": 3.8, "hook_max_sec": 2.6, "default_mode": "stylized_3d"},
+    "thriller_story": {"target_asl": 2.8, "max_shot_sec": 4.4, "hook_max_sec": 2.8, "default_mode": "illustrated_25d"},
+    "comedy_punch": {"target_asl": 2.2, "max_shot_sec": 3.6, "hook_max_sec": 2.5, "default_mode": "stylized_3d"},
+    "cinematic_arc": {"target_asl": 3.2, "max_shot_sec": 4.8, "hook_max_sec": 3.0, "default_mode": "photoreal_3d"},
+}
+
+SLOP_PATTERNS = re.compile(
+    r"\b(?:hero stands|character stands|person stands|nice background|generic|cool shot|normal view|"
+    r"tbd|todo|placeholder|default action|simple scene|empty room|something happens|camera shows)\b",
+    re.IGNORECASE,
+)
+HOOK_KINETIC_RE = re.compile(
+    r"\b(?:slam|burst|shock|reveal|drop|grab|snatch|freeze|crash|brake|skid|zoom|whip|flash|"
+    r"circle|close|stare|gasps?|trembl|pan|push|rush|sprint|chase|open|knock|fall|hit|punch|"
+    r"kick|twist|anomaly|clock|tick|date|headline|blood|fire|crack|explode|run|jump|point|react|"
+    r"discover|notice|stop|turn|sparks?|smoke|scream|panic)\b",
+    re.IGNORECASE,
+)
+BRIDGE_TRANSITIONS = {"whip", "whip_pan", "flash", "flash_cut", "match_cut", "graphic_match", "j_cut", "smash_cut"}
+VALID_PROP_EVENTS = {"present", "reveal", "pickup", "carry", "handover", "drop", "place", "impact", "disappear", "use"}
+
+
+def _parse_vtt_ts(ts: str) -> float:
+    parts = ts.strip().replace(",", ".").split(":")
+    if len(parts) == 3:
+        return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+    if len(parts) == 2:
+        return int(parts[0]) * 60 + float(parts[1])
+    return float(parts[0])
+
+
+def _load_beats_from_vtt(vtt_path: str, max_beat_sec: float = 3.2) -> list[dict]:
+    """Group word-level or phrase-level WebVTT cues into story beats."""
+    text = open(vtt_path, "r", encoding="utf-8", errors="ignore").read()
+    cue_re = re.compile(r"(\d+:\d{2}(?::\d{2})?[.,]\d+)\s*-->\s*(\d+:\d{2}(?::\d{2})?[.,]\d+)\s*\n([^\n]+)")
+    raw_cues = []
+    for m in cue_re.finditer(text):
+        t0, t1 = _parse_vtt_ts(m.group(1)), _parse_vtt_ts(m.group(2))
+        txt = re.sub(r"<[^>]+>", "", m.group(3)).strip()
+        if txt and t1 > t0:
+            raw_cues.append((t0, t1, txt))
+    if not raw_cues:
+        return []
+
+    beats = []
+    cur_t0, cur_t1, cur_words = raw_cues[0][0], raw_cues[0][1], [raw_cues[0][2]]
+    for t0, t1, txt in raw_cues[1:]:
+        dur = t1 - cur_t0
+        gap = t0 - cur_t1
+        end_punct = cur_words[-1].endswith((".", "!", "?", "…"))
+        if dur >= max_beat_sec or (end_punct and dur >= 1.35) or gap >= 0.45:
+            beats.append({"t_start": round(cur_t0, 2), "t_end": round(cur_t1, 2), "narration": " ".join(cur_words)})
+            cur_t0, cur_t1, cur_words = t0, t1, [txt]
+        else:
+            cur_t1 = t1
+            cur_words.append(txt)
+    beats.append({"t_start": round(cur_t0, 2), "t_end": round(cur_t1, 2), "narration": " ".join(cur_words)})
+    return beats
+
+
+def _shannon_entropy_norm(values: list) -> float:
+    """Normalized Shannon entropy in [0.0, 1.0]. Single unique value -> 0.0."""
+    n = len(values)
+    if n <= 1:
+        return 0.0
+    counts = Counter(values)
+    k = len(counts)
+    if k <= 1:
+        return 0.0
+    h = -sum((c / n) * math.log2(c / n) for c in counts.values())
+    return h / math.log2(k) if k > 1 else 0.0
+
+
+def _angle_band(lens_mm: float, shot_type: str) -> str:
+    if shot_type in ("establishing_ws", "resolution_ws") or lens_mm <= 26:
+        return "wide"
+    if shot_type in ("insert_ecu", "reaction_cu") or lens_mm >= 60:
+        return "tight"
+    return "mid"
+
+
+def _dist2(a, b) -> float:
+    if not (isinstance(a, (list, tuple)) and len(a) >= 2 and isinstance(b, (list, tuple)) and len(b) >= 2):
+        return 0.0
+    return math.hypot(float(a[0]) - float(b[0]), float(a[1]) - float(b[1]))
+
+
+def _is_slop(text: str, min_len: int = 16) -> bool:
+    s = str(text or "").strip()
+    if len(s) < min_len:
+        return True
+    if SLOP_PATTERNS.search(s) and len(s) < 34:
+        return True
+    return False
+
+
+def _default_eye_trace(idx: int, comp: str) -> list[float]:
+    if comp == "rule_of_thirds_left":
+        return [0.35, 0.42]
+    if comp == "rule_of_thirds_right":
+        return [0.65, 0.42]
+    if comp == "center_hero_symmetry":
+        return [0.50, 0.44]
+    return [0.42 if idx % 2 == 0 else 0.58, 0.44]
+
+
+def _default_tension(u: float, total: int, idx: int) -> int:
+    # Smooth rise -> peak climax around 72-84% -> payoff release at end
+    if idx == 0:
+        return 7  # Hook spike!
+    if u < 0.25:
+        return 5 + int(round(u * 8))
+    if u < 0.65:
+        return min(8, 6 + int(round((u - 0.25) * 6)))
+    if u < 0.86:
+        return 9 if total >= 5 else 8
+    return 4
+
+
+def tool_direct_storyboard(args: dict) -> dict:
+    """Build/enrich a Wonder-Unit + FilmAgent ShotSheet and save director_blueprint.json."""
+    project_dir = os.path.abspath(args["project_dir"])
+    preset_name = str(args.get("style_preset") or "thriller_story").strip()
+    preset = STYLE_PRESETS.get(preset_name, STYLE_PRESETS["thriller_story"])
+    duration_sec = float(args.get("duration_sec") or 0.0)
+    aspect = str(args.get("aspect") or "16:9")
+
+    locations = list(args.get("locations") or [
+        {"id": "loc_main", "kind": "interior", "portals": [{"id": "main_door", "leads_to": "loc_exterior"}]},
+    ])
+    cast = list(args.get("cast") or [
+        {"id": "red_hero", "name": "Red Hero", "hair": "headband", "outfit": "hoodie", "accent": "#e81432", "gear": ["badge", "pocket"]},
+    ])
+    props = list(args.get("props") or [])
+    style_bible = dict(args.get("style_bible") or {
+        "mode": preset["default_mode"],
+        "color_script": ["warm_morning"],
+        "key_to_fill": "3:1",
+    })
+    if style_bible.get("mode") not in VALID_STYLE_BIBLE_MODES:
+        style_bible["mode"] = preset["default_mode"]
+
+    raw_shots = args.get("shots")
+    raw_beats = []
+    if not raw_shots:
+        vtt_path = args.get("vtt_path")
+        script_lines = args.get("script_lines") or []
+        if vtt_path and os.path.isfile(vtt_path):
+            raw_beats = _load_beats_from_vtt(vtt_path, max_beat_sec=preset["max_shot_sec"] * 0.85)
+        elif script_lines:
+            total = duration_sec if duration_sec > 0 else max(3.0, len(script_lines) * preset["target_asl"])
+            per = total / len(script_lines)
+            for i, line in enumerate(script_lines):
+                raw_beats.append({"t_start": round(i * per, 2), "t_end": round((i + 1) * per, 2), "narration": str(line).strip()})
+        else:
+            raise ValueError("Provide shots[], vtt_path, or script_lines[].")
+
+        # Synthesize tension-aware shot progression scaffold (draft: enrich metaphors/blocking before final lock!)
+        loc_ids = [loc["id"] for loc in locations]
+        n = len(raw_beats)
+        total_dur = max(duration_sec, raw_beats[-1]["t_end"] if raw_beats else 3.0)
+        prog_cycle = [
+            ("insert_ecu", 50, "low_angle", "rule_of_thirds_left", "push_in"),
+            ("action_ms", 35, "eye_level", "rule_of_thirds_right", "tracking"),
+            ("ots", 28, "eye_level", "over_shoulder", "push_in"),
+            ("establishing_ws", 22, "high_angle", "leading_lines", "dolly_lateral"),
+            ("reaction_cu", 75, "eye_level", "rule_of_thirds_left", "micro_push"),
+            ("climax_low", 24, "low_angle", "center_hero_symmetry", "whip_push"),
+            ("resolution_ws", 26, "eye_level", "rule_of_thirds_left", "pull_back"),
+        ]
+        raw_shots = []
+        for i, b in enumerate(raw_beats):
+            u = (i + 0.5) / max(1, n)
+            if i == 0:
+                st, lens, ang, comp, mv = prog_cycle[0]
+            elif i == n - 1:
+                st, lens, ang, comp, mv = prog_cycle[6]
+            elif 0.65 <= u <= 0.86:
+                st, lens, ang, comp, mv = prog_cycle[5] if i % 2 == 0 else prog_cycle[4]
+            else:
+                st, lens, ang, comp, mv = prog_cycle[1 + ((i - 1) % 4)]
+            lid = loc_ids[min(len(loc_ids) - 1, int(u * len(loc_ids)))]
+            tension = _default_tension(u, n, i)
+            yaw = ((-35 + (i * 52)) % 160) - 80
+            dist = 2.0 if st in ("insert_ecu", "reaction_cu") else (7.8 if st in ("establishing_ws", "resolution_ws") else 4.2)
+            txt = b["narration"]
+            raw_shots.append({
+                "id": f"s{i + 1:02d}",
+                "beat_id": f"b{i + 1:02d}",
+                "shot_type": st,
+                "location_id": lid,
+                "t_start": b["t_start"],
+                "t_end": b["t_end"],
+                "lens_mm": lens,
+                "angle_psychology": ang,
+                "camera_yaw_deg": yaw,
+                "camera_dist": dist,
+                "camera_move": mv,
+                "motivated_by": f"Tracks emotional beat for: {txt[:48]}",
+                "composition": comp,
+                "axis_180_side": "south",
+                "eye_trace_xy": _default_eye_trace(i, comp),
+                "tension_score": tension,
+                "emotion_state": "shock" if tension >= 8 else ("curiosity" if i == 0 else ("relief" if i == n - 1 else "suspense")),
+                "open_loop": f"hook_loop_1" if i == 0 else ("" if i == n - 1 else "active_mystery"),
+                "payoff_ref": "hook_loop_1" if i == n - 1 else "",
+                "transition": "j_cut" if i > 0 and i % 3 == 0 else ("whip_pan" if tension >= 9 else "cut_on_action"),
+                "sfx_cue": "impact_hit" if tension >= 8 else ("riser_soft" if i == 0 else "foley_subtle"),
+                "narration": txt,
+                "show_dont_tell_visual": f"Concrete prop/action framing revealing: {txt[:56]}",
+                "fg_layer": "Framed architectural edge or shoulder silhouette anchoring camera depth",
+                "mg_layer": f"Lead actor performs active beat synced to '{txt[:40]}'",
+                "bg_layer": "Living depth background with lit windows, props, and horizon enclosure",
+                "action": f"Dynamic motivated staging and facial beat reacting to '{txt[:48]}'",
+                "prop_events": [],
+                "lighting_mood": style_bible["color_script"][0],
+                "time_of_day": "morning",
+                "time_mode": "realtime",
+                "draft_auto_generated": True,
+            })
+        duration_sec = round(total_dur, 2)
+    else:
+        # Enrich caller-supplied shots without overriding explicit directorial decisions
+        n = len(raw_shots)
+        enriched = []
+        for i, sh in enumerate(raw_shots):
+            s = dict(sh)
+            u = (i + 0.5) / max(1, n)
+            s.setdefault("id", f"s{i + 1:02d}")
+            s.setdefault("beat_id", f"b{i + 1:02d}")
+            s.setdefault("angle_psychology", "low_angle" if s.get("shot_type") == "climax_low" else "eye_level")
+            s.setdefault("camera_move", "push_in" if s.get("shot_type") in ("ots", "reaction_cu", "insert_ecu") else "static")
+            s.setdefault("eye_trace_xy", _default_eye_trace(i, s.get("composition", "")))
+            s.setdefault("tension_score", _default_tension(u, n, i))
+            s.setdefault("transition", "cut_on_action")
+            s.setdefault("time_of_day", "morning")
+            s.setdefault("time_mode", "realtime")
+            s.setdefault("prop_events", [])
+            enriched.append(s)
+        raw_shots = enriched
+        if duration_sec <= 0 and raw_shots:
+            duration_sec = float(raw_shots[-1].get("t_end") or 0.0)
+
+    blueprint = {
+        "schema_version": "2.0",
+        "title": str(args.get("title") or os.path.basename(project_dir)),
+        "aspect": aspect,
+        "duration_sec": duration_sec,
+        "style_preset": preset_name,
+        "style_bible": style_bible,
+        "locations": locations,
+        "cast": cast,
+        "props": props,
+        "assets": list(args.get("assets") or []),
+        "beat_board": [
+            {
+                "beat_id": s.get("beat_id"),
+                "shot_id": s.get("id"),
+                "t_start": s.get("t_start"),
+                "t_end": s.get("t_end"),
+                "emotion": s.get("emotion_state", ""),
+                "tension": s.get("tension_score", 5),
+            }
+            for s in raw_shots
+        ],
+        "shots": raw_shots,
+    }
+
+    bp_res = tool_plan_film_storyboard({"project_dir": project_dir, "blueprint": blueprint})
+    critique = evaluate_storyboard_critique(blueprint, style_preset=preset_name)
+    if bp_res.get("ok"):
+        os.makedirs(project_dir, exist_ok=True)
+        with open(os.path.join(project_dir, "creative_critique.json"), "w", encoding="utf-8") as f:
+            json.dump(critique, f, indent=2, ensure_ascii=False)
+
+    return {
+        "ok": bool(bp_res.get("ok")),
+        "blueprint_path": bp_res.get("blueprint_path"),
+        "shots_count": len(raw_shots),
+        "draft_scaffold": any(s.get("draft_auto_generated") for s in raw_shots),
+        "storyboard_errors": bp_res.get("errors", []),
+        "storyboard_warnings": bp_res.get("warnings", []),
+        "critique": critique,
+    }
+
+
+def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
+    """Deterministic 10-check anti-boring Creative Director rubric ([CD-01]..[CD-10])."""
+    shots = bp.get("shots") or []
+    preset_name = style_preset or str(bp.get("style_preset") or "thriller_story")
+    preset = STYLE_PRESETS.get(preset_name, STYLE_PRESETS["thriller_story"])
+    hard_failures = []
+    warnings = []
+    patch_targets = []
+    breakdown = {}
+
+    if not shots:
+        return {
+            "ok": False, "score": 0, "max_score": 100, "grade": "F",
+            "hard_failures": ["[CD-00] No shots defined in director_blueprint.json."],
+            "warnings": [], "patch_targets": [], "breakdown": {}, "metrics": {},
+        }
+
+    def add_patch(sh, code, hint):
+        patch_targets.append({"shot_id": sh.get("id", "?"), "issue_code": code, "fix_hint": hint})
+
+    durations = []
+    for sh in shots:
+        t0, t1 = float(sh.get("t_start", 0.0)), float(sh.get("t_end", 0.0))
+        durations.append(max(0.01, t1 - t0))
+    total_dur = sum(durations)
+    asl_total = total_dur / len(durations)
+
+    # [CD-01] 0-3s Triple-Channel Hook Gate (12 pts)
+    s0 = shots[0]
+    s0_dur = durations[0]
+    s0_txt = f"{s0.get('action', '')} {s0.get('mg_layer', '')} {s0.get('show_dont_tell_visual', '')}"
+    cd01_pts = 12
+    if s0_dur > preset["hook_max_sec"] + 0.05:
+        cd01_pts -= 6
+        msg = f"[CD-01] Weak hook duration: shot '{s0.get('id')}' holds {s0_dur:.2f}s (max {preset['hook_max_sec']:.1f}s for 0-3s hook)."
+        hard_failures.append(msg)
+        add_patch(s0, "CD-01", "Split opening shot <= 2.5s and start on visual conflict/reveal, not a slow walk.")
+    if not HOOK_KINETIC_RE.search(s0_txt):
+        cd01_pts -= 4
+        warnings.append(f"[CD-01] Opening shot '{s0.get('id')}' lacks concrete kinetic/conflict hook cue (reveal, shock, drop, brake, clock, date, etc.).")
+        add_patch(s0, "CD-01", "Add immediate visual interrupt/conflict prop or sharp reaction in first 2.5s.")
+    if str(s0.get("camera_move", "static")).lower() == "static" and not s0.get("sfx_cue"):
+        cd01_pts -= 2
+        warnings.append(f"[CD-01] Opening shot '{s0.get('id')}' is static without sfx_cue — consider push_in/reveal + tactile sound hook.")
+    breakdown["CD-01_hook"] = {"score": max(0, cd01_pts), "max": 12}
+
+    # [CD-02] Pacing & Local ASL Tension Curve (12 pts)
+    cd02_pts = 12
+    for sh, d in zip(shots, durations):
+        if d > preset["max_shot_sec"] and not sh.get("dramatic_hold_reason"):
+            cd02_pts -= 4
+            msg = f"[CD-02] Dead-air shot '{sh.get('id')}' lasts {d:.2f}s (> {preset['max_shot_sec']:.1f}s) without dramatic_hold_reason."
+            hard_failures.append(msg)
+            add_patch(sh, "CD-02", f"Split shot '{sh.get('id')}' or cut on action to keep pacing under {preset['max_shot_sec']:.1f}s.")
+    n = len(shots)
+    if n >= 5:
+        setup_slice = durations[:max(1, n // 3)]
+        climax_start = max(1, int(n * 0.55))
+        climax_end = max(climax_start + 1, int(n * 0.88))
+        climax_slice = durations[climax_start:climax_end]
+        asl_setup = sum(setup_slice) / len(setup_slice)
+        asl_climax = sum(climax_slice) / len(climax_slice)
+        if asl_climax > asl_setup * 1.35:
+            cd02_pts -= 4
+            warnings.append(f"[CD-02] Pacing doesn't compress toward climax (setup ASL {asl_setup:.2f}s -> climax ASL {asl_climax:.2f}s).")
+    else:
+        asl_setup = asl_climax = asl_total
+    breakdown["CD-02_pacing_asl"] = {"score": max(0, cd02_pts), "max": 12}
+
+    # [CD-03] Shot Diversity Shannon Entropy (12 pts)
+    types = [str(s.get("shot_type", "")) for s in shots]
+    bands = [_angle_band(float(s.get("lens_mm") or 35), str(s.get("shot_type", ""))) for s in shots]
+    ent_type = _shannon_entropy_norm(types)
+    ent_band = _shannon_entropy_norm(bands)
+    cd03_pts = 12
+    if n >= 4 and ent_type < 0.55:
+        cd03_pts -= 6
+        hard_failures.append(f"[CD-03] DEAD_MONOTONY: low shot_type entropy {ent_type:.2f} (< 0.55) — vary WS/MS/OTS/CU/ECU!")
+    elif n >= 3 and ent_type < 0.70:
+        cd03_pts -= 3
+        warnings.append(f"[CD-03] Moderate shot repetition (shot_type entropy {ent_type:.2f}).")
+    if n >= 4 and ent_band < 0.50:
+        cd03_pts -= 3
+        warnings.append(f"[CD-03] Narrow lens/scale variety (band entropy {ent_band:.2f}) — mix wide, mid & tight lenses.")
+    for i in range(1, n):
+        if types[i] == types[i - 1] and bands[i] == bands[i - 1]:
+            cd03_pts -= 2
+            warnings.append(f"[CD-03] Back-to-back identical shot_type/lens band '{types[i]}' ({shots[i - 1].get('id')} -> {shots[i].get('id')}).")
+            add_patch(shots[i], "CD-03", "Alternate scale (e.g., cut MS -> CU/OTS or wide reveal) for crisp visual rhythm.")
+    breakdown["CD-03_shot_diversity"] = {"score": max(0, cd03_pts), "max": 12}
+
+    # [CD-04] Eye-Trace Continuity (Murch #4) (8 pts)
+    cd04_pts = 8
+    missing_et = 0
+    for i, sh in enumerate(shots):
+        et = sh.get("eye_trace_xy")
+        if not (isinstance(et, (list, tuple)) and len(et) == 2):
+            missing_et += 1
+            continue
+        if i > 0 and isinstance(shots[i - 1].get("eye_trace_xy"), (list, tuple)):
+            prev_et = shots[i - 1]["eye_trace_xy"]
+            jump = _dist2(prev_et, et)
+            tr = str(sh.get("transition", "")).lower()
+            if jump > 0.58 and tr not in BRIDGE_TRANSITIONS and sh.get("shot_type") != "establishing_ws":
+                cd04_pts -= 3
+                warnings.append(f"[CD-04] Sharp eye-trace jump ({jump:.2f}) {shots[i - 1].get('id')} -> {sh.get('id')} without whip/flash/match_cut bridge.")
+                add_patch(sh, "CD-04", "Align next focal point closer or mark transition='whip_pan'/'match_cut'.")
+    if missing_et:
+        cd04_pts -= min(4, missing_et)
+        warnings.append(f"[CD-04] {missing_et} shot(s) missing eye_trace_xy [0..1, 0..1] focal target.")
+    breakdown["CD-04_eye_trace"] = {"score": max(0, cd04_pts), "max": 8}
+
+    # [CD-05] Motivated Camera Rule (10 pts)
+    cd05_pts = 10
+    for sh in shots:
+        mv = str(sh.get("camera_move", "static")).strip().lower()
+        mot = str(sh.get("motivated_by", "")).strip()
+        if mv not in ("", "static", "locked") and (_is_slop(mot, min_len=8)):
+            cd05_pts -= 4
+            hard_failures.append(f"[CD-05] Unmotivated camera move '{mv}' on shot '{sh.get('id')}' — declare concrete motivated_by reason.")
+            add_patch(sh, "CD-05", "Specify exact character action or reveal motivating this camera move, or lock static.")
+    breakdown["CD-05_camera_motivation"] = {"score": max(0, cd05_pts), "max": 10}
+
+    # [CD-06] 180° Axis, Eyeline & 30° Cut Vector Math (10 pts)
+    cd06_pts = 10
+    for i in range(1, n):
+        prev, cur = shots[i - 1], shots[i]
+        if prev.get("location_id") != cur.get("location_id"):
+            continue
+        pa, ca = prev.get("camera_yaw_deg"), cur.get("camera_yaw_deg")
+        pd, cd = prev.get("camera_dist"), cur.get("camera_dist")
+        if isinstance(pa, (int, float)) and isinstance(ca, (int, float)):
+            yaw_diff = abs((((ca - pa) % 360) + 540) % 360 - 180)
+            ratio = (max(pd, cd) / min(pd, cd)) if isinstance(pd, (int, float)) and isinstance(cd, (int, float)) and pd > 0 and cd > 0 else 1.0
+            if yaw_diff < 30 and ratio < 1.35:
+                cd06_pts -= 3
+                warnings.append(f"[CD-06] 30° cut jump risk {prev.get('id')} -> {cur.get('id')} (yaw Δ{yaw_diff:.1f}°, dist {ratio:.2f}x).")
+                add_patch(cur, "CD-06", "Rotate camera >= 30° or change distance >= 1.35x relative to previous shot.")
+        ps, cs = prev.get("axis_180_side"), cur.get("axis_180_side")
+        if ps and cs and ps != cs and cur.get("shot_type") not in ("establishing_ws", "resolution_ws") and str(cur.get("transition", "")).lower() not in BRIDGE_TRANSITIONS:
+            cd06_pts -= 4
+            hard_failures.append(f"[CD-06] 180° axis cross ({ps} -> {cs}) on '{cur.get('id')}' without neutral/establishing shot.")
+            add_patch(cur, "CD-06", "Stay on same axis_180_side or insert establishing_ws / neutral pivot shot.")
+    breakdown["CD-06_axis_continuity"] = {"score": max(0, cd06_pts), "max": 10}
+
+    # [CD-07] Prop & Spatial Continuity Graph (10 pts)
+    cd07_pts = 10
+    prop_state = {}
+    for sh in shots:
+        for ev in sh.get("prop_events") or []:
+            pid = str(ev.get("prop_id") or "").strip()
+            kind = str(ev.get("event") or "").strip().lower()
+            holder = str(ev.get("holder") or "").strip()
+            if not pid:
+                continue
+            if kind not in VALID_PROP_EVENTS:
+                cd07_pts -= 2
+                warnings.append(f"[CD-07] Unknown prop event '{kind}' for '{pid}' on '{sh.get('id')}'.")
+                continue
+            prev_st = prop_state.get(pid)
+            if kind == "carry" and prev_st and prev_st.get("holder") != holder and holder:
+                cd07_pts -= 4
+                hard_failures.append(f"[CD-07] Prop teleport: '{pid}' carried by '{holder}' in '{sh.get('id')}' without pickup/handover (was '{prev_st.get('holder')}').")
+                add_patch(sh, "CD-07", f"Add explicit pickup/handover event for '{pid}' before carrying.")
+            if kind in ("drop", "place", "disappear") and prev_st is None and kind == "disappear":
+                warnings.append(f"[CD-07] Prop '{pid}' disappeared on '{sh.get('id')}' without prior present/reveal.")
+            prop_state[pid] = {"event": kind, "holder": "" if kind in ("drop", "place", "disappear") else holder}
+    breakdown["CD-07_prop_continuity"] = {"score": max(0, cd07_pts), "max": 10}
+
+    # [CD-08] Anti-Slop Concrete Description Blocker (10 pts)
+    cd08_pts = 10
+    for sh in shots:
+        for field in ("fg_layer", "mg_layer", "bg_layer", "action"):
+            val = str(sh.get(field, "")).strip()
+            if _is_slop(val, min_len=14):
+                cd08_pts -= 3
+                hard_failures.append(f"[CD-08] Lazy/vague {field} on shot '{sh.get('id')}': {val!r} (write concrete object, staging & emotion).")
+                add_patch(sh, "CD-08", f"Replace generic '{field}' with specific physical prop, actor posture, and depth clue.")
+    breakdown["CD-08_anti_slop"] = {"score": max(0, cd08_pts), "max": 10}
+
+    # [CD-09] Bruce Block Tension / Contrast Curve (8 pts)
+    tensions = [float(s.get("tension_score")) for s in shots if isinstance(s.get("tension_score"), (int, float))]
+    cd09_pts = 8
+    tension_range = (max(tensions) - min(tensions)) if tensions else 0.0
+    if len(tensions) < len(shots):
+        cd09_pts -= 3
+        warnings.append(f"[CD-09] {len(shots) - len(tensions)} shot(s) missing tension_score (1..10) for Bruce Block intensity curve.")
+    if tensions:
+        if max(tensions) < 7:
+            cd09_pts -= 3
+            warnings.append(f"[CD-09] Flat intensity arc: peak tension is only {max(tensions):.0f}/10 (need climax >= 7).")
+        if n >= 4 and tension_range < 3.0:
+            cd09_pts -= 3
+            warnings.append(f"[CD-09] Low contrast curve: tension range {tension_range:.1f} (< 3.0) feels visually monotonous.")
+    breakdown["CD-09_tension_curve"] = {"score": max(0, cd09_pts), "max": 8}
+
+    # [CD-10] Audio-Visual & Mute-First Clarity (8 pts)
+    cd10_pts = 8
+    missing_emo = sum(1 for s in shots if not str(s.get("emotion_state", "")).strip())
+    missing_sfx_hi = sum(1 for s in shots if float(s.get("tension_score") or 0) >= 8 and not str(s.get("sfx_cue", "")).strip())
+    if missing_emo:
+        cd10_pts -= min(3, missing_emo)
+        warnings.append(f"[CD-10] {missing_emo} shot(s) missing emotion_state (Murch #1).")
+    if missing_sfx_hi:
+        cd10_pts -= min(3, missing_sfx_hi)
+        warnings.append(f"[CD-10] {missing_sfx_hi} high-tension shot(s) (>=8) missing sfx_cue audio hit.")
+    if total_dur >= 15.0:
+        has_loop = any(str(s.get("open_loop", "")).strip() for s in shots)
+        has_payoff = any(str(s.get("payoff_ref", "")).strip() for s in shots)
+        if not (has_loop and has_payoff):
+            cd10_pts -= 2
+            warnings.append("[CD-10] Story >= 15s lacks explicit open_loop -> payoff_ref hook closure.")
+    breakdown["CD-10_audiovisual_clarity"] = {"score": max(0, cd10_pts), "max": 8}
+
+    score = sum(v["score"] for v in breakdown.values())
+    grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))
+    ok = (score >= 80) and (len(hard_failures) == 0)
+    return {
+        "ok": ok,
+        "score": score,
+        "max_score": 100,
+        "grade": grade,
+        "style_preset": preset_name,
+        "hard_failures": hard_failures,
+        "warnings": warnings,
+        "patch_targets": patch_targets,
+        "breakdown": breakdown,
+        "metrics": {
+            "shots_count": n,
+            "total_duration_sec": round(total_dur, 2),
+            "hook_duration_sec": round(s0_dur, 2),
+            "asl_total": round(asl_total, 2),
+            "asl_setup": round(asl_setup, 2),
+            "asl_climax": round(asl_climax, 2),
+            "shot_type_entropy": round(ent_type, 2),
+            "lens_band_entropy": round(ent_band, 2),
+            "tension_range": round(tension_range, 1),
+        },
+    }
+
+
+def tool_critique_storyboard(args: dict) -> dict:
+    """Run deterministic Creative Director critique on a blueprint dict or project_dir/director_blueprint.json."""
+    bp = args.get("blueprint")
+    project_dir = args.get("project_dir")
+    if bp is None:
+        if not project_dir:
+            raise ValueError("Provide either 'blueprint' dict or 'project_dir' containing director_blueprint.json.")
+        bp_path = os.path.join(os.path.abspath(project_dir), "director_blueprint.json")
+        if not os.path.isfile(bp_path):
+            raise FileNotFoundError(f"Missing {bp_path}")
+        with open(bp_path, "r", encoding="utf-8") as f:
+            bp = json.load(f)
+    res = evaluate_storyboard_critique(bp, style_preset=str(args.get("style_preset") or ""))
+    if project_dir:
+        out_path = os.path.join(os.path.abspath(project_dir), "creative_critique.json")
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump(res, f, indent=2, ensure_ascii=False)
+        res["critique_path"] = out_path
+    return res

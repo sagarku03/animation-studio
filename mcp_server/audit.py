@@ -459,6 +459,23 @@ def tool_audit_scene(args: dict) -> dict:
                 "Use computePairedSpacing() + solvePairedFightFrame() (vendor/char3d_events.js) + verifySceneEvents()."
             )
 
+    # [RULE-032] Creative Director storyboard critique gate (anti-boring, hook, ASL, motivation, prop continuity)
+    bp_path = os.path.join(project_dir, "director_blueprint.json")
+    if os.path.isfile(bp_path):
+        try:
+            from .director import evaluate_storyboard_critique
+            bp_data = json.load(open(bp_path, "r", encoding="utf-8"))
+            cd_res = evaluate_storyboard_critique(bp_data)
+            if not cd_res["ok"]:
+                summary = f"score={cd_res['score']}/100 ({cd_res['grade']}), hard_failures={len(cd_res['hard_failures'])}"
+                first_hf = cd_res["hard_failures"][0] if cd_res["hard_failures"] else "below 80/100 threshold"
+                warnings.append(
+                    f"[RULE-032] Creative Director gate not passed ({summary}): {first_hf}. "
+                    "Run studio_critique_storyboard() and patch flagged shots via creative_director_playbook.md."
+                )
+        except Exception as exc:
+            warnings.append(f"[RULE-032] Could not evaluate director_blueprint.json: {exc}")
+
     if shutil.which("node"):
         for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:
             res = subprocess.run(["node", "--check", p], capture_output=True, text=True)

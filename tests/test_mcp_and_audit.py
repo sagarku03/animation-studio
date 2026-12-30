@@ -59,10 +59,12 @@ def main():
             "studio_plan_char_anim",
             "studio_fetch_motion_clip",
             "studio_retarget_motion",
+            "studio_direct_storyboard",
+            "studio_critique_storyboard",
             "studio_preview_motion",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "3.7.0"
+        assert init["result"]["serverInfo"]["version"] == "3.8.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
@@ -927,10 +929,100 @@ const badEv = verifySceneEvents({ impacts: [{ hit: false, effector: 'toeL', minD
 assert.equal(badEv.ok, false);
 assert.ok(badEv.errors.length >= 4, `Expected auto-fail QA to catch missed kick, premature move, whiffed attack & bad wave: ${JSON.stringify(badEv)}`);
 
+// v3.8 vendor/director_cam.js Toric framing, headroom, look-room, occlusion & 180-axis check
+import { computeShotScore, solveDirectedCamera, checkAxis180 } from './vendor/director_cam.js';
+const heroBox = { min: [-0.35, 0, -0.35], max: [0.35, 1.65, 0.35] };
+const blockerBox = { min: [-0.55, 0, 1.5], max: [0.55, 2.2, 1.9] };
+const axSame = checkAxis180([2, 1.5, 4], [-1, 1.5, 4], [0, 0, 0], [3, 0, 0]);
+const axCross = checkAxis180([2, 1.5, 4], [2, 1.5, -4], [0, 0, 0], [3, 0, 0]);
+assert.equal(axSame.crossed, false);
+assert.equal(axCross.crossed, true);
+const blockedEval = computeShotScore([0, 1.4, 3.8], [0, 1.0, 0], 38, 16 / 9, heroBox, { obstacles: [blockerBox], shotType: 'action_ms' });
+assert.ok(blockedEval.visScore < 0.25, `Expected occlusion blocker to reduce visScore, got ${blockedEval.visScore}`);
+const solvedCam = solveDirectedCamera({ subjectBox: heroBox, shotType: 'action_ms', aspect: 16 / 9, obstacles: [blockerBox] });
+assert.ok(solvedCam.visScore >= 0.8 && solvedCam.score >= 0.55, `Expected solver to route around obstacle, got vis=${solvedCam.visScore} score=${solvedCam.score}`);
+
 console.log('NODE_UNIT_OK');
 """
             nr = subprocess.run(["node", "--input-type=module", "-e", node_test], cwd=REPO, capture_output=True, text=True)
             assert nr.returncode == 0 and "NODE_UNIT_OK" in nr.stdout, f"Node unit tests failed: {nr.stderr}\n{nr.stdout}"
+
+        # v3.8 Creative Director tools: studio_direct_storyboard + studio_critique_storyboard + [RULE-032] + +Z/squint preview
+        cd_proj = os.path.join(tmp, "cd_test")
+        os.makedirs(cd_proj, exist_ok=True)
+        dr_res = rpc(proc, "tools/call", {
+            "name": "studio_direct_storyboard",
+            "arguments": {
+                "project_dir": cd_proj,
+                "title": "CD Smoke Test",
+                "style_preset": "thriller_story",
+                "duration_sec": 18.0,
+                "script_lines": [
+                    "Subah darwaze pe akhbaar uthaya aur date dekh ke shock laga!",
+                    "Front page par likha tha subah aath baje car hadsaa hoga.",
+                    "Zoom karke photo dekhi to meri teal sedan ki plate thi.",
+                    "Time sirf paanch minute bacha tha, haath kaampne lage.",
+                    "Chaabi chhodi aur shanti se chai banane chala gaya.",
+                    "Aath baje gate par akhbaar bilkul khaali mila!",
+                    "Agar tumhe kal ki headline mile to kya badloge?",
+                ],
+            },
+        }, req_id=90)
+        dr_data = json.loads(dr_res["result"]["content"][0]["text"])
+        assert dr_data["ok"] is True and dr_data["shots_count"] == 7, f"studio_direct_storyboard failed: {dr_data}"
+        assert dr_data["critique"]["score"] >= 80, f"Auto-directed scaffold should pass >=80 rubric: {dr_data['critique']}"
+
+        # Verify harsh critique rejects sloppy, monotonous, unmotivated, prop-teleporting blueprints!
+        bad_bp = {
+            "style_bible": {"mode": "stylized_3d", "color_script": ["warm_morning"]},
+            "locations": [{"id": "loc1", "kind": "interior", "portals": []}],
+            "shots": [
+                {"id": "b1", "shot_type": "action_ms", "location_id": "loc1", "t_start": 0.0, "t_end": 5.5, "lens_mm": 35, "camera_move": "dolly", "motivated_by": "", "axis_180_side": "south", "fg_layer": "hero stands", "mg_layer": "hero stands", "bg_layer": "nice background", "action": "hero stands", "tension_score": 3, "prop_events": [{"prop_id": "keys", "event": "carry", "holder": "A"}]},
+                {"id": "b2", "shot_type": "action_ms", "location_id": "loc1", "t_start": 5.5, "t_end": 11.0, "lens_mm": 35, "camera_move": "static", "axis_180_side": "north", "fg_layer": "wall", "mg_layer": "hero stands", "bg_layer": "empty room", "action": "generic", "tension_score": 3, "prop_events": [{"prop_id": "keys", "event": "carry", "holder": "B"}]},
+                {"id": "b3", "shot_type": "action_ms", "location_id": "loc1", "t_start": 11.0, "t_end": 16.0, "lens_mm": 35, "axis_180_side": "north", "fg_layer": "wall", "mg_layer": "hero stands", "bg_layer": "empty room", "action": "tbd", "tension_score": 3},
+                {"id": "b4", "shot_type": "action_ms", "location_id": "loc1", "t_start": 16.0, "t_end": 21.0, "lens_mm": 35, "axis_180_side": "north", "fg_layer": "wall", "mg_layer": "hero stands", "bg_layer": "empty room", "action": "tbd", "tension_score": 3},
+            ],
+        }
+        cq_res = rpc(proc, "tools/call", {
+            "name": "studio_critique_storyboard",
+            "arguments": {"blueprint": bad_bp, "style_preset": "thriller_story"},
+        }, req_id=91)
+        cq_data = json.loads(cq_res["result"]["content"][0]["text"])
+        assert cq_data["ok"] is False and cq_data["score"] < 40, f"Expected bad slop blueprint to FAIL hard: {cq_data}"
+        codes = " ".join(cq_data["hard_failures"])
+        for req_code in ("[CD-01]", "[CD-02]", "[CD-03]", "[CD-05]", "[CD-06]", "[CD-07]", "[CD-08]"):
+            assert req_code in codes, f"Missing expected failure code {req_code} in {codes}"
+
+        # Regression test: studio_preview_motion handles +Z camera + director_overlay + squint_silhouette!
+        try:
+            import PIL  # noqa: F401
+            pv_path = os.path.join(tmp, "cd_squint.png")
+            pv_res = rpc(proc, "tools/call", {
+                "name": "studio_preview_motion",
+                "arguments": {
+                    "output_path": pv_path, "cols": 2, "card_width": 300, "card_height": 220,
+                    "director_overlay": True,
+                    "frames": [
+                        {"label": "PlusZ", "status": "PASS", "cam_pos": [-1.2, 1.4, -2.5], "cam_look": [0, 1.0, 0.5], "eye_trace_xy": [0.35, 0.42], "actors": [{"pos": [0, 0, 0], "yaw": 0, "state": {"pelvisY": 0.72}}]},
+                        {"label": "Squint", "status": "PASS", "squint_silhouette": True, "cam_pos": [0, 1.4, 3.2], "cam_look": [0, 0.9, 0], "eye_trace_xy": [0.65, 0.40], "actors": [{"pos": [0, 0, 0], "yaw": 0.5, "state": {"pelvisY": 0.72}}]},
+                    ],
+                },
+            }, req_id=92)
+            pv_data = json.loads(pv_res["result"]["content"][0]["text"])
+            assert pv_data["ok"] is True and os.path.isfile(pv_path), f"Preview regression failed: {pv_data}"
+        except ImportError:
+            pass
+
+        # Verify [RULE-032] audit surfaces warning on failing director_blueprint.json
+        with open(os.path.join(cd_proj, "director_blueprint.json"), "w", encoding="utf-8") as f:
+            json.dump(bad_bp, f)
+        with open(os.path.join(cd_proj, "index.html"), "w", encoding="utf-8") as f:
+            f.write('<html><meta name="duration" content="21.0"/></html>')
+        with open(os.path.join(cd_proj, "app.js"), "w", encoding="utf-8") as f:
+            f.write("window.renderFrame = () => {}; window.__toonforgeReady = true;")
+        au_res = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": cd_proj}}, req_id=93)
+        au_data = json.loads(au_res["result"]["content"][0]["text"])
+        assert any("[RULE-032]" in w for w in au_data["warnings"]), f"Expected [RULE-032] warning in audit: {au_data}"
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

@@ -31,6 +31,7 @@ CORE_3D_KIT_MODULES = (
     "poisson_scatter.js",
     "vehicles3d.js",
     "cinema_camera.js",
+    "director_cam.js",
     "cinema_post.js",
     "arch_kit.js",
     "stylized_foliage.js",
