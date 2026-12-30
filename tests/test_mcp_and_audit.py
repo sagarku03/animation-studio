@@ -54,9 +54,10 @@ def main():
             "studio_search_library",
             "studio_generate_character_part",
             "studio_register_asset",
+            "studio_preview_toon3d_character",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "3.0.0"
+        assert init["result"]["serverInfo"]["version"] == "3.2.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
@@ -416,6 +417,39 @@ def main():
         assert any("[RULE-025]" in w for w in m25_d["warnings"]), f"Expected [RULE-025]: {m25_d}"
         assert any("[RULE-026]" in w for w in m25_d["warnings"]), f"Expected [RULE-026]: {m25_d}"
 
+        # Explicitly verify [RULE-027] Toon3D VRAM caps, unshared ink ShaderMaterial, and boxy character geometry
+        m27_dir = os.path.join(tmp, "r27_reel")
+        shutil.copytree(proj, m27_dir)
+        with open(os.path.join(m27_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write(
+                "\nimport { createToon3DCharacter } from './vendor/toon3d_char_rig.js';\n"
+                "const cfg = { ssScale: 1.80 };\n"
+                "const reflRT = new THREE.WebGLRenderTarget(1024, 1024);\n"
+                "function addInkPart(geo) { return new THREE.ShaderMaterial({ side: THREE.BackSide }); }\n"
+                "const hoodMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.3, 0.2), mat);\n"
+            )
+        m27_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m27_dir}}, req_id=133)["result"]["content"][0]["text"])
+        r27_warns = [w for w in m27_d["warnings"] if "[RULE-027]" in w]
+        assert len(r27_warns) >= 4, f"Expected all 4 [RULE-027] warnings, got: {m27_d}"
+
+        # Fast 2-angle smoke test for studio_preview_toon3d_character
+        prev_png = os.path.join(tmp, "toon3d_test.png")
+        prev_res = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_preview_toon3d_character",
+            "arguments": {
+                "output_path": prev_png,
+                "supersample": 1.0,
+                "card_width": 240,
+                "card_height": 300,
+                "spec": {"name": "Test Blue", "palette": {"hoodie": "#1e6ef0", "hoodie_mid": "#1554c4", "hoodie_shadow": "#0c2b70", "headwear": "none"}, "headwear": "none"},
+                "angles": [
+                    {"label": "Front", "yaw": 0.0, "pitch": -2.0, "pose": "proud", "expr": "happy", "dist": 4.1, "target_y": 1.0},
+                    {"label": "Back", "yaw": 180.0, "pitch": 4.0, "pose": "back", "expr": "proud", "dist": 4.2, "target_y": 1.0},
+                ],
+            },
+        }, req_id=134)["result"]["content"][0]["text"])
+        assert prev_res["ok"] is True and prev_res["angles_rendered"] == 2 and prev_res["bytes"] > 5000, f"Preview failed: {prev_res}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
@@ -441,6 +475,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as THREE from './vendor/three.module.js';
 import { createWeldedOutlineGeometry, createSdfFaceHead, attachPropToHandBone } from './vendor/toon_head_sdf.js';
+import { createSmoothOutlineGeo, getSharedInkMaterial, createToon3ZoneMaterial, createToon3DCharacter } from './vendor/toon3d_char_rig.js';
 import { createWhipCameraPath, createSpeedStreaks, findDuplicateCastSignatures, computeCharacterSignature } from './vendor/motion_fx.js';
 import { createSceneValidator } from './vendor/scene_validator.js';
 import { FACS_EMOTIONS, VISEMES, computeAutoBlink, sampleVisemeTrack } from './vendor/face_anim_pack.js';
@@ -540,6 +575,16 @@ assert.ok(batched);
 const testCam = new THREE.PerspectiveCamera(45, 1, 0.2, 100); testCam.position.set(2, 2, 5);
 applyFlipAndReframe(testCam, { mirrorX: true, yawOffsetDeg: 30, fovShift: 5 });
 assert.equal(testCam.fov, 50);
+
+// v3.2 toon3d_char_rig zero-box shared ink cache check (Node-safe: skip canvas face textures cleanly if unavailable)
+const mInk1 = getSharedInkMaterial('#160434', 0.014);
+const mInk2 = getSharedInkMaterial('#160434', 0.014);
+assert.equal(mInk1, mInk2, 'getSharedInkMaterial must reuse cached ShaderMaterial');
+const smGeo = createSmoothOutlineGeo(new THREE.SphereGeometry(0.3, 12, 8));
+assert.ok(smGeo.attributes.aSmoothNormal, 'Expected aSmoothNormal attribute');
+const tMat = createToon3ZoneMaterial('#ffffff', '#eeeaf8', '#bcb2d6');
+assert.ok(tMat.fragmentShader.includes('1.0 - smoothstep(-0.26, 0.28, vLocalY)'), 'Expected non-reversed smoothstep in toon3d_char_rig.js');
+assert.equal(typeof createToon3DCharacter, 'function');
 
 console.log('NODE_UNIT_OK');
 """

@@ -15,6 +15,7 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
    - Mandatory **Keyframe-First Check + Full MP4 Render -> Watch -> Fix** verification loop.
    - **[Hybrid 2D-in-3D Guide (`references/hybrid_2d_in_3d_guide.md`)](skills/animation-studio/references/hybrid_2d_in_3d_guide.md):** Reusable playbook for placing volumetric 2D characters physically inside 3D Three.js worlds (`NoToneMapping`, clipped inner AO, contact shadows, pleated cloth geometry, downscaled rack-focus bokeh).
    - **[Film Director, 360° & Zero-Void Guide (`references/film_director_and_360_guide.md`)](skills/animation-studio/references/film_director_and_360_guide.md):** Multi-agent Director → Set Designer → Cinematographer → Critic architecture, `director_blueprint.json` Shot Grammar DSL, `portals[]` validation, 360° turnaround math, Zero-Void horizon enclosure, lofted vehicles & offline CC0 `.glb` loading.
+   - **[Toon3D Character Guide (`references/toon3d_character_guide.md`)](skills/animation-studio/references/toon3d_character_guide.md):** Zero-box organic 3D anime-ink character rules, sphere-hugging headband math, finger-nesting ink hierarchy, 3-zone velvet shading, `[RULE-027]` Android VRAM safety caps & preview-before-push workflow.
 2. **Offline Zero-CDN Studio Kit (`vendor/`)**
    - `characters2d.js` — Volumetric 2D-in-3D character & pillowy shading kit.
    - `character360.js` — **True 360° 5-view / 8-direction `atan2` turnaround rig** (Front, 3/4 Front, Side, 3/4 Back, Back + mirror with hysteresis).
@@ -26,6 +27,7 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
    - `cinema_post.js` — Full zero-dependency Three.js `r170` **`quality: 'preview'|'balanced'|'final'`**, `EXT_color_buffer_float`/`half_float` HDR target, **half-res depth FX pass** (8-tap `SSAO` + 8-tap `SSGI` + 10-tap `Volumetric God Rays`), quadratic soft-knee HDR Bloom, luma FXAA, split-tone `ACES` / `'none'` grading.
    - `vehicles3d.js` — **High-poly `36×28` Catmull-Rom subdivided clearcoat PBR vehicle sculptor** (hollow `LatheGeometry` rounded tires, dual-side 10-spoke alloys, brake discs/calipers, chrome beltline, slatted grille, HDR emissive LED headlights/taillights).
    - `toon_head_sdf.js` — **Clean-room GLSL spherical SDF 3D face head & welded-normal ink outlines** (`createWeldedOutlineGeometry`, `createInkOutlineMaterial`, `addInkOutline`, `createSdfFaceHead` with `fwidth()` AA & 7 moods/blink/gaze/glasses/blush/sweat, `attachPropToHandBone`).
+   - `toon3d_char_rig.js` — **Zero-box organic 3D anime-ink character rig** (shared cached `getSharedInkMaterial`, 3-zone velvet toon shading + baked inner AO, sphere-hugging headband + knot/tails, graduated curled 4-finger fists, rounded puffy sneakers, curved UV face overlay, anti-skate walk).
    - `motion_fx.js` — **Whip-pan camera kinematics, deterministic speed streaks & cast uniqueness guard** (`createWhipCameraPath`, `createSpeedStreaks`, `computeCharacterSignature`, `findDuplicateCastSignatures`).
    - `scene_validator.js` — Automated runtime QA (`PORTAL_BLOCKED`, `FLOATING_OBJECT`/`SUNKEN_OBJECT`, `COLLISION`, **`TRIANGLE_COLLISION`** 3-point vertical capsule zero-alloc check, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`, `DEAD_CENTER_MONOTONY`, `CUT_30_DEG_VIOLATION`, `STYLE_MISMATCH`, `PRIMITIVE_TREE_RISK`, plus top-down BEV previs).
    - `asset_loader.js` + exact Three.js `r170` `GLTFLoader.js`, `BufferGeometryUtils.js`, `meshopt_decoder.module.js` — Offline CC0 `.glb`/`.gltf` loading with in-memory template cache & `onMaterial` hook.
@@ -37,13 +39,14 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 3. **Reusable Asset Registry & Part Library (`assets/`)**
    - `catalog.json`, `palettes.json` (60-30-10 harmony), `prefabs/world_prefabs.json` (17 3D prefabs), and `parts/` (`14` hair, `14` tops, `8` bottoms, `6` footwear, `8` accessories — 100% region-neutral & copyright-free).
 4. **Modular Zero-Dependency Python MCP Server ([`mcp_server/`](mcp_server/server.py))**
-   - Split cleanly into `common.py`, `scaffold.py`, `storyboard.py`, `assets.py`, `audio.py`, `audit.py`, `verify.py`, `library.py`, and thin `server.py` (`v3.0.0`) — zero mandatory `pip install`.
-   - **16 Tools:**
+   - Split cleanly into `common.py`, `scaffold.py`, `storyboard.py`, `assets.py`, `audio.py`, `audit.py`, `verify.py`, `library.py`, `toon3d_preview.py`, and thin `server.py` (`v3.2.0`) — zero mandatory `pip install` (optional NumPy/Pillow fast paths).
+   - **17 Tools:**
      - `studio_scaffold_project` — Scaffolds `photoreal_3d` or `hybrid_2d_in_3d` with **full Studio Kit parity**, `assets/` library (hybrid), `createUnifiedLightRig`, `cinema_post`, `cinema_camera`, and `window.__validateScene()`.
      - `studio_plan_film_storyboard` — Validates & writes `director_blueprint.json` (`style_bible`, `color_script`, Shot Grammar DSL, `portals[]`, 180°/30° rules, `[RULE-024]` cast signature uniqueness matching `motion_fx.js`, FG/MG/BG layers, `time_mode`).
      - `studio_search_library` — Searches `assets/catalog.json`, 3D prefabs, and 2D character parts returning exact `bbox_m`, `pivot`, `sockets`, and `default_params`.
      - `studio_generate_character_part` — Validates & saves custom parametric 2D `hair`/`top`/`bottom`/`footwear`/`accessory` JSON recipes into `assets/parts/` for cross-video reuse.
      - `studio_register_asset` — Enforces the New-Asset Contract (`bottom_center` pivot, positive `bbox_m`, mobile tri budget) and registers new assets in `assets/catalog.json`.
+     - `studio_preview_toon3d_character` — Renders a config-driven supersampled 5-angle 3D SDF rounded zero-box anime-ink turnaround PNG sheet (`Front`, `3/4`, `Side Walk`, `Back`, `Overhead`) before committing or rendering full videos.
      - `studio_search_cc0_assets` — Disk-cached live search across **Poly Haven's 522 CC0 `.gltf` models** and **Kenney's 50 CC0 `.glb` kits**.
      - `studio_fetch_cc0_kit_model` — Downloads a Kenney `.glb` AND fetches external sidecars in parallel with disk caching.
      - `studio_fetch_polyhaven_model` — Downloads a Poly Haven CC0 `.gltf` AND all include files in parallel with disk caching.
@@ -52,7 +55,7 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
      - `studio_generate_audio_soundscape` — Synthesizes 48kHz stereo `.m4a`/`.wav` ambient soundscapes & Karplus-Strong plucked loops (`array('h')` / optional NumPy fast path).
      - `studio_align_voice_pauses` — Offline adaptive-noise-floor RMS silence detector + DP line-to-pause aligner + lip-sync envelope + **`viseme_track` (`X/A/B/C/D/E/F`)**.
      - `studio_mix_audio_lufs` — Mixes voiceover + sidechain-ducked music bed + timed SFX cues normalized to `-14 LUFS` via `ffmpeg`.
-     - `studio_audit_scene` — Recursive ES module static + syntax audit across `app.js`, split local modules, and authored `vendor/*.js` enforcing `[RULE-001]`..`[RULE-026]` + SHA-256 vendor drift warnings.
+     - `studio_audit_scene` — Recursive ES module static + syntax audit across `app.js`, split local modules, and authored `vendor/*.js` enforcing `[RULE-001]`..`[RULE-027]` + SHA-256 vendor drift warnings.
      - `studio_verify_keyframes` — Zero-dependency headless Chromium CDP verifier (renders keyframes, captures console/WebGL shader errors, executes `window.__validateScene()`, detects blank frames, stitches JPEG contact sheet).
      - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `assets/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
 
@@ -95,4 +98,4 @@ python3 tests/test_mcp_and_audit.py
 2. Call `studio_scaffold_project(project_dir, title, duration_sec=30.0, style_mode="photoreal_3d"|"hybrid_2d_in_3d", aspect="9:16"|"16:9", fps=30)`.
 3. Discover & download real CC0 3D models (`studio_search_cc0_assets` -> `studio_fetch_cc0_kit_model` / `studio_fetch_polyhaven_model`) plus PBR maps (`studio_fetch_polyhaven_pbr`) where needed.
 4. Call `studio_generate_audio_soundscape(output_path, preset="...", duration_sec=30.0)`.
-5. Compose scenes with `arch_kit.js`, `stylized_foliage.js`, `world_enclosure.js`, `character360.js`, `toon_head_sdf.js`, `motion_fx.js`, `cinema_camera.js`, and `cinema_post.js` (`quality: 'preview'|'balanced'|'final'`), mix audio via `studio_mix_audio_lufs`, verify with `studio_audit_scene` (`[RULE-001]`..`[RULE-024]`) + `studio_verify_keyframes` (live WebGL2/shader/blank-frame/contact-sheet check), then package via `studio_package_toonforge_zip`.
+5. Compose scenes with `arch_kit.js`, `stylized_foliage.js`, `world_enclosure.js`, `character360.js`, `toon_head_sdf.js`, `toon3d_char_rig.js`, `motion_fx.js`, `cinema_camera.js`, and `cinema_post.js` (`quality: 'preview'|'balanced'|'final'`), mix audio via `studio_mix_audio_lufs`, verify with `studio_audit_scene` (`[RULE-001]`..`[RULE-027]`) + `studio_verify_keyframes` (live WebGL2/shader/blank-frame/contact-sheet check), then package via `studio_package_toonforge_zip`.

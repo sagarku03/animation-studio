@@ -36,6 +36,7 @@ CORE_3D_KIT_MODULES = (
     "stylized_foliage.js",
     "water_fx.js",
     "toon_head_sdf.js",
+    "toon3d_char_rig.js",
     "motion_fx.js",
     "scene_validator.js",
     "asset_loader.js",

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v2.5.0 (Zero-Dependency Python Stdlib; optional NumPy fast path)
-===========================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 13 tools for photorealistic & hybrid Three.js WebGL2 reels.
+Animation Studio MCP Server v3.2.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+==================================================================================================
+Modular JSON-RPC 2.0 stdio server exposing 17 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -32,6 +32,7 @@ if __package__ in (None, ""):
     from mcp_server.audit import tool_audit_scene, tool_package_toonforge_zip
     from mcp_server.verify import tool_verify_keyframes
     from mcp_server.library import tool_generate_character_part, tool_register_asset, tool_search_library
+    from mcp_server.toon3d_preview import tool_preview_toon3d_character
 else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
@@ -51,6 +52,7 @@ else:
     from .audit import tool_audit_scene, tool_package_toonforge_zip
     from .verify import tool_verify_keyframes
     from .library import tool_generate_character_part, tool_register_asset, tool_search_library
+    from .toon3d_preview import tool_preview_toon3d_character
 
 
 TOOLS = [
@@ -224,7 +226,7 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-024] plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-027] plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -291,6 +293,29 @@ TOOLS = [
         },
     },
     {
+        "name": "studio_preview_toon3d_character",
+        "description": "Render a config-driven supersampled 3D SDF rounded zero-box anime-ink turnaround PNG sheet (Front, 3/4, Side Walk, Back, Overhead) using NumPy + Pillow before committing or building full video renders.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "output_path": {"type": "string", "description": "Absolute output PNG path for the turnaround sheet."},
+                "spec": {
+                    "type": "object",
+                    "description": "Character config: name, palette (hex colors), headwear ('headband'|'none'), has_badge, has_pocket, has_drawstrings, has_back_hood.",
+                },
+                "angles": {
+                    "type": "array",
+                    "description": "Optional list of angle objects ({label, yaw, pitch, pose, expr, dist, target_y}).",
+                    "items": {"type": "object"},
+                },
+                "supersample": {"type": "number", "description": "Internal SSAA scale clamped 1.0..2.0 (default 1.5)."},
+                "card_width": {"type": "integer", "description": "Card width px clamped 240..520 (default 340)."},
+                "card_height": {"type": "integer", "description": "Card height px clamped 300..680 (default 440)."},
+            },
+            "required": ["output_path"],
+        },
+    },
+    {
         "name": "studio_package_toonforge_zip",
         "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive.",
         "inputSchema": {
@@ -320,6 +345,7 @@ DISPATCH = {
     "studio_search_library": tool_search_library,
     "studio_generate_character_part": tool_generate_character_part,
     "studio_register_asset": tool_register_asset,
+    "studio_preview_toon3d_character": tool_preview_toon3d_character,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -336,7 +362,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "3.0.0"},
+                "serverInfo": {"name": "animation-studio", "version": "3.2.0"},
             },
         }
     if method == "notifications/initialized":

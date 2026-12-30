@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-024]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-027]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -349,6 +349,50 @@ def tool_audit_scene(args: dict) -> dict:
             "[RULE-026] Cutout billboard casts solid rectangular shadow: attach customDepthMaterial "
             "(MeshDepthMaterial with RGBADepthPacking + map + alphaTest) or use paper_doll_rig.js / creatures2d.js."
         )
+
+    # [RULE-027] Zero-box Toon3D anime-ink character quality & Android WebView VRAM guardrails
+    uses_toon3d = bool(re.search(r"toon3d_char_rig|createToon3DCharacter", js))
+    if uses_toon3d:
+        ss_m = re.search(r"\bssScale\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", js)
+        if ss_m and float(ss_m.group(1)) > 1.35:
+            warnings.append(
+                f"[RULE-027] VRAM context-loss risk: ssScale ({ss_m.group(1)}) > 1.35 with toon3d_char_rig — "
+                "cap ssScale <= 1.25 on 1080x1920 Android WebView / ToonForge bundles to prevent mid-render blank frames."
+            )
+        rt_m = re.search(
+            r"(?:new\s+THREE\.WebGLRenderTarget\(\s*(102[4-9]|[1-9]\d{3,})|\brefl(?:RT|Size|Res)\w*\s*[:=]\s*(102[4-9]|[1-9]\d{3,}))",
+            js,
+        )
+        if rt_m:
+            rt_val = rt_m.group(1) or rt_m.group(2)
+            warnings.append(
+                f"[RULE-027] VRAM context-loss risk: {rt_val}px offscreen/reflection render target with toon3d_char_rig — "
+                "cap reflRT <= 512 on Android ToonForge to stay within mobile VRAM budgets."
+            )
+    if (
+        re.search(
+            r"function\s+\w*(?:addInk|inkHull|makeInk|outline)\w*\s*\([^)]*\)\s*\{[\s\S]{0,600}?new\s+THREE\.ShaderMaterial\b",
+            js,
+            re.IGNORECASE,
+        )
+        and "getSharedInkMaterial" not in js
+        and "_inkMatCache" not in js
+    ):
+        warnings.append(
+            "[RULE-027] Shader bloat risk: unshared BackSide ink `new THREE.ShaderMaterial` inside helper — "
+            "reuse cached getSharedInkMaterial() from vendor/toon3d_char_rig.js to avoid WebGL context loss."
+        )
+    if uses_toon3d or re.search(r"\b(?:toon3d|build\w*(?:Hood|Sneaker|Shoe|Character|Hero))\b", js, re.IGNORECASE):
+        if re.search(
+            r"(?:hood|cowl|aglet|sneaker|shoe|pocket|headband|finger|fist)\w*[\s\S]{0,220}?new\s+THREE\.BoxGeometry\s*\("
+            r"|new\s+THREE\.BoxGeometry\s*\([\s\S]{0,220}?(?:hood|cowl|aglet|sneaker|shoe|pocket|headband|finger|fist)",
+            js,
+            re.IGNORECASE,
+        ):
+            warnings.append(
+                "[RULE-027] Boxy toon3D character risk: `new THREE.BoxGeometry` used near organic character parts "
+                "(hood/cowl/aglet/sneaker/pocket/headband/fingers) — replace with rounded Sphere/Capsule/Torus geometry."
+            )
 
     if shutil.which("node"):
         for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:
