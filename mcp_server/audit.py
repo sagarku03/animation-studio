@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-027]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-029]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -397,6 +397,52 @@ def tool_audit_scene(args: dict) -> dict:
         warnings.append(
             "[RULE-027] Biomechanics sign bug: same-phase arm/leg walk (`armR = sL`) or inverted ankle rocker (`legL.ankle = -sL`) — "
             "use contralateral `armR.shoulder.rotation.x = -sL * amp` and `legL.ankle.rotation.x = sL * amp`."
+        )
+
+    # [RULE-028] Anti-robot deterministic biomechanics & pose-blending guardrails
+    uses_char3d_anim = any(k in js for k in ("char3d_anim", "evaluateGait", "sampleBeatPose", "applyCharacterMotion"))
+    if uses_toon3d and not uses_char3d_anim:
+        if re.search(r"mode\s*:\s*['\"](?:walk|run)['\"][\s\S]{0,80}?speed\s*:\s*[0-9]+(?:\.[0-9]+)?", js) and "dist" not in js and "lerp(" in js:
+            warnings.append(
+                "[RULE-028] Foot-skating risk: hardcoded constant `speed` in walk/run while translating hero with lerp() — "
+                "use vendor/char3d_anim.js `evaluateGait()` / `sampleBeatPose()` driven by cumulative world travel `dist`."
+            )
+        if re.search(r"if\s*\(\s*pose\s*===\s*['\"](?:pickup|shock|hold_prop|wave)['\"]", js) and re.search(
+            r"(?:pelvis\.position\.y|arm[LR]\.shoulder\.rotation\.x)\s*=", js
+        ):
+            warnings.append(
+                "[RULE-028] Robotic hard-snap pose risk: direct `if (pose === ...)` bone overrides bypass anticipation, "
+                "cross-blending, and spring settle — plan beats via studio_plan_char_anim and drive via sampleBeatPose() + applyCharacterMotion()."
+            )
+
+    # [RULE-029] Disembodied 2D hand overlays & blind floor pickups
+    if re.search(r"\bdraw\w*Hands\w*Overlay\b", js):
+        warnings.append(
+            "[RULE-029] Disembodied 2D floating hands overlay detected (`draw*Hands*Overlay`): severed Canvas2D sleeves "
+            "look broken over 3D scenes — replace with real 3D prop + evaluateTwoHandHold() (vendor/char3d_interact.js) shot via 3D OTS camera."
+        )
+    uses_interact = any(k in js for k in ("char3d_interact", "evaluatePickupLift", "solveTwoBoneArmIK", "evaluateTwoHandHold"))
+    if (
+        re.search(r"['\"]pickup['\"]", js)
+        and re.search(r"floorPaper|floorProp|heightMode\s*:\s*['\"]floor['\"]", js, re.IGNORECASE)
+        and not uses_interact
+    ):
+        warnings.append(
+            "[RULE-029] Blind floor pickup risk: 'pickup' pose with floor prop lacks Smart Object IK (`evaluatePickupLift` in "
+            "vendor/char3d_interact.js) — causes half-bending misses and unattached props."
+        )
+
+    # [RULE-030] Complex dance/fight/acrobatic choreography requires on-demand retargeted mocap
+    uses_mocap = any(k in js for k in ("char3d_mocap", "sampleMocapClip", "applyMocapRootAndMotion"))
+    if (
+        uses_toon3d
+        and not uses_mocap
+        and re.search(r"\b(?:dance|boxing|martial|karate|cartwheel|backflip|kick)\b", js, re.IGNORECASE)
+        and re.search(r"(?:arm[LR]\.shoulder\.rotation|leg[LR]\.hip\.rotation)[^\n]{0,80}Math\.sin", js)
+    ):
+        warnings.append(
+            "[RULE-030] Robotic complex-motion risk: faking dance/fight/kick/cartwheel choreography with raw Math.sin() — "
+            "fetch & retarget real CC0 CMU BVH mocap on demand via studio_fetch_motion_clip + studio_retarget_motion + vendor/char3d_mocap.js."
         )
 
     if shutil.which("node"):

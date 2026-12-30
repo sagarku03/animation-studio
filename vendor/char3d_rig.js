@@ -1,4 +1,5 @@
 import * as THREE from './three.module.js';
+import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './char3d_anim.js';
 
 /**
  * Modular Zero-Box 3D Anime-Ink Toon Character Rig (`vendor/char3d_rig.js`)
@@ -907,58 +908,42 @@ export function createToon3DCharacter(config = {}) {
   const legL = makeLeg( 1, shoeLeftAccent);
 
   let activeExpr = expression;
-  function update(t, opts = {}) {
-    const { speed = 0.62, expr = expression, mode = 'walk' } = typeof opts === 'number'
-      ? { speed: opts, expr: expression, mode: 'walk' }
-      : opts;
-    if (mode === 'walk' && speed > 0.01) {
-      const STEP_LEN = 0.44;
-      const phase = ((speed * t) / (2.0 * STEP_LEN)) * Math.PI * 2.0;
-      const sL = Math.sin(phase), sR = Math.sin(phase + Math.PI);
-      pelvis.position.y = 0.72 + Math.abs(Math.sin(phase)) * 0.036;
-      pelvis.position.x = Math.sin(phase) * 0.016;
-      pelvis.rotation.z = Math.sin(phase) * 0.026;
-      pelvis.rotation.y = sL * 0.052;
-      torsoGrp.rotation.y = -sL * 0.080;
-      torsoGrp.rotation.x = 0.042 + Math.abs(Math.sin(phase)) * 0.018;
-      headPivot.rotation.x = -0.050 - Math.abs(Math.sin(phase)) * 0.015;
-      headPivot.rotation.y = sL * 0.032;
-      if (tailL) tailL.rotation.x = 0.06 + Math.sin(phase * 2.0 - 0.8) * 0.14;
-      if (tailR) tailR.rotation.x = 0.10 + Math.sin(phase * 2.0 - 1.3) * 0.16;
-      if (scarfRearTail) scarfRearTail.rotation.x = -0.08 + Math.sin(phase * 2.0 - 0.9) * 0.14;
-      // Right-hand +X convention: +rotX swings downward limb BACK (-Z), -rotX swings FORWARD (+Z)
-      legL.hip.rotation.x = sL * 0.40; legR.hip.rotation.x = sR * 0.40;
-      legL.knee.rotation.x = Math.max(0, -sL) * 0.60 + 0.06;
-      legR.knee.rotation.x = Math.max(0, -sR) * 0.60 + 0.06;
-      legL.ankle.rotation.x = sL * 0.22; legR.ankle.rotation.x = sR * 0.22;
-      // Contralateral swing: opposite arm swings forward when leg goes backward
-      armR.shoulder.rotation.x = -sL * 0.38; armL.shoulder.rotation.x = -sR * 0.38;
-      armR.elbow.rotation.x = -0.26 - Math.max(0, sL) * 0.26;
-      armL.elbow.rotation.x = -0.26 - Math.max(0, sR) * 0.26;
-    } else {
-      const br = Math.sin(t * 2.2) * 0.012;
-      pelvis.position.set(0, 0.72 + br, 0);
-      pelvis.rotation.set(0, 0, 0);
-      torsoGrp.rotation.set(0.01, 0, 0);
-      headPivot.rotation.set(-0.04 + br * 0.5, 0, 0);
-      if (tailL) tailL.rotation.x = 0.04 + Math.sin(t * 1.8) * 0.05;
-      if (tailR) tailR.rotation.x = 0.06 + Math.sin(t * 1.8 - 0.5) * 0.05;
-      if (scarfRearTail) scarfRearTail.rotation.x = -0.04 + Math.sin(t * 1.8 - 0.3) * 0.06;
-      legL.hip.rotation.x = legR.hip.rotation.x = 0;
-      legL.knee.rotation.x = legR.knee.rotation.x = 0;
-      legL.ankle.rotation.x = legR.ankle.rotation.x = 0;
-      armR.shoulder.rotation.x = armL.shoulder.rotation.x = 0;
-      armR.elbow.rotation.x = armL.elbow.rotation.x = -0.18;
-    }
-
-    const bt = t % 3.4;
-    const desired = (bt > 3.22 && bt < 3.36) ? 'blink' : expr;
-    if (desired !== activeExpr && faceTexMap[desired]) {
-      activeExpr = desired;
-      faceMat.map = faceTexMap[desired];
+  function setExpression(expr) {
+    const target = faceTexMap[expr] ? expr : 'proud';
+    if (target !== activeExpr) {
+      activeExpr = target;
+      faceMat.map = faceTexMap[target];
       faceMat.needsUpdate = true;
     }
   }
 
-  return { root, pelvis, torsoGrp, headPivot, armL, armR, legL, legR, update };
+  const rig = { root, pelvis, torsoGrp, headPivot, armL, armR, legL, legR, tailL, tailR, scarfRearTail, setExpression, update };
+
+  function update(t, opts = {}) {
+    const { speed = 0.62, dist = null, expr = expression, mode = 'walk' } = typeof opts === 'number'
+      ? { speed: opts, dist: null, expr: expression, mode: 'walk' }
+      : opts;
+    let state;
+    if ((mode === 'walk' || mode === 'run') && (speed > 0.01 || (dist !== null && dist !== undefined))) {
+      state = evaluateGait(t, { dist, speed, isRun: mode === 'run' || speed > 1.15 });
+    } else {
+      const br = Math.sin(t * 2.15);
+      const base = POSE_LIBRARY.idle;
+      state = {
+        ...base,
+        pelvisY: base.pelvisY + br * 0.010,
+        pelvisX: Math.sin(t * 1.05) * 0.008,
+        torsoPitch: base.torsoPitch + br * 0.016,
+        headPitch: base.headPitch + Math.sin(t * 2.15 - 0.5) * 0.014,
+        tailX: 0.04 + Math.sin(t * 1.85) * 0.055,
+        tailXR: 0.06 + Math.sin(t * 1.85 - 0.5) * 0.060,
+        squashY: 1.0 + br * 0.008,
+      };
+    }
+    const bt = ((t % 3.4) + 3.4) % 3.4;
+    state.expr = (bt > 3.22 && bt < 3.35) ? 'blink' : expr;
+    applyCharacterMotion(rig, state);
+  }
+
+  return rig;
 }

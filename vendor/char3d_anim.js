@@ -1,0 +1,433 @@
+/**
+ * Deterministic Biomechanical Animation & Acting Engine (`vendor/char3d_anim.js`)
+ * ----------------------------------------------------------------------------
+ * Replaces stiff linear Math.sin walks and instant pose snaps with true 3D
+ * animation principles — 100% pure function of tSec (ToonForge scrubbing safe):
+ *   1. Analytical 2-Bone Leg IK (Law of Cosines) with soft hyperextension clamp
+ *   2. Distance-coupled anti-skate stride (`phase = dist / (2 * stepLen) * 2π`)
+ *   3. 3-rocker ankle pitch (heel strike -> flat planted -> toe-off push-down)
+ *   4. Double knee flexion + lateral COM weight shift + pelvic list/counter-twist
+ *   5. Pose cross-blending + anticipation dip + damped spring overshoot/settle
+ *   6. Overlapping secondary lag (head leads ~140ms, elbow/tails lag ~100ms)
+ *   7. Living idle breathing, subtle micro weight drift & irregular auto-blink
+ */
+
+export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+export const clamp01 = (x) => Math.max(0, Math.min(1, x));
+export const lerp = (a, b, t) => a + (b - a) * t;
+
+export function easeInOutCubic(u) {
+  const t = clamp01(u);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+export function easeOutBack(u, s = 1.45) {
+  const t = clamp01(u) - 1;
+  return 1 + (s + 1) * t * t * t + s * t * t;
+}
+
+/**
+ * Closed-form underdamped spring response (0 -> 1 with smooth overshoot & settle).
+ */
+export function springResponse(tRel, freq = 11.0, zeta = 0.56) {
+  if (tRel <= 0) return 0;
+  const wd = freq * Math.sqrt(Math.max(0.01, 1 - zeta * zeta));
+  const env = Math.exp(-zeta * freq * tRel);
+  return 1 - env * (Math.cos(wd * tRel) + (zeta * freq / wd) * Math.sin(wd * tRel));
+}
+
+/**
+ * Analytical 2-bone leg IK in the sagittal (Y-Z) plane using Law of Cosines.
+ * Three.js right-hand +X convention:
+ *   - hipRotX < 0 swings thigh FORWARD (+Z)
+ *   - kneeRotX > 0 bends shin BACKWARD (-Z)
+ * Returns { hipX, kneeX }.
+ */
+export function solveTwoBoneLegIK(targetY, targetZ, len1 = 0.34, len2 = 0.38) {
+  const maxReach = (len1 + len2) * 0.992;
+  const minReach = Math.abs(len1 - len2) + 0.04;
+  const dist = clamp(Math.hypot(targetY, targetZ), minReach, maxReach);
+  // Angle from straight-down (-Y) toward forward (+Z): positive when foot is forward
+  const aimAng = Math.atan2(targetZ, Math.max(0.04, -targetY));
+  // Interior hip angle offset (Law of Cosines)
+  const cosHip = clamp((len1 * len1 + dist * dist - len2 * len2) / (2 * len1 * dist), -1, 1);
+  const hipOffset = Math.acos(cosHip);
+  // Interior knee angle (0 = straight, >0 = bent backward)
+  const cosKnee = clamp((len1 * len1 + len2 * len2 - dist * dist) / (2 * len1 * len2), -1, 1);
+  const kneeBend = Math.PI - Math.acos(cosKnee);
+  return {
+    hipX: -(aimAng + hipOffset),
+    kneeX: kneeBend,
+  };
+}
+
+/**
+ * Evaluate a single foot's anti-skate stance/swing cycle over normalized phase u in [0, 1).
+ *   - Stance (0.0 .. 0.54): foot planted FLAT at y = 0 moving backward linearly matching world velocity
+ *   - Swing  (0.54 .. 1.0): smooth parabolic lift + heel-strike landing prep
+ */
+function _footCycle(uRaw, stepLen, liftH, hipY) {
+  const u = ((uRaw % 1) + 1) % 1;
+  let z, y, ankleX;
+  if (u < 0.54) {
+    // Stance phase: foot translates linearly backward across ground (-stepLen/2..+stepLen/2)
+    const s = u / 0.54;
+    z = lerp(stepLen * 0.50, -stepLen * 0.50, s);
+    y = 0.0;
+    // 3-rocker ankle: heel strike (<0.18 toe up) -> flat (0.18..0.72) -> toe-off push (>0.72 heel up)
+    if (s < 0.18) {
+      ankleX = lerp(-0.22, 0.0, easeInOutCubic(s / 0.18));
+    } else if (s > 0.72) {
+      ankleX = lerp(0.0, 0.30, easeInOutCubic((s - 0.72) / 0.28));
+    } else {
+      ankleX = 0.0;
+    }
+  } else {
+    // Swing phase: lifted smooth arc forward
+    const s = (u - 0.54) / 0.46;
+    const se = easeInOutCubic(s);
+    z = lerp(-stepLen * 0.50, stepLen * 0.50, se);
+    y = Math.sin(s * Math.PI) * liftH;
+    // Toe drag clear mid-swing, prep heel strike at landing
+    ankleX = lerp(0.24, -0.22, se) + Math.sin(s * Math.PI) * 0.08;
+  }
+  const ik = solveTwoBoneLegIK(y - hipY, z, 0.34, 0.38);
+  // Keep foot roughly level with ground compensation minus rocker offset
+  return {
+    hipX: ik.hipX,
+    kneeX: ik.kneeX,
+    ankleX: clamp(-(ik.hipX + ik.kneeX) * 0.65 + ankleX, -0.45, 0.48),
+    footY: y,
+    footZ: z,
+  };
+}
+
+/**
+ * Compute full biomechanical gait state.
+ * Pass cumulative world travel `dist` (meters) for 100% locked anti-skate foot planting!
+ */
+export function evaluateGait(t, opts = {}) {
+  const {
+    dist = null,
+    speed = 0.72,
+    stepLen = 0.46,
+    basePelvisY = 0.72,
+    isRun = speed > 1.15,
+  } = opts;
+
+  const strideLen = isRun ? stepLen * 1.48 : stepLen;
+  const effDist = dist !== null && dist !== undefined ? dist : speed * t;
+  const cycleU = effDist / (2.0 * strideLen);
+  const ph = cycleU * Math.PI * 2.0;
+
+  const amp = clamp(speed / 0.85, 0.35, 1.35);
+  const liftH = (isRun ? 0.16 : 0.085) * clamp(amp, 0.55, 1.25);
+  // Double-frequency vertical COM bob + slight crouch dip on loading contact
+  const bob = Math.abs(Math.sin(ph)) * (isRun ? 0.048 : 0.032) - (isRun ? 0.015 : 0.0);
+  const pelvisY = basePelvisY + bob;
+  const legL = _footCycle(cycleU, strideLen, liftH, pelvisY);
+  const legR = _footCycle(cycleU + 0.5, strideLen, liftH, pelvisY);
+
+  const sL = Math.sin(ph);
+  const cL = Math.cos(ph); // +1 at cycleU=0 (legL heel-strike FORWARD), -1 at cycleU=0.5 (legR FORWARD)
+  const pelvisX = sL * (isRun ? 0.012 : 0.020);        // COM shifts over planted legL (+X) at mid-stance
+  const pelvisZ = sL * (isRun ? 0.040 : 0.028);        // +rotZ raises planted legL hip, drops swing legR hip
+  const pelvisYRot = -cL * (isRun ? 0.075 : 0.056);    // -rotY swings +X left hip forward (+Z)
+  const torsoYRot = cL * (isRun ? 0.115 : 0.086);      // opposing thoracic counter-rotation
+  const torsoXRot = (isRun ? 0.22 : 0.055) + Math.abs(sL) * 0.022;
+
+  // Contralateral arms locked to cosine heel-strike + ~0.55 rad (~90ms) elbow follow-through lag
+  // At cL=+1 (legL FORWARD): armL swings BACK (+rotX), armR swings FORWARD (-rotX)
+  const armAmp = isRun ? 0.72 : 0.42;
+  const cElbL = Math.cos(ph - 0.55);
+  const cElbR = -Math.cos(ph - 0.55);
+
+  return {
+    pelvisY,
+    pelvisX,
+    pelvisRoll: pelvisZ,
+    pelvisYaw: pelvisYRot,
+    torsoPitch: torsoXRot,
+    torsoYaw: torsoYRot,
+    torsoRoll: -pelvisZ * 0.55,
+    headPitch: -torsoXRot * 0.62 - Math.abs(Math.sin(ph - 0.35)) * 0.018, // VOR stabilization
+    headYaw: -torsoYRot * 0.45,
+    headRoll: pelvisZ * 0.35,
+    armL: {
+      shoulderX: cL * armAmp,
+      shoulderZ: isRun ? 0.12 : 0.06,
+      elbowX: (isRun ? -1.15 : -0.26) - Math.max(0, -cElbL) * (isRun ? 0.35 : 0.28),
+    },
+    armR: {
+      shoulderX: -cL * armAmp,
+      shoulderZ: isRun ? -0.12 : -0.06,
+      elbowX: (isRun ? -1.15 : -0.26) - Math.max(0, -cElbR) * (isRun ? 0.35 : 0.28),
+    },
+    legL,
+    legR,
+    tailX: (isRun ? 0.24 : 0.08) + Math.sin(ph * 2.0 - 0.8) * (isRun ? 0.20 : 0.14),
+    tailXR: (isRun ? 0.28 : 0.11) + Math.sin(ph * 2.0 - 1.35) * (isRun ? 0.22 : 0.16),
+    squashY: 1.0 + Math.cos(ph * 2.0) * (isRun ? 0.035 : 0.015),
+  };
+}
+
+export const POSE_LIBRARY = {
+  idle: {
+    pelvisY: 0.72, pelvisX: 0, pelvisRoll: 0, pelvisYaw: 0,
+    torsoPitch: 0.01, torsoYaw: 0, torsoRoll: 0,
+    headPitch: -0.03, headYaw: 0, headRoll: 0,
+    armL: { shoulderX: 0.0, shoulderZ: 0.05, elbowX: -0.18 },
+    armR: { shoulderX: 0.0, shoulderZ: -0.05, elbowX: -0.18 },
+    legL: { hipX: 0, kneeX: 0.02, ankleX: -0.02 },
+    legR: { hipX: 0, kneeX: 0.02, ankleX: -0.02 },
+    squashY: 1.0,
+  },
+  proud: {
+    pelvisY: 0.725, pelvisX: 0, pelvisRoll: 0, pelvisYaw: 0,
+    torsoPitch: -0.06, torsoYaw: 0, torsoRoll: 0,
+    headPitch: -0.08, headYaw: 0, headRoll: 0,
+    armL: { shoulderX: -0.12, shoulderZ: 0.34, elbowX: -0.68 },
+    armR: { shoulderX: -0.12, shoulderZ: -0.34, elbowX: -0.68 },
+    legL: { hipX: 0, kneeX: 0.02, ankleX: -0.02 },
+    legR: { hipX: 0, kneeX: 0.02, ankleX: -0.02 },
+    squashY: 1.02,
+  },
+  pickup: {
+    pelvisY: 0.54, pelvisX: 0, pelvisRoll: 0, pelvisYaw: 0.06,
+    torsoPitch: 0.68, torsoYaw: -0.08, torsoRoll: 0,
+    headPitch: -0.30, headYaw: 0.05, headRoll: 0,
+    armL: { shoulderX: -0.78, shoulderZ: 0.14, elbowX: -0.22 },
+    armR: { shoulderX: -0.98, shoulderZ: -0.10, elbowX: -0.18 },
+    legL: { hipX: -0.42, kneeX: 0.62, ankleX: -0.20 },
+    legR: { hipX: -0.32, kneeX: 0.52, ankleX: -0.20 },
+    squashY: 0.94,
+  },
+  shock: {
+    pelvisY: 0.75, pelvisX: 0, pelvisRoll: 0, pelvisYaw: 0,
+    torsoPitch: -0.14, torsoYaw: 0, torsoRoll: 0,
+    headPitch: -0.08, headYaw: 0, headRoll: 0.03,
+    armL: { shoulderX: -0.58, shoulderZ: 0.32, elbowX: -0.82 },
+    armR: { shoulderX: -0.72, shoulderZ: -0.28, elbowX: -0.88 },
+    legL: { hipX: -0.10, kneeX: 0.22, ankleX: -0.10 },
+    legR: { hipX: -0.10, kneeX: 0.22, ankleX: -0.10 },
+    squashY: 1.06,
+  },
+  hold_prop: {
+    pelvisY: 0.72, pelvisX: 0.01, pelvisRoll: 0.01, pelvisYaw: -0.04,
+    torsoPitch: 0.02, torsoYaw: 0.04, torsoRoll: 0,
+    headPitch: -0.04, headYaw: -0.04, headRoll: 0.02,
+    armL: { shoulderX: -0.18, shoulderZ: 0.08, elbowX: -0.28 },
+    armR: { shoulderX: -0.72, shoulderZ: -0.14, elbowX: -0.68 },
+    legL: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    legR: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    squashY: 1.0,
+  },
+  wave: {
+    pelvisY: 0.725, pelvisX: -0.015, pelvisRoll: -0.02, pelvisYaw: 0.04,
+    torsoPitch: -0.03, torsoYaw: -0.05, torsoRoll: -0.02,
+    headPitch: -0.05, headYaw: 0.06, headRoll: 0.05,
+    armL: { shoulderX: -0.46, shoulderZ: 1.62, elbowX: -0.26 },
+    armR: { shoulderX: -0.12, shoulderZ: -0.10, elbowX: -0.22 },
+    legL: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    legR: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    squashY: 1.01,
+  },
+  think: {
+    pelvisY: 0.72, pelvisX: 0.015, pelvisRoll: 0.02, pelvisYaw: -0.04,
+    torsoPitch: 0.04, torsoYaw: 0.05, torsoRoll: 0,
+    headPitch: 0.04, headYaw: -0.08, headRoll: 0.08,
+    armL: { shoulderX: -0.35, shoulderZ: 0.14, elbowX: -1.15 },
+    armR: { shoulderX: -0.82, shoulderZ: -0.18, elbowX: -1.35 },
+    legL: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    legR: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
+    squashY: 0.99,
+  },
+};
+
+function _blendState(a, b, w) {
+  return {
+    pelvisY: lerp(a.pelvisY, b.pelvisY, w),
+    pelvisX: lerp(a.pelvisX, b.pelvisX, w),
+    pelvisRoll: lerp(a.pelvisRoll, b.pelvisRoll, w),
+    pelvisYaw: lerp(a.pelvisYaw, b.pelvisYaw, w),
+    torsoPitch: lerp(a.torsoPitch, b.torsoPitch, w),
+    torsoYaw: lerp(a.torsoYaw, b.torsoYaw, w),
+    torsoRoll: lerp(a.torsoRoll, b.torsoRoll, w),
+    headPitch: lerp(a.headPitch, b.headPitch, w),
+    headYaw: lerp(a.headYaw, b.headYaw, w),
+    headRoll: lerp(a.headRoll, b.headRoll, w),
+    armL: {
+      shoulderX: lerp(a.armL.shoulderX, b.armL.shoulderX, w),
+      shoulderZ: lerp(a.armL.shoulderZ, b.armL.shoulderZ, w),
+      elbowX: lerp(a.armL.elbowX, b.armL.elbowX, w),
+    },
+    armR: {
+      shoulderX: lerp(a.armR.shoulderX, b.armR.shoulderX, w),
+      shoulderZ: lerp(a.armR.shoulderZ, b.armR.shoulderZ, w),
+      elbowX: lerp(a.armR.elbowX, b.armR.elbowX, w),
+    },
+    legL: {
+      hipX: lerp(a.legL.hipX, b.legL.hipX, w),
+      kneeX: lerp(a.legL.kneeX, b.legL.kneeX, w),
+      ankleX: lerp(a.legL.ankleX, b.legL.ankleX, w),
+    },
+    legR: {
+      hipX: lerp(a.legR.hipX, b.legR.hipX, w),
+      kneeX: lerp(a.legR.kneeX, b.legR.kneeX, w),
+      ankleX: lerp(a.legR.ankleX, b.legR.ankleX, w),
+    },
+    tailX: lerp(a.tailX ?? 0.05, b.tailX ?? 0.05, w),
+    tailXR: lerp(a.tailXR ?? 0.07, b.tailXR ?? 0.07, w),
+    squashY: lerp(a.squashY ?? 1.0, b.squashY ?? 1.0, w),
+  };
+}
+
+function _poseForBeat(beat, t, distOverride = null) {
+  const pose = beat.pose || 'idle';
+  const rel = Math.max(0, t - (beat.t_start ?? 0));
+  if (pose === 'walk' || pose === 'run') {
+    const isRun = pose === 'run' || (beat.speed ?? 0.72) > 1.15;
+    const speed = beat.speed ?? (isRun ? 1.55 : 0.72);
+    const d = distOverride !== null ? distOverride : (beat.dist_m !== undefined ? (beat.dist_m * clamp01(rel / Math.max(0.01, (beat.t_end - beat.t_start)))) : rel * speed);
+    return evaluateGait(t, { dist: d, speed, isRun });
+  }
+  const base = POSE_LIBRARY[pose] || POSE_LIBRARY.idle;
+  // Deep copy + living secondary motion (breathing chest heave + wave oscillation + sway)
+  const br = Math.sin(t * 2.15);
+  const s = {
+    ...base,
+    armL: { ...base.armL },
+    armR: { ...base.armR },
+    legL: { ...base.legL },
+    legR: { ...base.legR },
+    pelvisY: base.pelvisY + br * 0.010,
+    pelvisX: base.pelvisX + Math.sin(t * 1.05) * 0.008,
+    torsoPitch: base.torsoPitch + br * 0.016,
+    headPitch: base.headPitch + Math.sin(t * 2.15 - 0.5) * 0.014,
+    tailX: 0.04 + Math.sin(t * 1.9) * 0.055,
+    tailXR: 0.06 + Math.sin(t * 1.9 - 0.5) * 0.060,
+    squashY: (base.squashY ?? 1.0) + br * 0.008,
+  };
+  if (pose === 'wave') {
+    s.armL.shoulderZ += Math.sin(t * 7.2) * 0.24;
+    s.armL.elbowX += Math.sin(t * 7.2 - 0.45) * 0.14;
+  } else if (pose === 'shock') {
+    s.pelvisY += Math.abs(Math.sin(rel * 3.5)) * 0.025 * Math.exp(-rel * 1.8);
+  }
+  return s;
+}
+
+/**
+ * Sample a full story-beat timeline deterministically at `tSec` with:
+ *   - Smooth cross-blending (`blend_sec`)
+ *   - Anticipation dip before high-energy beats (`shock`, `pickup`, `run`)
+ *   - Spring overshoot & settle on beat entry
+ *   - Overlapping head-turn lead (`head_lead_sec`)
+ *   - Scheduled natural blinks + expression lookup
+ */
+export function sampleBeatPose(tSec, timeline, opts = {}) {
+  const beats = Array.isArray(timeline) ? timeline : (timeline?.beats || []);
+  if (!beats.length) return { ...POSE_LIBRARY.idle, expr: opts.expr || 'proud', prop: null };
+
+  let idx = 0;
+  for (let i = 0; i < beats.length; i++) {
+    if (tSec >= beats[i].t_start) idx = i;
+  }
+  const cur = beats[idx];
+  const prev = idx > 0 ? beats[idx - 1] : null;
+  const distOverride = opts.dist ?? null;
+
+  let state = _poseForBeat(cur, tSec, distOverride);
+  const rel = tSec - cur.t_start;
+  const blendSec = cur.blend_sec ?? 0.26;
+
+  if (prev && rel < blendSec) {
+    const prevState = _poseForBeat(prev, tSec);
+    const u = clamp01(rel / Math.max(0.05, blendSec));
+    const w = cur.overshoot ? springResponse(rel, 12.5, 0.54) : easeInOutCubic(u);
+    state = _blendState(prevState, state, clamp(w, -0.12, 1.18));
+  }
+
+  // Anticipation dip inside the tail of the current beat before an upcoming high-energy beat
+  const next = idx + 1 < beats.length ? beats[idx + 1] : null;
+  if (next && (next.anticipate_sec ?? 0) > 0) {
+    const lead = next.t_start - tSec;
+    const ant = next.anticipate_sec;
+    if (lead > 0 && lead < ant) {
+      const a = Math.sin((1 - lead / ant) * Math.PI);
+      state.pelvisY -= a * 0.045;
+      state.torsoPitch += a * (next.pose === 'shock' ? 0.14 : -0.10);
+      state.squashY = (state.squashY ?? 1.0) - a * 0.045;
+      state.legL.kneeX += a * 0.14;
+      state.legR.kneeX += a * 0.14;
+    }
+  }
+
+  // Head-turn lead / look target overrides
+  if (cur.look_yaw) state.headYaw += cur.look_yaw;
+  if (cur.look_pitch) state.headPitch += cur.look_pitch;
+  if (next && (next.look_yaw || next.look_pitch)) {
+    const hLead = next.head_lead_sec ?? 0.14;
+    const left = next.t_start - tSec;
+    if (left > 0 && left < hLead) {
+      const hw = easeInOutCubic(1 - left / hLead);
+      state.headYaw += (next.look_yaw ?? 0) * hw;
+      state.headPitch += (next.look_pitch ?? 0) * hw;
+    }
+  }
+
+  // Auto irregular blink (from timeline.blinks or natural ~3.4s cadence)
+  const blinks = Array.isArray(timeline?.blinks) ? timeline.blinks : null;
+  let blinking = false;
+  if (blinks) {
+    for (const b of blinks) {
+      if (tSec >= b && tSec < b + 0.13) { blinking = true; break; }
+    }
+  } else {
+    const bt = ((tSec % 3.4) + 3.4) % 3.4;
+    blinking = bt > 3.22 && bt < 3.35;
+  }
+  const baseExpr = opts.expr || cur.expr || 'proud';
+  return {
+    ...state,
+    expr: blinking ? 'blink' : baseExpr,
+    prop: cur.prop ?? opts.prop ?? null,
+    beatId: cur.id || cur.pose,
+  };
+}
+
+/**
+ * Apply evaluated biomechanical state cleanly onto a `createToon3DCharacter()` rig.
+ * Resets EVERY axis so arbitrary backward/forward scrubbing has zero drift.
+ */
+export function applyCharacterMotion(char, st) {
+  char.pelvis.position.set(st.pelvisX || 0, st.pelvisY ?? 0.72, st.pelvisZ || 0);
+  char.pelvis.rotation.set(0, st.pelvisYaw || 0, st.pelvisRoll || 0);
+
+  char.torsoGrp.rotation.set(st.torsoPitch || 0, st.torsoYaw || 0, st.torsoRoll || 0);
+  const sy = clamp(st.squashY ?? 1.0, 0.88, 1.12);
+  const sxz = 1.0 / Math.sqrt(sy); // volume preservation!
+  char.torsoGrp.scale.set(sxz, sy, sxz);
+
+  char.headPivot.rotation.set(st.headPitch || 0, st.headYaw || 0, st.headRoll || 0);
+
+  char.armL.shoulder.rotation.set(st.armL.shoulderX || 0, 0, st.armL.shoulderZ || 0);
+  char.armL.elbow.rotation.set(st.armL.elbowX || 0, 0, 0);
+  char.armR.shoulder.rotation.set(st.armR.shoulderX || 0, 0, st.armR.shoulderZ || 0);
+  char.armR.elbow.rotation.set(st.armR.elbowX || 0, 0, 0);
+
+  char.legL.hip.rotation.set(st.legL.hipX || 0, 0, 0);
+  char.legL.knee.rotation.set(st.legL.kneeX || 0, 0, 0);
+  char.legL.ankle.rotation.set(st.legL.ankleX || 0, 0, 0);
+  char.legR.hip.rotation.set(st.legR.hipX || 0, 0, 0);
+  char.legR.knee.rotation.set(st.legR.kneeX || 0, 0, 0);
+  char.legR.ankle.rotation.set(st.legR.ankleX || 0, 0, 0);
+
+  if (char.tailL) char.tailL.rotation.x = st.tailX ?? 0.05;
+  if (char.tailR) char.tailR.rotation.x = st.tailXR ?? 0.08;
+  if (char.scarfRearTail) char.scarfRearTail.rotation.x = -(st.tailX ?? 0.05);
+
+  if (st.expr && typeof char.setExpression === 'function') {
+    char.setExpression(st.expr);
+  }
+}

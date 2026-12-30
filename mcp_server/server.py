@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v3.3.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v3.6.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 17 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 20 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -33,6 +33,8 @@ if __package__ in (None, ""):
     from mcp_server.verify import tool_verify_keyframes
     from mcp_server.library import tool_generate_character_part, tool_register_asset, tool_search_library
     from mcp_server.char3d_preview import tool_preview_char
+    from mcp_server.char3d_anim import tool_plan_char_anim
+    from mcp_server.char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
 else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
@@ -53,6 +55,8 @@ else:
     from .verify import tool_verify_keyframes
     from .library import tool_generate_character_part, tool_register_asset, tool_search_library
     from .char3d_preview import tool_preview_char
+    from .char3d_anim import tool_plan_char_anim
+    from .char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
 
 
 TOOLS = [
@@ -226,7 +230,7 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-027] plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-030] plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -316,6 +320,65 @@ TOOLS = [
         },
     },
     {
+        "name": "studio_plan_char_anim",
+        "description": "Validate and emit deterministic anim_timeline.json for vendor/char3d_anim.js with arc-length velocity coupling, foot-skate checks, anticipation/overshoot windows, head-turn leads, and irregular blink schedules.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string", "description": "Optional project dir to write anim_timeline.json into."},
+                "output_path": {"type": "string", "description": "Optional explicit output path for anim_timeline.json."},
+                "character_id": {"type": "string"},
+                "duration_sec": {"type": "number"},
+                "step_len": {"type": "number"},
+                "seed": {"type": "integer"},
+                "beats": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Ordered beat dicts: {id, t_start, t_end, pose, expr, pos_start?, pos_end?, dist_m?, blend_sec?, anticipate_sec?, overshoot?, look_yaw?, look_pitch?, prop?}.",
+                },
+            },
+            "required": ["beats"],
+        },
+    },
+    {
+        "name": "studio_fetch_motion_clip",
+        "description": "Browse verified free/commercial-use CMU BVH mocap presets (walk, run, punch_strike, boxing, soccer_kick, dance_modern, dance_salsa, dance_twist, cartwheel, jump_forward, wave_direct) or download a .bvh on demand into local disk cache without bloating the repo.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "preset": {"type": "string", "description": "Preset name or 'list' to browse presets."},
+                "query": {"type": "string", "description": "Optional search keyword when listing presets."},
+                "url": {"type": "string", "description": "Optional custom user-provided .bvh URL."},
+                "output_path": {"type": "string", "description": "Optional explicit destination path for downloaded .bvh."},
+                "license": {"type": "string"},
+                "use_cache": {"type": "boolean"},
+            },
+        },
+    },
+    {
+        "name": "studio_retarget_motion",
+        "description": "Pure-stdlib BVH parser (CMU ZYX, Mixamo ZXY, Blender XYZ) + universal rest-pose delta & swing retargeter emitting compact mocap_clip.json (and optional mocap_clip_data.js ES module) for vendor/char3d_mocap.js + char3d_rig.js.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "bvh_path": {"type": "string", "description": "Path to local .bvh file."},
+                "preset": {"type": "string", "description": "Verified CMU preset name (auto-fetches into cache if bvh_path omitted)."},
+                "project_dir": {"type": "string", "description": "Project dir to write mocap_clip.json (+ mocap_clip_data.js)."},
+                "output_path": {"type": "string", "description": "Explicit output JSON path."},
+                "target_fps": {"type": "integer", "description": "Output sample rate 10..60 (default 30)."},
+                "t_start_sec": {"type": "number"},
+                "duration_sec": {"type": "number"},
+                "max_frames": {"type": "integer"},
+                "hip_rest_y": {"type": "number", "description": "Target pelvis rest height in meters (default 0.72)."},
+                "loop_crossfade_sec": {"type": "number", "description": "Optional end->start crossfade seconds for seamless looping."},
+                "character_id": {"type": "string"},
+                "emit_js": {"type": "boolean"},
+                "js_export_name": {"type": "string"},
+                "use_cache": {"type": "boolean"},
+            },
+        },
+    },
+    {
         "name": "studio_package_toonforge_zip",
         "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive.",
         "inputSchema": {
@@ -346,6 +409,9 @@ DISPATCH = {
     "studio_generate_character_part": tool_generate_character_part,
     "studio_register_asset": tool_register_asset,
     "studio_preview_char": tool_preview_char,
+    "studio_plan_char_anim": tool_plan_char_anim,
+    "studio_fetch_motion_clip": tool_fetch_motion_clip,
+    "studio_retarget_motion": tool_retarget_motion,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -362,7 +428,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "3.3.0"},
+                "serverInfo": {"name": "animation-studio", "version": "3.6.0"},
             },
         }
     if method == "notifications/initialized":

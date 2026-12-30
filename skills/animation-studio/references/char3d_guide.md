@@ -54,3 +54,23 @@ Reusable engineering rules for building **rounded, zero-box, anime-ink 3D charac
 - **Three.js Contralateral Walk & Ankle Rocker (`vendor/char3d_rig.js`):** Right-hand `+rotX` sends downward limbs **BACK (`-Z`)**. Always drive `armR.shoulder.rotation.x = -sL * amp` (opposite `legL.hip.rotation.x = sL * amp`) and `legL.ankle.rotation.x = sL * amp` (heel-strike toe-up when `sL < 0`). Never swing same-side arm & leg in phase!
 - **Closed Glasses Rims & Curved Straps:** Push `TorusGeometry` / `sd_torus_z` glasses frames **`+0.016m` proud of the head sphere** (`z >= 0.318m`, tube `>= 0.0128m`) so rims close 360° without `C`-shaped cheek clipping. Use **3-segment curved / `CatmullRomCurve3` torso-hugging crossbody straps** — never straight single-segment sticks floating across curved chests.
 - **Hair & Overhead Turnaround Framing:** Use **1 natural sweeping ahoge curl** (never twin outward crown cones that read as cat horns!), place rounded ears cleanly ahead of rear hair locks (`z >= -0.015`), and frame **`Overhead` cards at front-3/4 `yaw: ~32°`** (not `142°` rear-3/4) so facial expressions stay visible.
+
+## 9. Anti-Robot Deterministic Animation Contract (`char3d_anim.js` + `studio_plan_char_anim` + `[RULE-028]`)
+- **NEVER write raw `if (pose === ...)` hard bone overrides or constant-`speed` `lerp()` walks inside `app.js`.**
+- Plan every character's story beats with **`studio_plan_char_anim`** (`mcp_server/char3d_anim.py` -> `anim_timeline.json`), which computes exact arc-length `dist_m` / `speed_mps`, checks for zero-distance foot skating, injects `blend_sec`, `anticipate_sec`, `overshoot`, `head_lead_sec`, and irregular `blinks[]`.
+- Play beats deterministically with **`vendor/char3d_anim.js`** (`sampleBeatPose` + `applyCharacterMotion`):
+  - **2-Bone Analytical Leg IK** (`solveTwoBoneLegIK`, Law of Cosines, `0.992` soft reach clamp) + **stance-flat / swing-arc foot cycle** + **3-rocker ankle pitch**.
+  - **Distance-coupled cosine gait** (`phase = dist / (2 * stepLen) * 2π`, contralateral arms + `0.55 rad` elbow lag + pelvic list/twist + thoracic counter-rotation + VOR head stabilization).
+  - **Smooth cross-blends**, **anticipation dips**, **underdamped spring overshoot**, **volume-preserving squash-and-stretch**, **living idle breathing**, and **full axis reset** for drift-free ToonForge scrubbing.
+
+## 10. Smart Objects, Full-Squat Pickup & Zero Disembodied 2D Hands (`char3d_interact.js` + `[RULE-029]`)
+- **NEVER paste severed 2D Canvas sleeves (`draw*Hands*Overlay`) over a blurred 3D world.** Frame reading/inspecting shots using a **real 3D Over-The-Shoulder (OTS) or 3/4 push-in camera** showing anchored shoulders & arms holding the real 3D prop.
+- Attach affordances via `createSmartObject(prop, { heightMode, graspType, standOffset, leftGrip, rightGrip, weight })` (`+Z`-facing anatomical law: `leftGrip` = **`+X`**, `rightGrip` = **`-X`** matching `armL`/`armR` in `char3d_rig.js`).
+- Use **`evaluatePickupLift(u, propMeta, opts)`** for pickups: floor props (`heightMode: 'floor'`) automatically trigger **full lumbopelvic squat (`pelvisY ~ 0.38m` + deep knees + backward COM counterbalance)**, 2-bone arm IK onto grip sockets, `attached = true` contact lock, and lift to chest height.
+- Use **`evaluateTwoHandHold(t, propMeta, opts)`** for prop-led closed-chain reading/holding (newspaper, book, tablet, box), and assert zero errors across frames with **`verifyCharacterContacts()`** (`REACH_MISS`, `HALF_SQUAT_FLOOR_FAIL`).
+
+## 11. On-Demand Mocap Fetching & Retargeting (`char3d_mocap.js` + `[RULE-030]`)
+- Keep the repository lightweight: NEVER commit large raw `.bvh`/`.fbx` mocap files into git.
+- Browse/download free CC0-compatible CMU BVH clips on demand to `~/.cache/animation-studio/mocap/` via **`studio_fetch_motion_clip`** (`walk`, `run`, `punch_strike`, `boxing`, `soccer_kick`, `dance_modern`, `dance_salsa`, `dance_twist`, `cartwheel`, `jump_forward`, `wave_direct`, or custom `.bvh` URL).
+- Retarget any CMU (`ZYX`), Mixamo (`ZXY`), or Blender (`XYZ`) `.bvh` into compact offline `mocap_clip.json` + `mocap_clip_data.js` via **`studio_retarget_motion`** (global rest-pose matrix delta for pelvis/torso/head + closed-form limb-direction swing alignment for arms/legs, avoiding T-pose -> I-pose twist!).
+- Sample deterministically with **`vendor/char3d_mocap.js`** (`sampleMocapClip`, `blendCharacterStates` shortest-arc `±π` wrapping, `applyMocapRootAndMotion`). Combine mocap clips seamlessly with procedural `char3d_anim.js` / `char3d_interact.js` poses using `blendCharacterStates()`.

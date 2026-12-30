@@ -56,9 +56,12 @@ def main():
             "studio_generate_character_part",
             "studio_register_asset",
             "studio_preview_char",
+            "studio_plan_char_anim",
+            "studio_fetch_motion_clip",
+            "studio_retarget_motion",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "3.3.0"
+        assert init["result"]["serverInfo"]["version"] == "3.6.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
@@ -474,6 +477,157 @@ def main():
             err_txt = prev_rpc["result"]["content"][0]["text"]
             assert "numpy and Pillow" in err_txt, f"Unexpected missing-dep message: {err_txt}"
 
+        # Verify studio_plan_char_anim timeline planner (velocity coupling, foot-skate warning, abrupt blend warning, blinks)
+        anim_res = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_plan_char_anim",
+            "arguments": {
+                "project_dir": proj,
+                "character_id": "hero",
+                "duration_sec": 8.0,
+                "beats": [
+                    {"id": "b1", "t_start": 0.0, "t_end": 2.0, "pose": "walk", "expr": "focused", "pos_start": [0, 0, 0], "pos_end": [0, 0, 1.6]},
+                    {"id": "b2", "t_start": 2.0, "t_end": 4.0, "pose": "shock", "expr": "surprised", "blend_sec": 0.05},
+                    {"id": "b3", "t_start": 4.0, "t_end": 6.0, "pose": "walk", "expr": "happy", "pos_start": [0, 0, 1.6], "pos_end": [0, 0, 1.6]},
+                ],
+            },
+        }, req_id=136)["result"]["content"][0]["text"])
+        assert anim_res["ok"] is True and os.path.isfile(anim_res["timeline_path"]), f"Anim plan failed: {anim_res}"
+        assert anim_res["timeline"]["beats"][0]["dist_m"] == 1.6 and anim_res["timeline"]["beats"][0]["speed"] == 0.8
+        assert anim_res["timeline"]["beats"][1]["expr"] == "shock" and anim_res["timeline"]["beats"][1]["anticipate_sec"] > 0
+        assert any("abrupt transition" in w for w in anim_res["warnings"]), f"Expected abrupt blend warning: {anim_res}"
+        assert any("foot-skate" in w for w in anim_res["warnings"]), f"Expected foot-skate warning: {anim_res}"
+        assert len(anim_res["timeline"]["blinks"]) >= 1
+
+        # Verify [RULE-028] anti-robot static audit guardrails
+        m28_dir = os.path.join(tmp, "r28_reel")
+        shutil.copytree(proj, m28_dir)
+        with open(os.path.join(m28_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write(
+                "\nimport { createToon3DCharacter } from './vendor/char3d_rig.js';\n"
+                "const x = lerp(0, 2, u); hero.update(t, { mode: 'walk', speed: 0.72 });\n"
+                "if (pose === 'pickup') { pelvis.position.y = 0.52; }\n"
+            )
+        m28_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m28_dir}}, req_id=137)["result"]["content"][0]["text"])
+        assert sum(1 for w in m28_d["warnings"] if "[RULE-028]" in w) >= 2, f"Expected both [RULE-028] warnings: {m28_d}"
+
+        # Verify [RULE-029] disembodied 2D hand overlay & blind floor pickup guardrails
+        m29_dir = os.path.join(tmp, "r29_reel")
+        shutil.copytree(proj, m29_dir)
+        with open(os.path.join(m29_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\ndrawNewspaperHandsOverlay(ctx, 1280, 720, {});\nconst floorPaper = {}; const p = 'pickup';\n")
+        m29_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m29_dir}}, req_id=138)["result"]["content"][0]["text"])
+        assert sum(1 for w in m29_d["warnings"] if "[RULE-029]" in w) >= 2, f"Expected both [RULE-029] warnings: {m29_d}"
+
+        # Verify studio_fetch_motion_clip catalog (offline!) + studio_retarget_motion on synthetic CMU-style BVH
+        mc_list = json.loads(rpc(proc, "tools/call", {"name": "studio_fetch_motion_clip", "arguments": {"preset": "list", "query": "dance"}}, req_id=139)["result"]["content"][0]["text"])
+        assert mc_list["ok"] is True and mc_list["count"] >= 2 and any(p["preset"] == "dance_salsa" for p in mc_list["presets"]), f"Preset list failed: {mc_list}"
+
+        synth_bvh = os.path.join(tmp, "synth_cmu.bvh")
+        with open(synth_bvh, "w", encoding="utf-8") as bf:
+            bf.write("""HIERARCHY
+ROOT Hips
+{
+  OFFSET 0.0 0.0 0.0
+  CHANNELS 6 Xposition Yposition Zposition Zrotation Yrotation Xrotation
+  JOINT Spine
+  {
+    OFFSET 0.0 5.0 0.0
+    CHANNELS 3 Zrotation Yrotation Xrotation
+    JOINT Head
+    {
+      OFFSET 0.0 4.0 0.0
+      CHANNELS 3 Zrotation Yrotation Xrotation
+      End Site { OFFSET 0.0 2.0 0.0 }
+    }
+    JOINT LeftArm
+    {
+      OFFSET 2.5 3.0 0.0
+      CHANNELS 3 Zrotation Yrotation Xrotation
+      JOINT LeftForeArm
+      {
+        OFFSET 4.0 0.0 0.0
+        CHANNELS 3 Zrotation Yrotation Xrotation
+        JOINT LeftHand
+        {
+          OFFSET 3.5 0.0 0.0
+          CHANNELS 3 Zrotation Yrotation Xrotation
+          End Site { OFFSET 1.0 0.0 0.0 }
+        }
+      }
+    }
+    JOINT RightArm
+    {
+      OFFSET -2.5 3.0 0.0
+      CHANNELS 3 Zrotation Yrotation Xrotation
+      JOINT RightForeArm
+      {
+        OFFSET -4.0 0.0 0.0
+        CHANNELS 3 Zrotation Yrotation Xrotation
+        JOINT RightHand
+        {
+          OFFSET -3.5 0.0 0.0
+          CHANNELS 3 Zrotation Yrotation Xrotation
+          End Site { OFFSET -1.0 0.0 0.0 }
+        }
+      }
+    }
+  }
+  JOINT LeftUpLeg
+  {
+    OFFSET 1.5 -1.0 0.0
+    CHANNELS 3 Zrotation Yrotation Xrotation
+    JOINT LeftLeg
+    {
+      OFFSET 0.0 -7.0 0.0
+      CHANNELS 3 Zrotation Yrotation Xrotation
+      JOINT LeftFoot
+      {
+        OFFSET 0.0 -7.0 0.0
+        CHANNELS 3 Zrotation Yrotation Xrotation
+        End Site { OFFSET 0.0 0.0 2.0 }
+      }
+    }
+  }
+  JOINT RightUpLeg
+  {
+    OFFSET -1.5 -1.0 0.0
+    CHANNELS 3 Zrotation Yrotation Xrotation
+    JOINT RightLeg
+    {
+      OFFSET 0.0 -7.0 0.0
+      CHANNELS 3 Zrotation Yrotation Xrotation
+      JOINT RightFoot
+      {
+        OFFSET 0.0 -7.0 0.0
+        CHANNELS 3 Zrotation Yrotation Xrotation
+        End Site { OFFSET 0.0 0.0 2.0 }
+      }
+    }
+  }
+}
+MOTION
+Frames: 4
+Frame Time: 0.0333333
+0 15 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0  0 0 0
+0 15 1  0 10 0  0 0 8  0 5 0  0 40 0  0 50 0  0 0 0  0 -25 0  0 -30 0  0 0 0  0 0 -20  0 0 35  0 0 0  0 0 15  0 0 10  0 0 0
+0 16 2  0 20 0  0 0 12  0 8 0  0 65 0  0 70 0  0 0 0  0 -35 0  0 -40 0  0 0 0  0 0 -30  0 0 45  0 0 0  0 0 22  0 0 15  0 0 0
+0 15 3  0 10 0  0 0 6  0 4 0  0 30 0  0 25 0  0 0 0  0 -15 0  0 -20 0  0 0 0  0 0 -10  0 0 20  0 0 0  0 0 10  0 0 5  0 0 0
+""")
+        ret_res = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_retarget_motion",
+            "arguments": {"bvh_path": synth_bvh, "project_dir": proj, "target_fps": 30, "loop_crossfade_sec": 0.04, "emit_js": True},
+        }, req_id=140)["result"]["content"][0]["text"])
+        assert ret_res["ok"] is True and ret_res["output_frames"] >= 4 and os.path.isfile(ret_res["clip_json_path"]) and os.path.isfile(ret_res["clip_js_path"]), f"Retarget failed: {ret_res}"
+        assert len(ret_res["bones_mapped"]) >= 12 and ret_res["min_pelvis_y"] >= 0.22
+
+        # Verify [RULE-030] complex dance/fight raw Math.sin warning
+        m30_dir = os.path.join(tmp, "r30_reel")
+        shutil.copytree(proj, m30_dir)
+        with open(os.path.join(m30_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nimport { createToon3DCharacter } from './vendor/char3d_rig.js';\n// boxing dance combo\nhero.armL.shoulder.rotation.x = Math.sin(t * 8);\n")
+        m30_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m30_dir}}, req_id=141)["result"]["content"][0]["text"])
+        assert any("[RULE-030]" in w for w in m30_d["warnings"]), f"Expected [RULE-030] warning: {m30_d}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
@@ -500,6 +654,9 @@ import fs from 'node:fs';
 import * as THREE from './vendor/three.module.js';
 import { createWeldedOutlineGeometry, createSdfFaceHead, attachPropToHandBone } from './vendor/toon_head_sdf.js';
 import { createSmoothOutlineGeo, getSharedInkMaterial, createToon3ZoneMaterial, createToon3DCharacter } from './vendor/char3d_rig.js';
+import { solveTwoBoneLegIK, evaluateGait, sampleBeatPose, applyCharacterMotion } from './vendor/char3d_anim.js';
+import { createSmartObject, solveTwoBoneArmIK, deadBlend, evaluatePickupLift, evaluateTwoHandHold, verifyCharacterContacts } from './vendor/char3d_interact.js';
+import { wrapAngle, lerpAngle, blendCharacterStates, sampleMocapClip, applyMocapRootAndMotion } from './vendor/char3d_mocap.js';
 import { createWhipCameraPath, createSpeedStreaks, findDuplicateCastSignatures, computeCharacterSignature } from './vendor/motion_fx.js';
 import { createSceneValidator } from './vendor/scene_validator.js';
 import { FACS_EMOTIONS, VISEMES, computeAutoBlink, sampleVisemeTrack } from './vendor/face_anim_pack.js';
@@ -610,9 +767,103 @@ const tMat = createToon3ZoneMaterial('#ffffff', '#eeeaf8', '#bcb2d6');
 assert.ok(tMat.fragmentShader.includes('1.0 - smoothstep(-0.26, 0.28, vLocalY)'), 'Expected non-reversed smoothstep in char3d_rig.js');
 assert.equal(typeof createToon3DCharacter, 'function');
 const rigSrc = fs.readFileSync('./vendor/char3d_rig.js', 'utf8');
-assert.ok(rigSrc.includes('armR.shoulder.rotation.x = -sL * 0.38'), 'Expected contralateral arm swing fix');
-assert.ok(rigSrc.includes('legL.ankle.rotation.x = sL * 0.22'), 'Expected fixed heel-strike ankle rocker sign');
+assert.ok(rigSrc.includes('evaluateGait') && rigSrc.includes('applyCharacterMotion'), 'Expected char3d_rig.js wired to char3d_anim.js');
 assert.ok(rigSrc.includes('buildSculptedHairShortFluffy') && rigSrc.includes('buildRoundGlasses') && rigSrc.includes('buildAdventureBoot'), 'Expected explorer archetype builders');
+
+// v3.4 char3d_anim biomechanics & anti-skate unit tests
+const ikMid = solveTwoBoneLegIK(-0.62, 0.08, 0.34, 0.38);
+assert.ok(Number.isFinite(ikMid.hipX) && Number.isFinite(ikMid.kneeX) && ikMid.kneeX > 0.05, 'Expected valid knee bend IK');
+const g0 = evaluateGait(0.0, { dist: 0.0, speed: 0.8 });
+const gHalf = evaluateGait(0.5, { dist: 0.46, speed: 0.8 }); // exactly 1 step later!
+assert.equal(g0.legL.footY, 0.0, 'Heel strike foot must plant at y=0');
+assert.ok(g0.armR.shoulderX < -0.2 && g0.armL.shoulderX > 0.2, 'At legL heel-strike, opposite armR must swing forward (-rotX)');
+assert.ok(gHalf.armL.shoulderX < -0.2 && gHalf.armR.shoulderX > 0.2, 'Half cycle later, armL swings forward (-rotX)');
+assert.equal(gHalf.legR.footZ, g0.legL.footZ, 'Half-cycle bilateral symmetry: legR must match legL start');
+assert.ok(g0.legL.footZ > 0 && gHalf.legL.footZ < 0, 'Distance-coupled stride must invert across stance/swing (with double-support overlap)');
+for (let k = 0; k < 20; k++) {
+  const gk = evaluateGait(k * 0.1, { dist: k * 0.08, speed: 0.8 });
+  assert.ok(gk.legL.footY >= 0 && gk.legR.footY >= 0, 'Feet must never clip below ground y=0');
+}
+// Anticipation + smooth blend + overshoot check
+const tl = {
+  blinks: [1.5],
+  beats: [
+    { id: 'w', t_start: 0.0, t_end: 1.0, pose: 'walk', expr: 'deadpan', dist_m: 0.8, speed: 0.8, blend_sec: 0.2 },
+    { id: 's', t_start: 1.0, t_end: 2.0, pose: 'shock', expr: 'shock', blend_sec: 0.24, anticipate_sec: 0.14, overshoot: true },
+  ],
+};
+const preAnt = sampleBeatPose(0.93, tl);
+const atStart = sampleBeatPose(1.01, tl);
+const settled = sampleBeatPose(1.9, tl);
+assert.ok(preAnt.squashY < 1.0, 'Expected anticipation squash dip before shock');
+assert.ok(atStart.pelvisY < settled.pelvisY + 0.15, 'Expected smooth blend at beat boundary (no hard snap)');
+assert.equal(sampleBeatPose(1.55, tl).expr, 'blink', 'Expected scheduled blink');
+const fakeChar = {
+  pelvis: { position: { set(x,y,z){ this.x=x;this.y=y;this.z=z; } }, rotation: { set(){} } },
+  torsoGrp: { rotation: { set(){} }, scale: { set(x,y,z){ this.x=x;this.y=y;this.z=z; } } },
+  headPivot: { rotation: { set(){} } },
+  armL: { shoulder: { rotation: { set(){} } }, elbow: { rotation: { set(){} } } },
+  armR: { shoulder: { rotation: { set(){} } }, elbow: { rotation: { set(){} } } },
+  legL: { hip: { rotation: { set(){} } }, knee: { rotation: { set(){} } }, ankle: { rotation: { set(){} } } },
+  legR: { hip: { rotation: { set(){} } }, knee: { rotation: { set(){} } }, ankle: { rotation: { set(){} } } },
+  setExpression(e) { this.expr = e; },
+};
+applyCharacterMotion(fakeChar, settled);
+assert.equal(fakeChar.expr, 'shock');
+assert.ok(Math.abs(fakeChar.torsoGrp.scale.x * fakeChar.torsoGrp.scale.x * fakeChar.torsoGrp.scale.y - 1.0) < 0.01, 'Expected volume preservation');
+
+// v3.5 char3d_interact Smart Objects, Arm IK, Full-Squat Pickup & Closed-Chain Hold tests
+const smartPaper = createSmartObject({ name: 'paper', position: { x: 0, y: 0.04, z: 0.44 } }, { heightMode: 'floor', graspType: 'two_hand', leftGrip: [0.30, 0, 0], rightGrip: [-0.30, 0, 0] });
+assert.equal(smartPaper.heightMode, 'floor');
+assert.ok(smartPaper.leftGrip[0] > 0 && smartPaper.rightGrip[0] < 0, 'Un-crossed anatomical grip sockets (+X=L, -X=R)');
+const aIK = solveTwoBoneArmIK(0.02, -0.22, 0.34, 0.24, 0.28, -1);
+assert.ok(aIK.elbowX <= 0 && Number.isFinite(aIK.shoulderX), 'Expected valid forward-bending elbow IK');
+assert.ok(Math.abs(deadBlend(0, 0, 1, 2.0, 0.08) - 1.0) < 0.01, 'Dead blend must settle cleanly');
+const pkStart = evaluatePickupLift(0.0, smartPaper, { charScale: 1.0 });
+const pkGrab = evaluatePickupLift(0.42, smartPaper, { charScale: 1.0 });
+const pkLifted = evaluatePickupLift(1.0, smartPaper, { charScale: 1.0 });
+assert.equal(pkStart.attached, false);
+assert.equal(pkGrab.attached, true);
+assert.ok(pkGrab.state.pelvisY <= 0.48, 'Floor pickup must full-squat deeply (not half-bend!)');
+assert.ok(pkGrab.contactErrorM < 0.025, `Grasp real FK error too high: ${pkGrab.contactErrorM}`);
+assert.ok(pkLifted.propLocalPos[1] > 1.0, 'Prop must lift smoothly up to chest height');
+const holdR = evaluateTwoHandHold(1.2, smartPaper, { shakeAmp: 0.6 });
+assert.ok(holdR.contactErrorM < 0.025, `Hold real FK error too high: ${holdR.contactErrorM}`);
+assert.equal(verifyCharacterContacts([{ ...pkGrab, heightMode: 'floor' }, { ...holdR, heightMode: 'hand' }]).ok, true);
+const badQA = verifyCharacterContacts([{ attached: true, contactErrorM: 0.15, heightMode: 'floor', phase: 'grasp', state: { pelvisY: 0.68 } }]);
+assert.equal(badQA.ok, false);
+assert.equal(badQA.errors.length, 2, 'QA must catch both REACH_MISS and HALF_SQUAT_FLOOR_FAIL');
+
+// v3.6 char3d_mocap shortest-arc angle wrapping & deterministic mocap clip playback tests
+assert.ok(Math.abs(wrapAngle(Math.PI * 1.5) - (-Math.PI * 0.5)) < 1e-6);
+const midAng = lerpAngle(Math.PI - 0.1, -Math.PI + 0.1, 0.5);
+assert.ok(Math.abs(Math.abs(midAng) - Math.PI) < 0.05, `lerpAngle must wrap shortest arc across +-PI, got ${midAng}`);
+const mockClip = {
+  fps: 30,
+  duration_sec: 1.0,
+  frames: [
+    { pelvisX: 0, pelvisY: 0.72, pelvisZ: 0, pelvisYaw: 0, pelvisRoll: 0, torsoPitch: 0, torsoYaw: 0, torsoRoll: 0, headPitch: 0, headYaw: 0, headRoll: 0, armL: { shoulderX: 0, shoulderZ: 0.1, elbowX: -0.2 }, armR: { shoulderX: 0, shoulderZ: -0.1, elbowX: -0.2 }, legL: { hipX: 0, kneeX: 0.05, ankleX: -0.05 }, legR: { hipX: 0, kneeX: 0.05, ankleX: -0.05 }, rootPos: [0, 0, 0] },
+    { pelvisX: 0, pelvisY: 0.68, pelvisZ: 0, pelvisYaw: 0.4, pelvisRoll: 0.05, torsoPitch: 0.25, torsoYaw: -0.2, torsoRoll: 0, headPitch: -0.1, headYaw: 0.1, headRoll: 0, armL: { shoulderX: -1.4, shoulderZ: 0.2, elbowX: -0.6 }, armR: { shoulderX: -0.5, shoulderZ: -0.3, elbowX: -1.1 }, legL: { hipX: -0.3, kneeX: 0.4, ankleX: -0.1 }, legR: { hipX: 0.2, kneeX: 0.1, ankleX: -0.1 }, rootPos: [0.2, 0.05, 0.5] },
+  ],
+};
+const ms = sampleMocapClip(0.5 / 30, mockClip, { expr: 'angry', rootScale: 1.0 });
+assert.equal(ms.expr, 'angry');
+assert.ok(Math.abs(ms.armL.shoulderX - (-0.7)) < 0.02);
+const blendedM = blendCharacterStates(ms, settled, 0.5);
+assert.ok(Number.isFinite(blendedM.pelvisY));
+const mcFake = {
+  root: { position: { set(x, y, z) { this.x = x; this.y = y; this.z = z; } } },
+  pelvis: { position: { set(){} }, rotation: { set(){} } },
+  torsoGrp: { rotation: { set(){} }, scale: { set(){} } },
+  headPivot: { rotation: { set(){} } },
+  armL: { shoulder: { rotation: { set(){} } }, elbow: { rotation: { set(){} } } },
+  armR: { shoulder: { rotation: { set(){} } }, elbow: { rotation: { set(){} } } },
+  legL: { hip: { rotation: { set(){} } }, knee: { rotation: { set(){} } }, ankle: { rotation: { set(){} } } },
+  legR: { hip: { rotation: { set(){} } }, knee: { rotation: { set(){} } }, ankle: { rotation: { set(){} } } },
+  setExpression(e) { this.expr = e; },
+};
+applyMocapRootAndMotion(mcFake, ms, { applyRoot: true, basePos: [1, 0, 2] });
+assert.ok(mcFake.root.position.x > 1.0 && mcFake.expr === 'angry');
 
 console.log('NODE_UNIT_OK');
 """
