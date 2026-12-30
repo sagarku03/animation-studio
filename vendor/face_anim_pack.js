@@ -100,14 +100,15 @@ export function drawFacePack2D(ctx, cfg = {}) {
   for (let idx = 0; idx < eyeCoords.length; idx++) {
     const ex = eyeCoords[idx];
     const sideSign = isSide ? 1 : (idx === 0 ? -1 : 1);
+    // Negative browTilt (angry/furious) slopes INNER corner DOWN (\ /); positive (sad/worried) slopes INNER corner UP (/ \)
     const bt = em.browTilt * 16 * sideSign;
-    const by = eyeY - 36 - em.browY * 22;
+    const by = eyeY - 38 - em.browY * 22;
 
     ctx.strokeStyle = ink;
     ctx.lineWidth = 7.5;
     ctx.beginPath();
-    ctx.moveTo(ex - 20, by + bt);
-    ctx.quadraticCurveTo(ex, by - 5 - Math.abs(em.browY) * 8, ex + 20, by - bt);
+    ctx.moveTo(ex - 20, by - bt);
+    ctx.quadraticCurveTo(ex, by - 5 - Math.abs(em.browY) * 8, ex + 20, by + bt);
     ctx.stroke();
 
     if (blink > 0.5) {

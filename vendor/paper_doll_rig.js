@@ -112,30 +112,42 @@ function drawHairBack(ctx, hair, headR, color, ink) {
   if (!['long', 'wavy', 'bob', 'ponytail', 'braids', 'curly'].includes(base)) return;
   ctx.fillStyle = color;
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 7.5;
+  ctx.lineWidth = 7;
   if (base === 'long' || base === 'wavy') {
-    const len = headR * (base === 'long' ? 2.45 : 1.78);
+    const len = headR * (base === 'long' ? 1.72 : 1.48);
     ctx.beginPath();
-    ctx.roundRect(-headR * 1.05, -headR * 0.35, headR * 2.1, len, 38);
+    ctx.moveTo(-headR * 1.02, -headR * 0.28);
+    ctx.quadraticCurveTo(-headR * 1.18, len * 0.55, -headR * 0.90, len);
+    ctx.quadraticCurveTo(0, len + 18, headR * 0.90, len);
+    ctx.quadraticCurveTo(headR * 1.18, len * 0.55, headR * 1.02, -headR * 0.28);
+    ctx.closePath();
     ctx.fill(); ctx.stroke();
   } else if (base === 'bob') {
     ctx.beginPath();
-    ctx.roundRect(-headR * 1.08, -headR * 0.3, headR * 2.16, headR * 1.48, 42);
+    ctx.moveTo(-headR * 1.04, -headR * 0.25);
+    ctx.quadraticCurveTo(-headR * 1.16, headR * 0.85, -headR * 0.86, headR * 1.10);
+    ctx.quadraticCurveTo(0, headR * 1.24, headR * 0.86, headR * 1.10);
+    ctx.quadraticCurveTo(headR * 1.16, headR * 0.85, headR * 1.04, -headR * 0.25);
+    ctx.closePath();
     ctx.fill(); ctx.stroke();
   } else if (base === 'ponytail') {
     ctx.beginPath();
-    ctx.ellipse(headR * 0.72, -headR * 0.12, 34, 72, -0.35, 0, Math.PI * 2);
+    ctx.moveTo(headR * 0.52, -headR * 0.72);
+    ctx.quadraticCurveTo(headR * 1.38, -headR * 0.50, headR * 1.28, headR * 0.45);
+    ctx.quadraticCurveTo(headR * 0.95, headR * 0.72, headR * 0.74, headR * 0.22);
+    ctx.quadraticCurveTo(headR * 0.88, -headR * 0.24, headR * 0.44, -headR * 0.50);
+    ctx.closePath();
     ctx.fill(); ctx.stroke();
   } else if (base === 'braids') {
     for (const sx of [-1, 1]) {
       ctx.beginPath();
-      ctx.roundRect(sx * headR * 0.88 - 18, 0, 36, headR * 1.85, 18);
+      ctx.roundRect(sx * headR * 0.90 - 16, -6, 32, headR * 1.48, 16);
       ctx.fill(); ctx.stroke();
     }
   } else if (base === 'curly') {
-    for (let i = -2; i <= 2; i++) {
+    for (let i = -3; i <= 3; i++) {
       ctx.beginPath();
-      ctx.arc(i * 34, -headR * 0.55 + Math.abs(i) * 14, 38, 0, Math.PI * 2);
+      ctx.arc(i * 28, -headR * 0.62 + Math.abs(i) * 14, 34, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
     }
   }
@@ -145,53 +157,76 @@ function drawHairFront(ctx, hair, headR, color, ink, isBack) {
   const base = hair?.base || 'crop';
   ctx.fillStyle = color;
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 7.5;
+  ctx.lineWidth = 7;
 
   if (isBack) {
     ctx.beginPath();
     ctx.arc(0, -10, headR * 1.02, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
     if (base === 'bun') {
-      ctx.beginPath(); ctx.arc(0, -headR * 0.92, 42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, -headR * 1.02, 40, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     return;
   }
 
   if (base === 'buzz') {
     ctx.beginPath();
-    ctx.arc(0, -6, headR * 1.01, Math.PI * 1.04, Math.PI * 1.96);
+    ctx.arc(0, -10, headR * 1.02, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.quadraticCurveTo(0, -headR * 0.72, -headR * 1.00, -24);
     ctx.closePath(); ctx.fill(); ctx.stroke();
     return;
   }
   if (base === 'crown_open') {
     for (const sx of [-1, 1]) {
-      ctx.beginPath(); ctx.ellipse(sx * headR * 0.86, -12, 22, 40, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(sx * headR * 0.90, -12, 20, 38, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     }
     return;
   }
 
-  // Main upper cap silhouette
+  if (base === 'curly') {
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.arc(i * 30, -headR * 0.76 + Math.abs(i) * 9, 32, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    return;
+  }
+
+  // Sculpted upper crown + natural bangs (no flat bowl helmet!)
   ctx.beginPath();
-  ctx.arc(0, -12, headR * 1.06, Math.PI * 0.96, Math.PI * 2.04);
+  ctx.arc(0, -12, headR * 1.07, Math.PI * 0.96, Math.PI * 2.04);
   if (base === 'spiky') {
-    ctx.lineTo(headR * 0.65, -headR * 0.35);
-    ctx.lineTo(headR * 0.35, -headR * 0.68);
-    ctx.lineTo(0, -headR * 0.30);
-    ctx.lineTo(-headR * 0.35, -headR * 0.72);
-    ctx.lineTo(-headR * 0.70, -headR * 0.34);
-  } else if (base === 'fringe' || hair?.bangs === 'side_sweep') {
-    ctx.quadraticCurveTo(headR * 0.25, -headR * 0.10, -headR * 1.04, -18);
+    ctx.lineTo(headR * 0.78, -headR * 0.25);
+    ctx.lineTo(headR * 0.44, -headR * 0.62);
+    ctx.lineTo(headR * 0.14, -headR * 0.22);
+    ctx.lineTo(-headR * 0.18, -headR * 0.64);
+    ctx.lineTo(-headR * 0.50, -headR * 0.24);
+    ctx.lineTo(-headR * 0.80, -headR * 0.52);
+  } else if (base === 'part' || hair?.bangs === 'side_sweep') {
+    ctx.quadraticCurveTo(headR * 0.65, -headR * 0.22, headR * 0.22, -headR * 0.46);
+    ctx.quadraticCurveTo(-headR * 0.15, -headR * 0.16, -headR * 1.02, -headR * 0.26);
+  } else if (base === 'fringe' || base === 'crop') {
+    ctx.lineTo(headR * 0.72, -headR * 0.28);
+    ctx.lineTo(headR * 0.42, -headR * 0.50);
+    ctx.lineTo(headR * 0.10, -headR * 0.26);
+    ctx.lineTo(-headR * 0.24, -headR * 0.52);
+    ctx.lineTo(-headR * 0.58, -headR * 0.24);
+    ctx.lineTo(-headR * 0.92, -headR * 0.42);
+  } else if (base === 'long' || base === 'wavy' || base === 'bob') {
+    ctx.quadraticCurveTo(headR * 0.55, -headR * 0.24, 0, -headR * 0.52);
+    ctx.quadraticCurveTo(-headR * 0.55, -headR * 0.24, -headR * 1.04, -headR * 0.18);
   } else {
-    ctx.quadraticCurveTo(0, -headR * 0.32, -headR * 1.04, -16);
+    ctx.quadraticCurveTo(0, -headR * 0.50, -headR * 1.04, -20);
   }
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
 
   if (base === 'bun') {
-    ctx.beginPath(); ctx.arc(0, -headR * 1.15, 42, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -headR * 1.18, 38, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   } else if (base === 'ponytail') {
-    ctx.beginPath(); ctx.arc(headR * 0.45, -headR * 0.92, 16, 0, Math.PI * 2); ctx.fillStyle = '#e8b94d'; ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e8b94d';
+    ctx.beginPath(); ctx.arc(headR * 0.54, -headR * 0.72, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
 }
 
@@ -244,7 +279,7 @@ export function drawPaperDoll2D(ctx, cw, ch, recipe, state = {}) {
     legLA = isSide ? -1.35 : -0.28; kneeLA = isSide ? 1.4 : 0.55;
     legRA = isSide ? -1.30 : 0.28; kneeRA = isSide ? 1.35 : 0.55;
   } else if (pose === 'shock') {
-    lean = -0.08; bobY = -8; armLA = -1.68; elbLA = -0.5; armRA = -1.72; elbRA = 0.5;
+    lean = -0.05; bobY = -8; armLA = 2.35; elbLA = 0.35; armRA = -2.35; elbRA = -0.35;
   } else {
     bobY = Math.sin(phase) * 4;
   }
@@ -319,8 +354,8 @@ export function drawPaperDoll2D(ctx, cw, ch, recipe, state = {}) {
     ctx.beginPath(); ctx.roundRect(-torsoW * 0.62, -26, torsoW * 1.24, 150, 28); ctx.fill(); ctx.stroke();
   }
 
-  // 2. Back arm
-  const armOx = isSide ? 4 : torsoW * 0.54;
+  // 2. Back arm & neck bridge
+  const armOx = isSide ? 4 : torsoW * 0.46;
   if (!isSide) drawArm(-armOx, armLA, elbLA, false);
 
   // 3. Legs + Shoes
@@ -328,29 +363,35 @@ export function drawPaperDoll2D(ctx, cw, ch, recipe, state = {}) {
   drawLeg(-legSpread, legLA, kneeLA);
   drawLeg(legSpread, legRA, kneeRA);
 
-  // 4. Skirt / Lower garment overlay
+  // 4. Torso + Hair Back (drawn behind torso only if short; long hair stays behind head)
   ctx.save();
   ctx.rotate(lean);
   ctx.strokeStyle = ink; ctx.lineWidth = 7.5;
-  if (isSkirt) {
-    const flare = recipe.bottom?.flare || 1.25;
-    const skH = 120 * Math.max(0.5, botLen);
-    ctx.fillStyle = recipe.secondaryColor;
-    ctx.beginPath();
-    ctx.moveTo(-waistW * 0.5, 130);
-    ctx.lineTo(waistW * 0.5, 130);
-    ctx.lineTo(hipW * 0.56 * flare, 130 + skH);
-    ctx.lineTo(-hipW * 0.56 * flare, 130 + skH);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-  }
 
-  // 5. Torso / Top garment
-  const longHem = ['long_straight', 'long_flare'].includes(recipe.top?.hem);
-  const topH = longHem ? 230 : 185;
+  // Neck connector
+  ctx.fillStyle = recipe.skin;
+  ctx.beginPath(); ctx.roundRect(-24, -68, 48, 48, 16); ctx.fill(); ctx.stroke();
+
+  // Top garment (shorter when paired with skirt so skirt flares visibly below waist!)
+  const longHem = !isSkirt && ['long_straight', 'long_flare'].includes(recipe.top?.hem);
+  const topH = isSkirt ? 168 : (longHem ? 226 : 185);
   ctx.fillStyle = recipe.primaryColor;
   ctx.beginPath();
-  ctx.roundRect(-torsoW * 0.5, -36, torsoW, topH, 38);
+  ctx.roundRect(-torsoW * 0.5, -36, torsoW, topH, 42);
   ctx.fill(); ctx.stroke();
+
+  // Skirt drawn cleanly OVER top hem so waist reads crisply
+  if (isSkirt) {
+    const flare = recipe.bottom?.flare || 1.25;
+    const skH = 128 * Math.max(0.55, botLen);
+    ctx.fillStyle = recipe.secondaryColor;
+    ctx.beginPath();
+    ctx.moveTo(-waistW * 0.52, 114);
+    ctx.lineTo(waistW * 0.52, 114);
+    ctx.lineTo(hipW * 0.62 * flare, 114 + skH);
+    ctx.quadraticCurveTo(0, 114 + skH + 14, -hipW * 0.62 * flare, 114 + skH);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
 
   // Pattern / collar / trim details
   const pat = recipe.top?.pattern;
@@ -411,9 +452,10 @@ export function drawPaperDoll2D(ctx, cw, ch, recipe, state = {}) {
 
   if (recipe.accessory?.base === 'cap' || recipe.accessory?.base === 'beanie') {
     ctx.fillStyle = recipe.accent; ctx.strokeStyle = ink; ctx.lineWidth = 7;
-    ctx.beginPath(); ctx.arc(0, -headR * 0.16, headR * 1.04, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -headR * 0.22, headR * 1.08, Math.PI, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
     if (recipe.accessory.base === 'cap' && !isBack) {
-      ctx.beginPath(); ctx.roundRect(-headR * 0.2, -headR * 0.24, headR * 1.25, 22, 11); ctx.fill(); ctx.stroke();
+      const brimX = isSide ? headR * 0.20 : -headR * 0.30;
+      ctx.beginPath(); ctx.roundRect(brimX, -headR * 0.28, headR * 1.15, 22, 11); ctx.fill(); ctx.stroke();
     }
   }
   ctx.restore();

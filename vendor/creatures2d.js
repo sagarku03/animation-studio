@@ -48,10 +48,11 @@ export function drawQuadruped2D(ctx, cw, ch, cfg = {}) {
     bobY = Math.sin(phase) * 3;
   }
 
+  const fitScale = sp.legH > 120 ? 0.72 : (sp.legH > 100 ? 0.80 : 0.90);
   ctx.clearRect(0, 0, cw, ch);
   ctx.save();
-  ctx.translate(cw * 0.5, ch * 0.60 + bobY + bodyY);
-  ctx.scale(mirror ? -1 : 1, 1);
+  ctx.translate(cw * 0.5, ch * 0.52 + bobY + bodyY * 0.65);
+  ctx.scale((mirror ? -1 : 1) * fitScale, fitScale);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.strokeStyle = ink;
@@ -108,6 +109,11 @@ export function drawQuadruped2D(ctx, cw, ch, cfg = {}) {
   if (sp.ear === 'point' || sp.ear === 'tall') {
     const eh = sp.ear === 'tall' ? 36 : 24;
     ctx.beginPath(); ctx.moveTo(-12, -sp.headR * 0.6); ctx.lineTo(-4, -sp.headR * 0.6 - eh); ctx.lineTo(10, -sp.headR * 0.55); ctx.closePath(); ctx.fill(); ctx.stroke();
+  } else if (sp.ear === 'horn') {
+    ctx.fillStyle = '#e6dec8';
+    ctx.beginPath(); ctx.moveTo(-14, -sp.headR * 0.65); ctx.quadraticCurveTo(-24, -sp.headR * 1.35, -4, -sp.headR * 1.28); ctx.quadraticCurveTo(-10, -sp.headR * 0.95, 2, -sp.headR * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e8aeb4';
+    ctx.beginPath(); ctx.ellipse(sp.headR * 0.92, 6, 16, 13, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   } else if (sp.ear === 'antler') {
     ctx.beginPath(); ctx.moveTo(-4, -sp.headR * 0.7); ctx.lineTo(-14, -sp.headR * 1.6); ctx.moveTo(-10, -sp.headR * 1.2); ctx.lineTo(6, -sp.headR * 1.5); ctx.stroke();
   } else {
@@ -142,13 +148,22 @@ export function drawBird2D(ctx, cw, ch, cfg = {}) {
 
   ctx.clearRect(0, 0, cw, ch);
   ctx.save();
-  ctx.translate(cw * 0.5, ch * 0.56 + bobY);
-  ctx.scale(mirror ? -1 : 1, 1);
+  ctx.translate(cw * 0.5, ch * 0.58 + bobY);
+  ctx.scale((mirror ? -1 : 1) * 1.28, 1.28);
   ctx.rotate(peckTilt);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 5.5;
+  ctx.lineWidth = 4.6;
+
+  // Far soaring wing when flying
+  if (pose === 'fly' && wingSpread > 0.2) {
+    const upA = Math.sin(phase + 0.15) * 0.9 - 0.85;
+    ctx.save(); ctx.translate(-4, -6); ctx.rotate(upA);
+    ctx.fillStyle = wCol;
+    ctx.beginPath(); ctx.ellipse(-sp.wingSpan * 0.24, -10, sp.wingSpan * 0.28, 16, -0.25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
 
   // Tail feathers
   ctx.fillStyle = wCol;
