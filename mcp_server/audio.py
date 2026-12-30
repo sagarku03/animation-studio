@@ -365,6 +365,42 @@ def tool_align_voice_pauses(args: dict) -> dict:
         for i in range(0, len(rms), env_hop)
     ]
 
+    # Build Preston Blair / Rhubarb-compatible viseme track (X, A-F) from aligned lines + RMS energy
+    viseme_track = []
+    for seg_i, (a, b) in enumerate(aligned):
+        txt = lines[seg_i]
+        chars = [ch.lower() for ch in txt if ch.isalpha()]
+        if not chars:
+            viseme_track.append({"t_start": round(a, 3), "t_end": round(b, 3), "viseme": "X"})
+            continue
+        dur_line = max(0.05, b - a)
+        step = dur_line / len(chars)
+        cur_v = None
+        v_start = a
+        for ci, ch in enumerate(chars):
+            if ch in ("m", "b", "p"):
+                v = "A"
+            elif ch in ("o", "u", "w", "q"):
+                v = "F" if ch in ("u", "w") else "E"
+            elif ch == "a":
+                v = "D"
+            elif ch in ("e", "i", "y"):
+                v = "C" if ch == "e" else "B"
+            else:
+                v = "B"
+            # Gate quiet RMS frames back to closed rest ('X')
+            mid_t = a + (ci + 0.5) * step
+            fi = min(len(rms) - 1, max(0, int(mid_t * 100)))
+            if rms[fi] < thresh:
+                v = "X"
+            if v != cur_v:
+                if cur_v is not None:
+                    viseme_track.append({"t_start": round(v_start, 3), "t_end": round(a + ci * step, 3), "viseme": cur_v})
+                cur_v = v
+                v_start = a + ci * step
+        if cur_v is not None:
+            viseme_track.append({"t_start": round(v_start, 3), "t_end": round(b, 3), "viseme": cur_v})
+
     return {
         "ok": True,
         "duration_sec": round(n_samples / sr, 3),
@@ -377,6 +413,7 @@ def tool_align_voice_pauses(args: dict) -> dict:
         ],
         "envelope_fps": env_fps,
         "envelope": envelope,
+        "viseme_track": viseme_track,
     }
 
 

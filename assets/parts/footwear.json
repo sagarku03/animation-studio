@@ -1,0 +1,12 @@
+{
+  "version": "3.0.0",
+  "slot": "footwear",
+  "parts": [
+    { "id": "sneaker_low", "label": "Low Sneaker", "gender": "unisex", "base": "sneaker", "soleHeight": 0.14, "height": 0.24, "laceStyle": "cross" },
+    { "id": "running_shoe", "label": "Runner Shoe", "gender": "unisex", "base": "runner", "soleHeight": 0.18, "height": 0.25, "laceStyle": "sport" },
+    { "id": "boot_ankle", "label": "Ankle Boot", "gender": "unisex", "base": "boot", "soleHeight": 0.16, "height": 0.40, "laceStyle": "hooks" },
+    { "id": "loafer_flat", "label": "Flat Loafer", "gender": "unisex", "base": "loafer", "soleHeight": 0.10, "height": 0.20, "laceStyle": "none" },
+    { "id": "sandal_strap", "label": "Strap Sandal", "gender": "unisex", "base": "sandal", "soleHeight": 0.08, "height": 0.16, "laceStyle": "strap" },
+    { "id": "dress_shoe", "label": "Dress Shoe", "gender": "unisex", "base": "dress", "soleHeight": 0.11, "height": 0.22, "laceStyle": "minimal" }
+  ]
+}

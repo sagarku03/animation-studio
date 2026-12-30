@@ -31,6 +31,7 @@ if __package__ in (None, ""):
     )
     from mcp_server.audit import tool_audit_scene, tool_package_toonforge_zip
     from mcp_server.verify import tool_verify_keyframes
+    from mcp_server.library import tool_generate_character_part, tool_register_asset, tool_search_library
 else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
@@ -49,6 +50,7 @@ else:
     )
     from .audit import tool_audit_scene, tool_package_toonforge_zip
     from .verify import tool_verify_keyframes
+    from .library import tool_generate_character_part, tool_register_asset, tool_search_library
 
 
 TOOLS = [
@@ -249,6 +251,46 @@ TOOLS = [
         },
     },
     {
+        "name": "studio_search_library",
+        "description": "Search the built-in reusable Asset Registry (assets/catalog.json, 3D prefabs, 2D character parts & creatures) returning exact bbox_m, pivot, sockets, and default_params.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "category": {"type": "string"},
+                "style_mode": {"type": "string"},
+                "limit": {"type": "integer"},
+                "assets_dir": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "studio_generate_character_part",
+        "description": "Validate and persist a custom parametric 2D hair/top/bottom/footwear/accessory JSON recipe into assets/parts/ for cross-video reuse.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "slot": {"type": "string", "enum": ["hair", "top", "bottom", "footwear", "accessory"]},
+                "spec": {"type": "object"},
+                "save": {"type": "boolean"},
+                "assets_dir": {"type": "string"},
+            },
+            "required": ["slot", "spec"],
+        },
+    },
+    {
+        "name": "studio_register_asset",
+        "description": "Validate a newly created 3D/2D asset against the New-Asset Contract (bottom_center pivot, positive bbox_m, mobile tri budget) and register it in assets/catalog.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "entry": {"type": "object"},
+                "assets_dir": {"type": "string"},
+            },
+            "required": ["entry"],
+        },
+    },
+    {
         "name": "studio_package_toonforge_zip",
         "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive.",
         "inputSchema": {
@@ -275,6 +317,9 @@ DISPATCH = {
     "studio_mix_audio_lufs": tool_mix_audio_lufs,
     "studio_audit_scene": tool_audit_scene,
     "studio_verify_keyframes": tool_verify_keyframes,
+    "studio_search_library": tool_search_library,
+    "studio_generate_character_part": tool_generate_character_part,
+    "studio_register_asset": tool_register_asset,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -291,7 +336,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "2.5.0"},
+                "serverInfo": {"name": "animation-studio", "version": "3.0.0"},
             },
         }
     if method == "notifications/initialized":

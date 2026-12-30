@@ -334,6 +334,22 @@ def tool_audit_scene(args: dict) -> dict:
                 "(world_enclosure.js) so every location in the same time-of-day shares identical sky/ground/sun/fog color & intensity!"
             )
 
+    # [RULE-025] Mobile draw-call budget guardrail & [RULE-026] Cutout shadow depthMaterial check
+    raw_mesh_count = len(re.findall(r"new\s+THREE\.Mesh\b", js))
+    has_batching = any(k in js for k in ("InstancedMesh", "BatchedMesh", "scatterInstancedRing", "scatterPrefabInstanced", "batchStaticMeshes"))
+    if raw_mesh_count > 80 and not has_batching:
+        warnings.append(
+            f"[RULE-025] Mobile draw-call risk: {raw_mesh_count} unbatched THREE.Mesh calls without InstancedMesh/BatchedMesh "
+            "(group repeated props via vendor/poisson_scatter.js batchStaticMeshes() or scatterPrefabInstanced())."
+        )
+    if "alphaTest" in js and "castShadow" in js and "customDepthMaterial" not in js and not any(
+        k in js for k in ("createPaperDollBillboard", "createCreature2DBillboard")
+    ):
+        warnings.append(
+            "[RULE-026] Cutout billboard casts solid rectangular shadow: attach customDepthMaterial "
+            "(MeshDepthMaterial with RGBADepthPacking + map + alphaTest) or use paper_doll_rig.js / creatures2d.js."
+        )
+
     if shutil.which("node"):
         for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:
             res = subprocess.run(["node", "--check", p], capture_output=True, text=True)

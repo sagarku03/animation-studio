@@ -3,7 +3,7 @@
 import os
 import shutil
 
-from .common import CORE_3D_KIT_MODULES, STUDIO_KIT_MODULES, VENDOR_CHARS2D, VENDOR_DIR, VENDOR_THREE
+from .common import ASSETS_DIR, CORE_3D_KIT_MODULES, STUDIO_KIT_MODULES, VENDOR_CHARS2D, VENDOR_DIR, VENDOR_THREE
 
 
 def tool_scaffold_project(args: dict) -> dict:
@@ -30,6 +30,24 @@ def tool_scaffold_project(args: dict) -> dict:
     os.makedirs(os.path.join(project_dir, "textures"), exist_ok=True)
     if include_studio_kit:
         os.makedirs(os.path.join(project_dir, "models"), exist_ok=True)
+    include_assets_library = bool(args.get("include_assets_library", style_mode == "hybrid_2d_in_3d"))
+    if include_assets_library and os.path.isdir(ASSETS_DIR):
+        dst_assets = os.path.join(project_dir, "assets")
+        for rel in ("catalog.json", "palettes.json"):
+            src_f = os.path.join(ASSETS_DIR, rel)
+            dst_f = os.path.join(dst_assets, rel)
+            if os.path.isfile(src_f) and (not os.path.exists(dst_f) or args.get("overwrite", False)):
+                os.makedirs(os.path.dirname(dst_f), exist_ok=True)
+                shutil.copy2(src_f, dst_f)
+        parts_src = os.path.join(ASSETS_DIR, "parts")
+        parts_dst = os.path.join(dst_assets, "parts")
+        if os.path.isdir(parts_src):
+            os.makedirs(parts_dst, exist_ok=True)
+            for fn in os.listdir(parts_src):
+                if fn.endswith(".json"):
+                    sf, df = os.path.join(parts_src, fn), os.path.join(parts_dst, fn)
+                    if not os.path.exists(df) or args.get("overwrite", False):
+                        shutil.copy2(sf, df)
 
     three_dst = os.path.join(project_dir, "vendor", "three.module.js")
     if os.path.isfile(VENDOR_THREE) and not os.path.exists(three_dst):
@@ -614,4 +632,5 @@ init();
         "files_created": files_created,
         "threejs_bundled": os.path.isfile(three_dst),
         "characters2d_bundled": os.path.isfile(chars2d_dst),
+        "assets_library_bundled": include_assets_library and os.path.isdir(os.path.join(project_dir, "assets")),
     }

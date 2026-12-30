@@ -10,6 +10,7 @@ import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENDOR_DIR = os.path.join(REPO_ROOT, "vendor")
+ASSETS_DIR = os.path.join(REPO_ROOT, "assets")
 VENDOR_THREE = os.path.join(VENDOR_DIR, "three.module.js")
 VENDOR_CHARS2D = os.path.join(VENDOR_DIR, "characters2d.js")
 CACHE_DIR = os.environ.get(
@@ -26,6 +27,8 @@ THIRD_PARTY_VENDOR = frozenset({
 
 CORE_3D_KIT_MODULES = (
     "world_enclosure.js",
+    "world_prefabs.js",
+    "poisson_scatter.js",
     "vehicles3d.js",
     "cinema_camera.js",
     "cinema_post.js",
@@ -44,6 +47,9 @@ CORE_3D_KIT_MODULES = (
 STUDIO_KIT_MODULES = (
     "characters2d.js",
     "character360.js",
+    "face_anim_pack.js",
+    "paper_doll_rig.js",
+    "creatures2d.js",
 ) + CORE_3D_KIT_MODULES
 
 VALID_SHOT_TYPES = {

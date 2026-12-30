@@ -51,9 +51,12 @@ def main():
             "studio_mix_audio_lufs",
             "studio_audit_scene",
             "studio_verify_keyframes",
+            "studio_search_library",
+            "studio_generate_character_part",
+            "studio_register_asset",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "2.5.0"
+        assert init["result"]["serverInfo"]["version"] == "3.0.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
         proj = os.path.join(tmp, "demo_reel")
@@ -96,6 +99,35 @@ def main():
         }, req_id=42)["result"]["content"][0]["text"])
         assert al_res["ok"] is True and len(al_res["segments"]) == 2 and al_res["pauses_found"] >= 1, f"Align failed: {al_res}"
         assert al_res["segments"][0]["end"] <= al_res["segments"][1]["start"] and len(al_res["envelope"]) >= 40
+        assert len(al_res.get("viseme_track") or []) >= 2 and all(c["viseme"] in ("X", "A", "B", "C", "D", "E", "F") for c in al_res["viseme_track"]), f"Invalid viseme_track: {al_res}"
+
+        # 2b. Asset Registry search, custom character part generator & New-Asset Contract (isolated temp copy!)
+        lib_res = json.loads(rpc(proc, "tools/call", {"name": "studio_search_library", "arguments": {"query": "house"}}, req_id=44)["result"]["content"][0]["text"])
+        assert lib_res["ok"] is True and lib_res["total_matches"] >= 2, f"Expected house prefabs: {lib_res}"
+        hair_res = json.loads(rpc(proc, "tools/call", {"name": "studio_search_library", "arguments": {"category": "part_hair"}}, req_id=45)["result"]["content"][0]["text"])
+        assert hair_res["total_matches"] >= 14, f"Expected 14 hair parts: {hair_res}"
+
+        tmp_assets = os.path.join(tmp, "assets_copy")
+        shutil.copytree(os.path.join(REPO, "assets"), tmp_assets)
+        gen_part = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_generate_character_part",
+            "arguments": {"slot": "top", "save": True, "assets_dir": tmp_assets, "spec": {"id": "rain_poncho", "base": "coat", "gender": "unisex", "pattern": "solid", "hem": "long_flare"}},
+        }, req_id=46)["result"]["content"][0]["text"])
+        assert gen_part["ok"] is True and gen_part["recipe"]["id"] == "rain_poncho"
+        found_new = json.loads(rpc(proc, "tools/call", {"name": "studio_search_library", "arguments": {"query": "rain_poncho", "assets_dir": tmp_assets}}, req_id=47)["result"]["content"][0]["text"])
+        assert found_new["total_matches"] == 1
+
+        reg_bad = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_register_asset",
+            "arguments": {"assets_dir": tmp_assets, "entry": {"id": "bad_prop", "category": "prop", "pivot": "center", "bbox_m": [1, -1, 1], "poly_est": 5000, "builder": "mkBad"}},
+        }, req_id=48)["result"]["content"][0]["text"])
+        assert reg_bad["ok"] is False and len(reg_bad["errors"]) >= 3, f"Expected contract rejections: {reg_bad}"
+
+        reg_ok = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_register_asset",
+            "arguments": {"assets_dir": tmp_assets, "entry": {"id": "mail_box", "category": "street_prop", "pivot": "bottom_center", "bbox_m": [0.5, 1.2, 0.4], "poly_est": 380, "builder": "createMailbox", "tags": ["mail", "street"]}},
+        }, req_id=49)["result"]["content"][0]["text"])
+        assert reg_ok["ok"] is True and reg_ok["asset_id"] == "mail_box"
 
         if shutil.which("ffmpeg"):
             mix_out = os.path.join(tmp, "mixed_lufs.m4a")
@@ -375,6 +407,15 @@ def main():
         for rule in ("[RULE-008]", "[RULE-009]", "[RULE-010]", "[RULE-011]"):
             assert any(rule in w for w in hbad_data["warnings"]), f"Expected {rule} warning, got: {hbad_data}"
 
+        # Explicitly verify [RULE-025] draw-call budget & [RULE-026] cutout shadow depthMaterial warnings
+        m25_dir = os.path.join(tmp, "r25_reel")
+        rpc(proc, "tools/call", {"name": "studio_scaffold_project", "arguments": {"project_dir": m25_dir, "include_studio_kit": False}}, req_id=131)
+        with open(os.path.join(m25_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\n" + "new THREE.Mesh(g, m);\n" * 85 + "const cMat = new THREE.MeshBasicMaterial({ alphaTest: 0.5 }); mm.castShadow = true;\n")
+        m25_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": m25_dir}}, req_id=132)["result"]["content"][0]["text"])
+        assert any("[RULE-025]" in w for w in m25_d["warnings"]), f"Expected [RULE-025]: {m25_d}"
+        assert any("[RULE-026]" in w for w in m25_d["warnings"]), f"Expected [RULE-026]: {m25_d}"
+
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
@@ -402,6 +443,11 @@ import * as THREE from './vendor/three.module.js';
 import { createWeldedOutlineGeometry, createSdfFaceHead, attachPropToHandBone } from './vendor/toon_head_sdf.js';
 import { createWhipCameraPath, createSpeedStreaks, findDuplicateCastSignatures, computeCharacterSignature } from './vendor/motion_fx.js';
 import { createSceneValidator } from './vendor/scene_validator.js';
+import { FACS_EMOTIONS, VISEMES, computeAutoBlink, sampleVisemeTrack } from './vendor/face_anim_pack.js';
+import { BODY_PRESETS, hashSeed, composeCharacterRecipe } from './vendor/paper_doll_rig.js';
+import { QUADRUPED_SPECIES, BIRD_SPECIES } from './vendor/creatures2d.js';
+import { poissonDiscSample, batchStaticMeshes, applyFlipAndReframe } from './vendor/poisson_scatter.js';
+import { createParametricHouse, createParametricRoom, createParametricFurniture, createParametricRoadSegment, createParametricStreetProp } from './vendor/world_prefabs.js';
 
 // Ensure no reversed GLSL smoothstep remains in toon_head_sdf.js
 const sdfSrc = fs.readFileSync('./vendor/toon_head_sdf.js', 'utf8');
@@ -441,6 +487,60 @@ hero.name = 'Hero';
 hero.position.set(0, 0.9, 0.0);
 const errs = validator.checkTriangleCollisions([hero], [lowBar], { radius: 0.28, minDepth: 0.04 });
 assert.ok(errs.some(e => e.type === 'TRIANGLE_COLLISION'), 'Expected low-bar capsule TRIANGLE_COLLISION');
+
+// v3.0 modular asset library tests
+assert.equal(Object.keys(FACS_EMOTIONS).length, 14);
+assert.equal(Object.keys(VISEMES).length, 7);
+assert.equal(sampleVisemeTrack([{ t_start: 0.2, t_end: 0.5, viseme: 'D' }], 0.35), 'D');
+assert.equal(sampleVisemeTrack([{ t_start: 0.2, t_end: 0.5, viseme: 'D' }], 1.0), 'X');
+assert.ok(computeAutoBlink(0.1, 1) === 0 || computeAutoBlink(0.1, 1) === 1);
+
+const hair = JSON.parse(fs.readFileSync('./assets/parts/hair.json', 'utf8')).parts;
+const tops = JSON.parse(fs.readFileSync('./assets/parts/tops.json', 'utf8')).parts;
+const bottoms = JSON.parse(fs.readFileSync('./assets/parts/bottoms.json', 'utf8')).parts;
+const footwear = JSON.parse(fs.readFileSync('./assets/parts/footwear.json', 'utf8')).parts;
+const accessories = JSON.parse(fs.readFileSync('./assets/parts/accessories.json', 'utf8')).parts;
+const pals = JSON.parse(fs.readFileSync('./assets/palettes.json', 'utf8'));
+const parts = { hair, tops, bottoms, footwear, accessories };
+const c1 = composeCharacterRecipe('teacher_01', parts, pals);
+const c2 = composeCharacterRecipe('teacher_01', parts, pals);
+const c3 = composeCharacterRecipe('runner_02', parts, pals);
+assert.equal(c1.signature, c2.signature, 'Seeded recipe must be deterministic');
+assert.notEqual(c1.signature, c3.signature, 'Different seeds must diversify characters');
+assert.equal(Object.keys(BODY_PRESETS).length, 7);
+assert.equal(hashSeed('abc'), hashSeed('abc'));
+assert.ok(Object.keys(QUADRUPED_SPECIES).length >= 5 && Object.keys(BIRD_SPECIES).length >= 5);
+
+// Poisson disc guarantees minDist clearance & respects exclusions
+const pts = poissonDiscSample({ width: 24, depth: 24, minDist: 3.0, seed: 9, exclusions: [{ kind: 'circle', x: 0, z: 0, r: 4.0 }] });
+assert.ok(pts.length >= 6, 'Expected poisson sample points');
+for (let i = 0; i < pts.length; i++) {
+  assert.ok(Math.hypot(pts[i][0], pts[i][1]) >= 4.0, 'Excluded center violated');
+  for (let j = i + 1; j < pts.length; j++) {
+    assert.ok(Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]) >= 2.99, 'minDist violated');
+  }
+}
+
+// Parametric 3D prefabs obey bottom_center y=0 pivot contract
+for (const obj of [
+  createParametricHouse(THREE, { style: 'cottage' }),
+  createParametricHouse(THREE, { style: 'shop' }),
+  createParametricRoom(THREE, {}),
+  createParametricRoadSegment(THREE, { crosswalk: true }),
+  createParametricFurniture(THREE, 'bed'),
+  createParametricFurniture(THREE, 'sofa'),
+  createParametricStreetProp(THREE, 'lamp'),
+]) {
+  assert.equal(obj.userData.pivot, 'bottom_center');
+  assert.ok(Array.isArray(obj.userData.bbox_m) && obj.userData.bbox_m.every(n => n > 0));
+}
+const bMat = new THREE.MeshBasicMaterial();
+const batched = batchStaticMeshes(THREE, [new THREE.Mesh(new THREE.BoxGeometry(1,1,1), bMat), new THREE.Mesh(new THREE.CylinderGeometry(0.4,0.4,1,8), bMat)], bMat);
+assert.ok(batched);
+const testCam = new THREE.PerspectiveCamera(45, 1, 0.2, 100); testCam.position.set(2, 2, 5);
+applyFlipAndReframe(testCam, { mirrorX: true, yawOffsetDeg: 30, fovShift: 5 });
+assert.equal(testCam.fov, 50);
+
 console.log('NODE_UNIT_OK');
 """
             nr = subprocess.run(["node", "--input-type=module", "-e", node_test], cwd=REPO, capture_output=True, text=True)

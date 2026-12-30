@@ -1,0 +1,20 @@
+{
+  "version": "3.0.0",
+  "slot": "hair",
+  "parts": [
+    { "id": "short_crop", "label": "Short Crop", "gender": "unisex", "base": "crop", "bangs": "textured", "length": 0.18, "volume": 0.25, "waves": 0.1 },
+    { "id": "textured_fringe", "label": "Textured Fringe", "gender": "unisex", "base": "fringe", "bangs": "forward", "length": 0.26, "volume": 0.35, "waves": 0.2 },
+    { "id": "side_part", "label": "Classic Side Part", "gender": "male", "base": "part", "bangs": "side_sweep", "length": 0.22, "volume": 0.28, "waves": 0.05 },
+    { "id": "spiky_tuft", "label": "Spiky Tuft", "gender": "unisex", "base": "spiky", "bangs": "up", "length": 0.28, "volume": 0.45, "waves": 0.0 },
+    { "id": "curly_cloud", "label": "Curly Volume", "gender": "unisex", "base": "curly", "bangs": "round", "length": 0.34, "volume": 0.65, "waves": 0.9 },
+    { "id": "buzz_fade", "label": "Buzz Fade", "gender": "male", "base": "buzz", "bangs": "none", "length": 0.05, "volume": 0.08, "waves": 0.0 },
+    { "id": "layered_bob", "label": "Layered Bob", "gender": "female", "base": "bob", "bangs": "side_sweep", "length": 0.56, "volume": 0.38, "waves": 0.2 },
+    { "id": "long_straight", "label": "Long Straight", "gender": "female", "base": "long", "bangs": "center", "length": 0.92, "volume": 0.32, "waves": 0.08 },
+    { "id": "ponytail_high", "label": "High Ponytail", "gender": "female", "base": "ponytail", "bangs": "side_sweep", "length": 0.80, "volume": 0.42, "waves": 0.25 },
+    { "id": "messy_bun", "label": "Top Bun", "gender": "female", "base": "bun", "bangs": "soft", "length": 0.40, "volume": 0.55, "waves": 0.3 },
+    { "id": "wavy_shoulder", "label": "Wavy Shoulder", "gender": "unisex", "base": "wavy", "bangs": "side_sweep", "length": 0.66, "volume": 0.48, "waves": 0.65 },
+    { "id": "twin_braids", "label": "Twin Braids", "gender": "female", "base": "braids", "bangs": "center", "length": 0.86, "volume": 0.30, "waves": 0.4 },
+    { "id": "silver_sweep", "label": "Swept Elder", "gender": "unisex", "base": "sweep", "bangs": "back", "length": 0.24, "volume": 0.28, "waves": 0.15 },
+    { "id": "balding_sides", "label": "Trimmed Sides", "gender": "male", "base": "crown_open", "bangs": "none", "length": 0.10, "volume": 0.12, "waves": 0.0 }
+  ]
+}

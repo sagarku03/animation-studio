@@ -1,0 +1,14 @@
+{
+  "version": "3.0.0",
+  "slot": "accessory",
+  "parts": [
+    { "id": "none", "label": "None", "gender": "unisex", "base": "none" },
+    { "id": "round_glasses", "label": "Round Glasses", "gender": "unisex", "base": "glasses", "shape": "round" },
+    { "id": "square_glasses", "label": "Square Glasses", "gender": "unisex", "base": "glasses", "shape": "square" },
+    { "id": "baseball_cap", "label": "Baseball Cap", "gender": "unisex", "base": "cap", "brim": "forward" },
+    { "id": "beanie_knit", "label": "Knit Beanie", "gender": "unisex", "base": "beanie", "brim": "cuff" },
+    { "id": "neck_scarf", "label": "Neck Scarf", "gender": "unisex", "base": "scarf", "tail": true },
+    { "id": "backpack_day", "label": "Day Backpack", "gender": "unisex", "base": "backpack", "size": 1.0 },
+    { "id": "crossbody_bag", "label": "Crossbody Bag", "gender": "unisex", "base": "bag", "strap": true }
+  ]
+}

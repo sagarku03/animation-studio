@@ -1,0 +1,20 @@
+{
+  "version": "3.0.0",
+  "slot": "top",
+  "parts": [
+    { "id": "crew_tee", "label": "Crew T-Shirt", "gender": "unisex", "base": "tee", "collar": "crew", "sleeve": "short", "hem": "straight", "pattern": "solid", "buttons": 0 },
+    { "id": "polo_shirt", "label": "Polo Shirt", "gender": "unisex", "base": "polo", "collar": "fold", "sleeve": "short", "hem": "straight", "pattern": "trim", "buttons": 2 },
+    { "id": "button_shirt", "label": "Button Shirt", "gender": "unisex", "base": "shirt", "collar": "pointed", "sleeve": "long", "hem": "tucked", "pattern": "solid", "buttons": 4 },
+    { "id": "striped_tee", "label": "Striped Tee", "gender": "unisex", "base": "tee", "collar": "crew", "sleeve": "short", "hem": "straight", "pattern": "stripes", "buttons": 0 },
+    { "id": "hoodie_pullover", "label": "Pullover Hoodie", "gender": "unisex", "base": "hoodie", "collar": "hood", "sleeve": "long", "hem": "ribbed", "pattern": "pocket", "buttons": 0 },
+    { "id": "zip_jacket", "label": "Zip Jacket", "gender": "unisex", "base": "jacket", "collar": "stand", "sleeve": "long", "hem": "ribbed", "pattern": "zip", "buttons": 0 },
+    { "id": "denim_jacket", "label": "Utility Jacket", "gender": "unisex", "base": "jacket", "collar": "lapel", "sleeve": "long_rolled", "hem": "straight", "pattern": "panel", "buttons": 4 },
+    { "id": "blazer_coat", "label": "Tailored Blazer", "gender": "unisex", "base": "blazer", "collar": "lapel", "sleeve": "long", "hem": "long_straight", "pattern": "split", "buttons": 2 },
+    { "id": "trench_long", "label": "Long Coat", "gender": "unisex", "base": "coat", "collar": "lapel", "sleeve": "long", "hem": "long_flare", "pattern": "belt", "buttons": 4 },
+    { "id": "knit_sweater", "label": "Knit Sweater", "gender": "unisex", "base": "sweater", "collar": "crew", "sleeve": "long", "hem": "ribbed", "pattern": "band", "buttons": 0 },
+    { "id": "cardigan_open", "label": "Open Cardigan", "gender": "female", "base": "cardigan", "collar": "v_open", "sleeve": "long", "hem": "long_straight", "pattern": "split", "buttons": 3 },
+    { "id": "vest_puffer", "label": "Quilted Vest", "gender": "unisex", "base": "vest", "collar": "stand", "sleeve": "long_inner", "hem": "ribbed", "pattern": "quilt", "buttons": 0 },
+    { "id": "athletic_jersey", "label": "Track Jersey", "gender": "unisex", "base": "jersey", "collar": "v_neck", "sleeve": "short", "hem": "straight", "pattern": "stripe_v", "buttons": 0 },
+    { "id": "tunic_casual", "label": "Casual Tunic", "gender": "female", "base": "tunic", "collar": "scoop", "sleeve": "mid", "hem": "long_flare", "pattern": "trim", "buttons": 0 }
+  ]
+}

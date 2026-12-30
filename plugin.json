@@ -1,8 +1,8 @@
 {
   "name": "animation-studio",
   "displayName": "Animation Studio (Three.js Photorealistic Reels)",
-  "version": "2.5.0",
-  "description": "Cinematic High-Poly Three.js WebGL2 Code-to-Video Studio for 9:16 & 16:9 Shorts & Reels. Modular zero-dependency MCP server (13 tools) with disk-cached parallel Poly Haven/Kenney fetchers, half-res depth FX + HDR soft-knee bloom + EXT_color_buffer_float post-pipeline, jittered 8-step volumetric clouds, shared createUnifiedLightRig, SDF 3D face head + welded ink outlines, whip-pan FX + cast uniqueness, 3-point capsule triangle collision QA, in-memory GLB cache, recursive multi-file auditor with SHA-256 vendor drift checks, NumPy/array fast Karplus-Strong music, adaptive pause aligner, sidechain-ducked -14 LUFS mixer, zero-dep headless Chromium CDP keyframe verifier, [RULE-001]..[RULE-024], and ToonForge offline ZIP packager.",
+  "version": "3.0.0",
+  "description": "Cinematic Three.js WebGL2 Code-to-Video Studio (16 MCP tools): reusable parametric 3D world prefabs (houses/rooms/roads/furniture/props), Poisson-disc scatter + BatchedMesh mobile batching, searchable Asset Registry + New-Asset Contract, modular 2D paper-doll character rig (7 body silhouettes, swappable hair/tops/bottoms/shoes/accessories, cached Canvas atlas, customDepthMaterial cutout shadows), shared 14-emotion FACS + 7-viseme lip-sync pack synced with audio aligner, modular 2D quadruped/bird/insect rigs, custom outfit generator tool, half-res HDR cinema_post, [RULE-001]..[RULE-026], and ToonForge offline ZIP packager.",
   "author": {
     "name": "Sagar Kumar"
   },

@@ -29,22 +29,32 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
    - `motion_fx.js` — **Whip-pan camera kinematics, deterministic speed streaks & cast uniqueness guard** (`createWhipCameraPath`, `createSpeedStreaks`, `computeCharacterSignature`, `findDuplicateCastSignatures`).
    - `scene_validator.js` — Automated runtime QA (`PORTAL_BLOCKED`, `FLOATING_OBJECT`/`SUNKEN_OBJECT`, `COLLISION`, **`TRIANGLE_COLLISION`** 3-point vertical capsule zero-alloc check, `HERO_OUT_OF_FRAME`, `PHYSICS_TIME_ERROR`, `EMPTY_VOID_RISK`, `DEAD_CENTER_MONOTONY`, `CUT_30_DEG_VIOLATION`, `STYLE_MISMATCH`, `PRIMITIVE_TREE_RISK`, plus top-down BEV previs).
    - `asset_loader.js` + exact Three.js `r170` `GLTFLoader.js`, `BufferGeometryUtils.js`, `meshopt_decoder.module.js` — Offline CC0 `.glb`/`.gltf` loading with in-memory template cache & `onMaterial` hook.
-3. **Modular Zero-Dependency Python MCP Server ([`mcp_server/`](mcp_server/server.py))**
-   - Split cleanly into `common.py`, `scaffold.py`, `storyboard.py`, `assets.py`, `audio.py`, `audit.py`, `verify.py`, and thin `server.py` (`v2.5.0`) — works on Termux, Android, Linux, macOS, and Windows with zero mandatory `pip install` (optional NumPy acceleration for audio).
-   - **13 Tools:**
-     - `studio_scaffold_project` — Scaffolds `photoreal_3d` or `hybrid_2d_in_3d` with **full Studio Kit parity**, `createUnifiedLightRig`, `cinema_post`, `cinema_camera`, and `window.__validateScene()`.
+   - `face_anim_pack.js` — **Shared Track-1 2D Facial Expression & Viseme Pack** (`14` FACS emotions + `7` Preston Blair/Rhubarb visemes `X, A-F` + irregular auto-blink + `sampleVisemeTrack`).
+   - `paper_doll_rig.js` — **Modular 2D-in-3D Paper-Doll Character Rig** (`FNV-1a` + `Mulberry32` seeded composer, `7` distinct body silhouettes, swappable hair/tops/bottoms/shoes/accessories, cached `CanvasTexture` + pre-baked `createAtlasSpriteSheet`, `alphaTest: 0.5` + `customDepthMaterial` cutout shadows).
+   - `creatures2d.js` — **Modular 2D Animals & Birds Rig** (`dog`/`cat`/`cow`/`horse`/`deer` diagonal-pair gait + spring tail; `crow`/`pigeon`/`parrot`/`eagle`/`sparrow` phase-lag wing flapping + feather spread; insects).
+   - `poisson_scatter.js` — **Bridson Poisson-disc collision-free scatter**, `batchStaticMeshes` (`THREE.BatchedMesh`), and `applyFlipAndReframe` anti-fatigue camera helper.
+   - `world_prefabs.js` — **Parametric 3D World Prefabs** (`house`, `modern`, `apartment`, `shop`, hollow `room`, `road`, `lamp`, `bench`, `table`, `chair`, `bed`, `sofa`, `bookshelf` — all `bottom_center` `y=0`, beveled matte PBR).
+3. **Reusable Asset Registry & Part Library (`assets/`)**
+   - `catalog.json`, `palettes.json` (60-30-10 harmony), `prefabs/world_prefabs.json` (17 3D prefabs), and `parts/` (`14` hair, `14` tops, `8` bottoms, `6` footwear, `8` accessories — 100% region-neutral & copyright-free).
+4. **Modular Zero-Dependency Python MCP Server ([`mcp_server/`](mcp_server/server.py))**
+   - Split cleanly into `common.py`, `scaffold.py`, `storyboard.py`, `assets.py`, `audio.py`, `audit.py`, `verify.py`, `library.py`, and thin `server.py` (`v3.0.0`) — zero mandatory `pip install`.
+   - **16 Tools:**
+     - `studio_scaffold_project` — Scaffolds `photoreal_3d` or `hybrid_2d_in_3d` with **full Studio Kit parity**, `assets/` library (hybrid), `createUnifiedLightRig`, `cinema_post`, `cinema_camera`, and `window.__validateScene()`.
      - `studio_plan_film_storyboard` — Validates & writes `director_blueprint.json` (`style_bible`, `color_script`, Shot Grammar DSL, `portals[]`, 180°/30° rules, `[RULE-024]` cast signature uniqueness matching `motion_fx.js`, FG/MG/BG layers, `time_mode`).
+     - `studio_search_library` — Searches `assets/catalog.json`, 3D prefabs, and 2D character parts returning exact `bbox_m`, `pivot`, `sockets`, and `default_params`.
+     - `studio_generate_character_part` — Validates & saves custom parametric 2D `hair`/`top`/`bottom`/`footwear`/`accessory` JSON recipes into `assets/parts/` for cross-video reuse.
+     - `studio_register_asset` — Enforces the New-Asset Contract (`bottom_center` pivot, positive `bbox_m`, mobile tri budget) and registers new assets in `assets/catalog.json`.
      - `studio_search_cc0_assets` — Disk-cached live search across **Poly Haven's 522 CC0 `.gltf` models** and **Kenney's 50 CC0 `.glb` kits**.
      - `studio_fetch_cc0_kit_model` — Downloads a Kenney `.glb` AND fetches external sidecars in parallel with disk caching.
      - `studio_fetch_polyhaven_model` — Downloads a Poly Haven CC0 `.gltf` AND all include files in parallel with disk caching.
      - `studio_fetch_cc0_model` — Downloads & verifies any direct CC0 `.glb`/`.gltf` URL into `models/` with `manifest.json` license tracking.
      - `studio_fetch_polyhaven_pbr` — Downloads CC0 1K photogrammetry PBR texture packs + `waternormals.jpg` + `sunset_sky_1k.jpg` in parallel with disk caching.
      - `studio_generate_audio_soundscape` — Synthesizes 48kHz stereo `.m4a`/`.wav` ambient soundscapes & Karplus-Strong plucked loops (`array('h')` / optional NumPy fast path).
-     - `studio_align_voice_pauses` — Offline adaptive-noise-floor RMS silence detector + DP line-to-pause aligner + lip-sync envelope (zero external API keys).
+     - `studio_align_voice_pauses` — Offline adaptive-noise-floor RMS silence detector + DP line-to-pause aligner + lip-sync envelope + **`viseme_track` (`X/A/B/C/D/E/F`)**.
      - `studio_mix_audio_lufs` — Mixes voiceover + sidechain-ducked music bed + timed SFX cues normalized to `-14 LUFS` via `ffmpeg`.
-     - `studio_audit_scene` — Recursive ES module static + syntax audit across `app.js`, split local modules, and authored `vendor/*.js` enforcing `[RULE-001]`..`[RULE-024]` + SHA-256 vendor drift warnings.
+     - `studio_audit_scene` — Recursive ES module static + syntax audit across `app.js`, split local modules, and authored `vendor/*.js` enforcing `[RULE-001]`..`[RULE-026]` + SHA-256 vendor drift warnings.
      - `studio_verify_keyframes` — Zero-dependency headless Chromium CDP verifier (renders keyframes, captures console/WebGL shader errors, executes `window.__validateScene()`, detects blank frames, stitches JPEG contact sheet).
-     - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
+     - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `assets/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
 
 ---
 

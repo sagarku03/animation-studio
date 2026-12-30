@@ -1,0 +1,76 @@
+{
+  "version": "3.0.0",
+  "skin_tones": [
+    "#f9e1d0", "#f2cbb0", "#e3b08e", "#cb916c", "#ae724e", "#8a5639", "#653d28", "#fbf5f2"
+  ],
+  "hair_tones": [
+    "#1c1718", "#2d211b", "#4a3022", "#6b472f", "#8d633c", "#b88e52", "#c85b35", "#6a6e77", "#d8dbe2", "#28364a"
+  ],
+  "world_palettes": {
+    "warm_suburb": {
+      "dominant60": "#dfe5e8",
+      "secondary30": "#c89f78",
+      "accent10": "#d96b43",
+      "wall_options": ["#f0e6d6", "#e4dcd0", "#d9e1e6", "#eadbd0", "#dde4d7"],
+      "roof_options": ["#5b433b", "#46515c", "#7c4c3c", "#3f4448"],
+      "trim": "#f5f1e8",
+      "road": "#45484e",
+      "foliage": ["#5c8f4c", "#4d7c41", "#709d55"]
+    },
+    "coastal_day": {
+      "dominant60": "#d6e9f2",
+      "secondary30": "#e7d8c0",
+      "accent10": "#2d89a8",
+      "wall_options": ["#f4f6f8", "#edf1f2", "#f6ecd8", "#d7e8ee"],
+      "roof_options": ["#376985", "#9d5a42", "#4f5b66"],
+      "trim": "#ffffff",
+      "road": "#525860",
+      "foliage": ["#4d965f", "#60a668", "#3e7d50"]
+    },
+    "cool_city": {
+      "dominant60": "#b9c4d1",
+      "secondary30": "#697685",
+      "accent10": "#e0a53e",
+      "wall_options": ["#cfd5dc", "#b8bec7", "#9ba5b0", "#dcd9d2", "#7d8896"],
+      "roof_options": ["#3a4149", "#4b525c", "#2d333a"],
+      "trim": "#e6e9ed",
+      "road": "#3c4047",
+      "foliage": ["#4f7854", "#638a5e"]
+    },
+    "golden_park": {
+      "dominant60": "#e6dfc8",
+      "secondary30": "#7c9460",
+      "accent10": "#e07b39",
+      "wall_options": ["#efe2cb", "#e0ccb2", "#d8c7a8"],
+      "roof_options": ["#6c4734", "#4f5946", "#834d34"],
+      "trim": "#f7f0e2",
+      "road": "#575049",
+      "foliage": ["#759648", "#c2923c", "#5c7d3c"]
+    },
+    "dusk_town": {
+      "dominant60": "#48536e",
+      "secondary30": "#736372",
+      "accent10": "#ffb35c",
+      "wall_options": ["#8e8ea3", "#7e788a", "#9c8d86", "#6b7388"],
+      "roof_options": ["#2e3345", "#3d3340", "#262b38"],
+      "trim": "#c9c6cf",
+      "road": "#343742",
+      "foliage": ["#38544b", "#455e50"]
+    }
+  },
+  "outfit_palettes": {
+    "tops": [
+      "#3a6ea5", "#c8553d", "#4b8568", "#d49a3a", "#5f5b8f", "#2f7a88",
+      "#8c4a64", "#e8e3d9", "#414c59", "#7b9158", "#c46d4e", "#3b4f6e"
+    ],
+    "bottoms": [
+      "#2d394f", "#3f4652", "#594c42", "#262a33", "#4c5a4f", "#686259", "#374f6b"
+    ],
+    "accents": [
+      "#e8b94d", "#d95f4b", "#56a3b8", "#f0eae0", "#76b06b", "#e07a5f"
+    ],
+    "footwear": [
+      "#f2f3f5", "#2d2a2e", "#5b3f2e", "#3a4961", "#6c3932", "#4b4e54"
+    ]
+  }
+}

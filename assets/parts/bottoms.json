@@ -1,0 +1,14 @@
+{
+  "version": "3.0.0",
+  "slot": "bottom",
+  "parts": [
+    { "id": "slim_jeans", "label": "Slim Jeans", "gender": "unisex", "base": "pants", "fit": "slim", "length": 1.0, "cuff": false },
+    { "id": "chinos_straight", "label": "Straight Chinos", "gender": "unisex", "base": "pants", "fit": "straight", "length": 1.0, "cuff": true },
+    { "id": "cargo_pants", "label": "Cargo Pants", "gender": "unisex", "base": "pants", "fit": "relaxed", "length": 1.0, "pockets": true },
+    { "id": "joggers_cuffed", "label": "Cuffed Joggers", "gender": "unisex", "base": "pants", "fit": "tapered", "length": 0.96, "cuff": true },
+    { "id": "shorts_casual", "label": "Casual Shorts", "gender": "unisex", "base": "shorts", "fit": "straight", "length": 0.48, "cuff": false },
+    { "id": "pleated_skirt", "label": "Pleated Skirt", "gender": "female", "base": "skirt", "fit": "pleated", "length": 0.56, "flare": 1.28 },
+    { "id": "a_line_skirt", "label": "A-Line Skirt", "gender": "female", "base": "skirt", "fit": "aline", "length": 0.64, "flare": 1.22 },
+    { "id": "wide_trousers", "label": "Wide Trousers", "gender": "unisex", "base": "pants", "fit": "wide", "length": 1.0, "cuff": false }
+  ]
+}
