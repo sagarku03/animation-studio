@@ -11,9 +11,8 @@ import json
 import math
 import os
 import re
-import urllib.request
 
-from .common import CACHE_DIR, USER_AGENT, _download
+from .common import CACHE_DIR, _download
 
 CMU_RAW_ROOT = "https://raw.githubusercontent.com/una-dinosauria/cmu-mocap/master/data"
 

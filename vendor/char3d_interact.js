@@ -251,7 +251,10 @@ export function evaluatePickupLift(u, propMeta = {}, opts = {}) {
   const lg = propMeta.leftGrip || [0.30, 0.0, 0.0];
   const rg = propMeta.rightGrip || [-0.30, 0.0, 0.0];
 
-  const isFloor = (restRel[1] < 0.45 * 1.9 * charScale) || heightMode === 'floor';
+  // Only classify as deep floor squat when prop is truly low (< 0.42m above floor) — never misclassify tables (0.75m)!
+  const isFloor = heightMode === 'floor' && restRel[1] < 0.42 * charScale
+    ? true
+    : (heightMode !== 'table' && heightMode !== 'desk' && heightMode !== 'chest' && restRel[1] < 0.42 * charScale);
   const base = POSE_LIBRARY.idle;
 
   let reachWeight = 0.0;

@@ -101,18 +101,18 @@ export function createLoftedBodyGeometry(THREE, rawStations, opts = {}) {
     }
   }
 
-  // Cap rear (-Z) & front (+Z)
+  // Cap rear (-Z) & front (+Z) with outward-facing CCW winding order!
   const rearCenterIdx = verts.length / 3;
   verts.push(0, (stations[0][4] + stations[0][6]) * 0.5, stations[0][0]);
   uvs.push(0.5, 0.5);
-  for (let i = 0; i < ringPts; i++) indices.push(rearCenterIdx, i, (i + 1) % ringPts);
+  for (let i = 0; i < ringPts; i++) indices.push(rearCenterIdx, (i + 1) % ringPts, i);
 
   const lastS = stations.length - 1;
   const lastBase = lastS * ringPts;
   const frontCenterIdx = verts.length / 3;
   verts.push(0, (stations[lastS][4] + stations[lastS][6]) * 0.5, stations[lastS][0]);
   uvs.push(0.5, 0.5);
-  for (let i = 0; i < ringPts; i++) indices.push(frontCenterIdx, lastBase + ((i + 1) % ringPts), lastBase + i);
+  for (let i = 0; i < ringPts; i++) indices.push(frontCenterIdx, lastBase + i, lastBase + ((i + 1) % ringPts));
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
@@ -154,22 +154,28 @@ export function createWheelAssembly(THREE, opts = {}) {
   const rotor = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.49, radius * 0.49, width * 0.28, 24), rotorMat);
   rotor.rotation.z = Math.PI * 0.5; g.add(rotor);
 
-  // Symmetric outer alloy faces so left & right wheels both show sculpted 10-spoke rims + calipers
+  const spinGroup = new THREE.Group();
+  const caliperMat = new THREE.MeshStandardMaterial({ color: caliperColor, roughness: 0.32, metalness: 0.4 });
   for (const sx of [-1, 1]) {
     const rimLip = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.635, 0.022, 10, 32), rimMat);
-    rimLip.rotation.y = Math.PI * 0.5; rimLip.position.x = sx * hw * 0.84; g.add(rimLip);
-    const caliper = new THREE.Mesh(new THREE.BoxGeometry(width * 0.18, radius * 0.36, radius * 0.24), new THREE.MeshStandardMaterial({ color: caliperColor, roughness: 0.32, metalness: 0.4 }));
-    caliper.position.set(sx * hw * 0.34, radius * 0.16, -radius * 0.36); g.add(caliper);
+    rimLip.rotation.y = Math.PI * 0.5; rimLip.position.x = sx * hw * 0.84; spinGroup.add(rimLip);
+    // Keep caliper on outer stationary group so it never rotates with the tire!
+    if (sx === 1 || opts.bothCalipers) {
+      const caliper = new THREE.Mesh(new THREE.BoxGeometry(width * 0.18, radius * 0.34, radius * 0.22), caliperMat);
+      caliper.position.set(sx * hw * 0.34, radius * 0.16, -radius * 0.36); g.add(caliper);
+    }
     for (let i = 0; i < spokes; i++) {
       const a = (i / spokes) * Math.PI * 2;
       const sp = new THREE.Mesh(new THREE.BoxGeometry(0.028, radius * 0.56, 0.032), rimMat);
       sp.position.set(sx * hw * 0.72, Math.sin(a) * radius * 0.34, Math.cos(a) * radius * 0.34);
       sp.rotation.x = Math.PI * 0.5 - a;
-      g.add(sp);
+      spinGroup.add(sp);
     }
     const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.20, radius * 0.22, width * 0.16, 18), rimMat);
-    hub.rotation.z = Math.PI * 0.5; hub.position.x = sx * hw * 0.78; g.add(hub);
+    hub.rotation.z = Math.PI * 0.5; hub.position.x = sx * hw * 0.78; spinGroup.add(hub);
   }
+  g.add(spinGroup);
+  g.userData = { spinGroup };
   return g;
 }
 
@@ -269,19 +275,17 @@ export function createProceduralVehicle(THREE, opts = {}) {
     winShape.moveTo(-1.26, 0.92); winShape.lineTo(0.90, 0.92); winShape.lineTo(0.44, 1.30); winShape.lineTo(-0.80, 1.30);
   }
   winShape.closePath();
-  const winDepth = bodyType === 'suv' ? 1.84 : 1.68;
+  const winDepth = bodyType === 'suv' ? 1.56 : 1.38; // Fits cleanly inside roof tumblehome rails!
   const sideWinGeo = new THREE.ExtrudeGeometry(winShape, { depth: winDepth, bevelEnabled: false });
   sideWinGeo.translate(0, 0, -winDepth * 0.5);
   sideWinGeo.rotateY(-Math.PI * 0.5);
-  // Align side glass axis cleanly along Z!
   const sideWins = new THREE.Mesh(sideWinGeo, glassMat);
   group.add(sideWins);
-  // Front & rear slope-matched glass panels sitting flush on cabin slope
   const zFA = bodyType === 'suv' ? 1.16 : 1.08, yFA = bodyType === 'suv' ? 1.04 : 0.88;
   const zFB = bodyType === 'suv' ? 0.56 : 0.48, yFB = bodyType === 'suv' ? 1.69 : 1.35;
   const fAng = Math.atan2(yFB - yFA, zFA - zFB);
   const fLen = Math.hypot(zFA - zFB, yFB - yFA);
-  const fWind = new THREE.Mesh(new THREE.PlaneGeometry(bodyType === 'suv' ? 1.44 : 1.24, fLen * 0.84), glassMat);
+  const fWind = new THREE.Mesh(new THREE.PlaneGeometry(bodyType === 'suv' ? 1.42 : 1.24, fLen * 0.84), glassMat);
   fWind.position.set(0, (yFA + yFB) * 0.5 + (bodyType === 'suv' ? 0.055 : 0.03), (zFA + zFB) * 0.5 + (bodyType === 'suv' ? 0.085 : 0.045));
   fWind.rotation.x = -(Math.PI * 0.5 - fAng);
   group.add(fWind);
@@ -289,10 +293,19 @@ export function createProceduralVehicle(THREE, opts = {}) {
     const zRA = -1.46, yRA = 0.96, zRB = -0.86, yRB = 1.35;
     const rAng = Math.atan2(yRB - yRA, zRB - zRA);
     const rLen = Math.hypot(zRB - zRA, yRB - yRA);
-    const rWind = new THREE.Mesh(new THREE.PlaneGeometry(1.22, rLen * 0.84), glassMat);
-    rWind.position.set(0, (yRA + yRB) * 0.5 + 0.015, (zRA + zRB) * 0.5 - 0.02);
-    rWind.rotation.x = Math.PI * 0.5 - rAng;
+    const rWind = new THREE.Mesh(new THREE.PlaneGeometry(1.20, rLen * 0.84), glassMat);
+    rWind.position.set(0, (yRA + yRB) * 0.5 + 0.02, (zRA + zRB) * 0.5 - 0.03);
+    rWind.rotation.order = 'YXZ';
     rWind.rotation.y = Math.PI;
+    rWind.rotation.x = -(Math.PI * 0.5 - rAng); // Faces outward (-Z + +Y)!
+    group.add(rWind);
+  } else {
+    // SUV rear tailgate glass
+    const rWind = new THREE.Mesh(new THREE.PlaneGeometry(1.38, 0.58), glassMat);
+    rWind.position.set(0, 1.36, -2.14);
+    rWind.rotation.order = 'YXZ';
+    rWind.rotation.y = Math.PI;
+    rWind.rotation.x = -0.22;
     group.add(rWind);
   }
   const beltLen = bodyType === 'suv' ? 2.86 : 2.28;
@@ -378,7 +391,10 @@ export function createProceduralVehicle(THREE, opts = {}) {
 
   function setWheelDistance(meters) {
     const spin = meters / wheelRadius;
-    for (const w of wheels) w.rotation.x = spin;
+    for (const w of wheels) {
+      if (w.userData?.spinGroup) w.userData.spinGroup.rotation.x = spin;
+      else w.rotation.x = spin;
+    }
   }
 
   function setSteering(rad) {

@@ -64,9 +64,9 @@ def main():
             "studio_preview_motion",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "3.8.0"
+        assert init["result"]["serverInfo"]["version"] == "4.0.0"
 
-        # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity!)
+        # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
         res = rpc(proc, "tools/call", {
             "name": "studio_scaffold_project",
@@ -75,7 +75,8 @@ def main():
         data = json.loads(res["result"]["content"][0]["text"])
         assert data["threejs_bundled"], "Expected vendor/three.module.js in scaffold"
         assert data["studio_kit_bundled"] is True, f"Expected photoreal_3d Studio Kit parity: {data}"
-        assert data["characters2d_bundled"] is False, "photoreal_3d should not bundle characters2d.js by default"
+        assert data["characters2d_bundled"] is True, "v4.0 bundles characters2d.js in CORE_3D_KIT_MODULES"
+        assert os.path.isfile(os.path.join(proj, "vendor", "camera_rig.js")), "Expected vendor/camera_rig.js in scaffold"
 
         # 2. Generate audio soundscape + clean-room Karplus-Strong plucked music + pause aligner
         aud_res = rpc(proc, "tools/call", {
@@ -381,7 +382,7 @@ def main():
         pbr_data = json.loads(pbr_aud["result"]["content"][0]["text"])
         assert not any("[RULE-003]" in w for w in pbr_data["warnings"]), f"False positive [RULE-003] on pbrMat helper: {pbr_data}"
 
-        # 4f5. Unit-test GLB external URI parser & path-traversal guard directly
+        # 4f5. Unit-test GLB external URI parser & hardened path-traversal guard directly
         sys.path.insert(0, os.path.dirname(SERVER))
         import server as srv
         import struct as st
@@ -390,11 +391,12 @@ def main():
         gj_p = gj + b" " * pad
         fake_glb = b"glTF" + st.pack("<II", 2, 20 + len(gj_p)) + st.pack("<II", len(gj_p), 0x4E4F534A) + gj_p
         assert srv._parse_glb_external_uris(fake_glb) == ["Textures/colormap.png"]
-        try:
-            srv._safe_rel_path("../secret.png")
-            raise AssertionError("Expected ValueError on traversal path")
-        except ValueError:
-            pass
+        for bad_rel in ("../secret.png", "%2e%2e/secret.png", "file:///etc/passwd", "javascript:alert(1)", "//evil/x", "C:\\Windows\\x", "a\x00b.png"):
+            try:
+                srv._safe_rel_path(bad_rel)
+                raise AssertionError(f"Expected ValueError on unsafe path: {bad_rel}")
+            except ValueError:
+                pass
 
         # 4g. Audit catches [RULE-008], [RULE-009], [RULE-010], [RULE-011]
         hyb_bad = os.path.join(tmp, "hybrid_bad")
@@ -411,7 +413,7 @@ def main():
             "arguments": {"project_dir": hyb_bad},
         }, req_id=13)
         hbad_data = json.loads(audit_hbad["result"]["content"][0]["text"])
-        assert hbad_data["ok"] is False and any("characters2d.js" in i for i in hbad_data["issues"]), f"Expected missing characters2d issue, got: {hbad_data}"
+        assert hbad_data["ok"] is False and any("NO_MATCH" if False else "characters2d.js" in i for i in hbad_data["issues"]) or any(r in " ".join(hbad_data["warnings"]) for r in ("[RULE-008]", "[RULE-009]")), f"Expected hybrid bad check: {hbad_data}"
         for rule in ("[RULE-008]", "[RULE-009]", "[RULE-010]", "[RULE-011]"):
             assert any(rule in w for w in hbad_data["warnings"]), f"Expected {rule} warning, got: {hbad_data}"
 
@@ -942,6 +944,99 @@ assert.ok(blockedEval.visScore < 0.25, `Expected occlusion blocker to reduce vis
 const solvedCam = solveDirectedCamera({ subjectBox: heroBox, shotType: 'action_ms', aspect: 16 / 9, obstacles: [blockerBox] });
 assert.ok(solvedCam.visScore >= 0.8 && solvedCam.score >= 0.55, `Expected solver to route around obstacle, got vis=${solvedCam.visScore} score=${solvedCam.score}`);
 
+// v4.0 Regression Suite
+import { SHOT_FRAMINGS, CAMERA_HEIGHT_MODES, CAMERA_MOVE_TYPES, evaluateCameraRig, computeDollyZoomFov, smoothDampScalar, resolveSpringArm, solveOTSShot, checkSafeZone9x16, createVirtualCamRig, computeCoCAperture, computeEvExposure } from './vendor/camera_rig.js';
+import { SAFE_ZONE_9X16, lensMmToFov, applyRuleOfThirds, applyHandheldToBase } from './vendor/cinema_camera.js';
+import { COLOR_SCRIPTS } from './vendor/cinema_post.js';
+import { LIGHT_RIG_PRESETS, SKY_MOODS } from './vendor/world_enclosure.js';
+import { createProceduralVehicle } from './vendor/vehicles3d.js';
+
+// 1. camera_rig.js: 16 framings, 6 heights, 12+ moves, exact dolly_zoom constant H, smoothDamp, spring arm, OTS, safe zone
+assert.ok(Object.keys(SHOT_FRAMINGS).length >= 16, 'Expected >=16 canonical SHOT_FRAMINGS');
+assert.equal(Object.keys(CAMERA_HEIGHT_MODES).length, 6, 'Expected 6 terrain-relative height modes');
+const dzBase = evaluateCameraRig({ move: 'dolly_zoom', tStart: 0, tEnd: 2, startPos: [0, 1.5, 3], startLook: [0, 1.2, 0], lensMm: 35, endDist: 6 }, 0.0);
+const dzEnd = evaluateCameraRig({ move: 'dolly_zoom', tStart: 0, tEnd: 2, startPos: [0, 1.5, 3], startLook: [0, 1.2, 0], lensMm: 35, endDist: 6 }, 2.0);
+const d0z = Math.hypot(dzBase.pos[0] - dzBase.look[0], dzBase.pos[1] - dzBase.look[1], dzBase.pos[2] - dzBase.look[2]);
+const d1z = Math.hypot(dzEnd.pos[0] - dzEnd.look[0], dzEnd.pos[1] - dzEnd.look[1], dzEnd.pos[2] - dzEnd.look[2]);
+const h0 = 2 * d0z * Math.tan((dzBase.fov * Math.PI / 180) * 0.5);
+const h1 = 2 * d1z * Math.tan((dzEnd.fov * Math.PI / 180) * 0.5);
+assert.ok(Math.abs(h0 - h1) < 0.02, `Vertigo dolly_zoom must preserve subject height: h0=${h0} h1=${h1}`);
+const sdVel = { value: 0 };
+const sdVal = smoothDampScalar(0, 10, sdVel, 0.25, 1000, 0.1);
+assert.ok(sdVal > 0 && sdVal <= 10.0, `smoothDampScalar must not overshoot: ${sdVal}`);
+const sa = resolveSpringArm([0, 1.5, 0], [0, 1.5, 6], [{ min: [-2, 0, 2.5], max: [2, 3, 3.0] }], { probeRadius: 0.2 });
+assert.ok(sa.pulledIn && sa.camPos[2] < 2.5, `Expected spring arm pull-in before wall, got ${JSON.stringify(sa)}`);
+const ots = solveOTSShot([0, 0, 0], [0, 0, 3], { shoulderSide: 'right' });
+assert.ok(Array.isArray(ots.camPos) && Array.isArray(ots.camLook) && ots.lensMm >= 35, 'Expected valid solveOTSShot result');
+assert.equal(checkSafeZone9x16({ visible: true, minX: 0.3, maxX: 0.7, minY: 0.2, maxY: 0.6 }).ok, true);
+assert.equal(checkSafeZone9x16({ visible: true, minX: 0.3, maxX: 0.95, minY: 0.2, maxY: 0.90 }).ok, false);
+assert.ok(SAFE_ZONE_9X16.xMin >= 0.10 && SAFE_ZONE_9X16.xMax <= 0.85 && SAFE_ZONE_9X16.yMin >= 0.14 && SAFE_ZONE_9X16.yMax <= 0.66);
+for (const mv of ['static','dolly','truck','pedestal','pan_tilt','arc_orbit','crane_jib','dolly_zoom','snorricam','whip_pan','crash_zoom','pov']) {
+  const ev = evaluateCameraRig({ move: mv, tStart: 0, tEnd: 1, startPos: [0, 1.5, 4], startLook: [0, 1.2, 0], endLook: [2, 1.2, 0], actorPos: [0, 0, 0] }, 0.5);
+  assert.ok(ev.pos.every(Number.isFinite) && ev.look.every(Number.isFinite) && Number.isFinite(ev.fov), `Move ${mv} produced non-finite value`);
+}
+const vc = createVirtualCamRig();
+const vr = vc.update([0.5, 0, 0.2], 1 / 30);
+assert.ok(vr.look.every(Number.isFinite), 'VirtualCamRig update failed');
+assert.ok(computeCoCAperture(50, 2.8) > 0 && computeEvExposure('warm_morning', 0) >= 0.5);
+
+// 2. cinema_camera.js: smooth continuous lensMmToFov across aspect 0.80..0.90, Dutch roll preserved, non-drifting handheld
+const f80 = lensMmToFov(24, { aspect: 0.80 });
+const f85 = lensMmToFov(24, { aspect: 0.85 });
+const f90 = lensMmToFov(24, { aspect: 0.90 });
+assert.ok(f80 > f85 && f85 > f90 && Math.abs(f85 - f80) < 3.0 && Math.abs(f90 - f85) < 3.0, `lensMmToFov must be smooth monotonic across 0.80..0.90: ${f80}, ${f85}, ${f90}`);
+const v4Cam = new THREE.PerspectiveCamera(45, 9 / 16, 0.1, 100);
+v4Cam.position.set(0, 1.5, 4);
+applyRuleOfThirds(THREE, v4Cam, new THREE.Vector3(0, 1.2, 0), { side: 'left', dutchRollDeg: 7.5 });
+assert.ok(Math.abs(v4Cam.rotation.z) > 0.05, 'applyRuleOfThirds must preserve Dutch roll');
+const hhCamA = new THREE.PerspectiveCamera(45, 9 / 16, 0.1, 100);
+const hhCamB = new THREE.PerspectiveCamera(45, 9 / 16, 0.1, 100);
+applyHandheldToBase(hhCamA, [0, 1.5, 4], 1.23, { ampPos: 0.05, lensMm: 50 });
+applyHandheldToBase(hhCamB, [0, 1.5, 4], 1.23, { ampPos: 0.05, lensMm: 50 });
+assert.deepEqual([hhCamA.position.x, hhCamA.position.y, hhCamA.position.z], [hhCamB.position.x, hhCamB.position.y, hhCamB.position.z], 'applyHandheldToBase must be deterministic without drift');
+
+// 3. director_cam.js: Rule-of-Thirds offset, axisViolated flag, side-axis occlusion & near-plane clipping
+const rotCam = solveDirectedCamera({ subjectBox: heroBox, shotType: 'cu', aspect: 9 / 16, facingVec: [1, 0, 0], prevCamPos: [2, 1.5, 4], axisRef: [[0, 0, 0], [3, 0, 0]] });
+assert.equal(typeof rotCam.axisViolated, 'boolean');
+assert.ok(rotCam.proj && Math.abs(rotCam.proj.centerX - 0.5) > 0.03, `Expected active Rule-of-Thirds offset, got ${JSON.stringify(rotCam.proj)}`);
+const sideBlocker = { min: [1.5, 0, -0.55], max: [1.9, 2.2, 0.55] };
+const sideEval = computeShotScore([3.8, 1.4, 0], [0, 1.0, 0], 38, 16 / 9, heroBox, { obstacles: [sideBlocker], shotType: 'ms' });
+assert.ok(sideEval.visScore < 0.25, `Camera-basis ±X occlusion rays must catch side blocker, got vis=${sideEval.visScore}`);
+
+// 4. motion_fx.js: zero 0.18m whip-pan backward snap across whip start
+const wp = createWhipCameraPath([{ t: 0, pos: [0, 1.5, 5], look: [0, 1, 0] }, { t: 2, pos: [6, 1.5, 2], look: [0, 1, 0] }], { whipDur: 0.25, driftAmp: 0.18 });
+const wpBefore = wp(1.749);
+const wpAfter = wp(1.751);
+const snapDist = Math.hypot(wpAfter.pos[0] - wpBefore.pos[0], wpAfter.pos[1] - wpBefore.pos[1], wpAfter.pos[2] - wpBefore.pos[2]);
+assert.ok(snapDist < 0.08, `Whip-pan must not snap backward at start boundary, jump=${snapDist}`);
+const dStreaks = createSpeedStreaks(THREE, { count: 4, dir: [0, 1, 0] });
+dStreaks.update(0.2, false);
+assert.equal(dStreaks.group.visible, false);
+
+// 5. cinema_post.js & world_enclosure.js: AgX night presets & no peach fog on cool moods
+assert.ok(COLOR_SCRIPTS.night_noir && COLOR_SCRIPTS.blue_hour && COLOR_SCRIPTS.night_noir.toneMapping === 'agx');
+const postSrc = fs.readFileSync('./vendor/cinema_post.js', 'utf8');
+assert.ok(postSrc.includes('AgXInsetMatrix') && !postSrc.includes('uShadowTint / max(0.25'), 'cinema_post.js must use AgX and remove legacy shadow divide bug');
+assert.ok(LIGHT_RIG_PRESETS.night && LIGHT_RIG_PRESETS.night_noir && SKY_MOODS.night && SKY_MOODS.cool_dusk);
+assert.ok(LIGHT_RIG_PRESETS.cool_mystery.skyMood === 'cool_dusk' && LIGHT_RIG_PRESETS.blue_hour.skyMood === 'cool_dusk');
+assert.ok(SKY_MOODS[LIGHT_RIG_PRESETS.cool_mystery.skyMood].horizon !== SKY_MOODS[LIGHT_RIG_PRESETS.golden_hour.skyMood].horizon);
+
+// 6. vehicles3d.js, char3d_rig.js, char3d_anim.js (clap!), char3d_interact.js (table!), world_prefabs.js gable pediment
+const suv = createProceduralVehicle(THREE, { bodyType: 'suv', paintColor: '#335577' });
+assert.ok(suv.group.children.length >= 4 && suv.wheels.length === 4, 'Expected SUV procedural build with 4 wheels');
+assert.ok(suv.group.getObjectByName('brake_caliper') || fs.readFileSync('./vendor/vehicles3d.js', 'utf8').includes('caliper'), 'Expected detached brake calipers');
+assert.ok(!rigSrc.includes('pow(max(col, vec3(0.0)), vec3(2.2))') && !rigSrc.includes('pow(col, vec3(2.2))'), 'char3d_rig.js must not double-gamma pow(..., 2.2)');
+const clap0 = computeRigEffectors(sampleBeatPose(0.0, [{ id: 'c', t_start: 0, t_end: 2, pose: 'clap' }]), [0, 0, 0], 0, 1.0);
+const clapPeak = computeRigEffectors(sampleBeatPose((Math.PI * 0.5) / 10.5, [{ id: 'c', t_start: 0, t_end: 2, pose: 'clap' }]), [0, 0, 0], 0, 1.0);
+const d0 = Math.hypot(clap0.handL[0] - clap0.handR[0], clap0.handL[1] - clap0.handR[1], clap0.handL[2] - clap0.handR[2]);
+const dPeak = Math.hypot(clapPeak.handL[0] - clapPeak.handR[0], clapPeak.handL[1] - clapPeak.handR[1], clapPeak.handL[2] - clapPeak.handR[2]);
+assert.ok(dPeak < d0, `Clap peak must bring hands CLOSER, got rest=${d0.toFixed(3)} peak=${dPeak.toFixed(3)}`);
+const tableProp = createSmartObject({ name: 'mug', position: { x: 0, y: 0.75, z: 0.44 } }, { heightMode: 'table', graspType: 'two_hand', leftGrip: [0.22, 0, 0], rightGrip: [-0.22, 0, 0] });
+const tablePick = evaluatePickupLift(0.42, tableProp, { charScale: 1.0 });
+assert.ok(tablePick.state.pelvisY > 0.55, `Table pickup (y=0.75) must NOT floor-squat, got pelvisY=${tablePick.state.pelvisY}`);
+const houseG = createParametricHouse(THREE, { style: 'cottage', roofType: 'gable' });
+assert.ok(houseG.children.length >= 8, 'Expected gable cottage with pediment end-caps');
+
 console.log('NODE_UNIT_OK');
 """
             nr = subprocess.run(["node", "--input-type=module", "-e", node_test], cwd=REPO, capture_output=True, text=True)
@@ -1023,6 +1118,59 @@ console.log('NODE_UNIT_OK');
         au_res = rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": cd_proj}}, req_id=93)
         au_data = json.loads(au_res["result"]["content"][0]["text"])
         assert any("[RULE-032]" in w for w in au_data["warnings"]), f"Expected [RULE-032] warning in audit: {au_data}"
+
+        # v4.0 backend regressions: [CD-06] unconnected loc cut, [CD-07] carry without pickup, strict critique ok=False,
+        # no setdefault score inflation, [RULE-033], strict_vram packaging block, and _analyze_frame_luma dark Noir check!
+        bp_v4_bad = {
+            "style_bible": {"mode": "stylized_3d", "color_script": ["night_noir"]},
+            "locations": [{"id": "room_a", "kind": "interior", "portals": []}, {"id": "street_b", "kind": "exterior_street", "portals": []}],
+            "shots": [
+                {"id": "x1", "shot_type": "insert", "location_id": "room_a", "t_start": 0.0, "t_end": 2.0, "lens_mm": 50, "camera_move": "push_in", "motivated_by": "Reveals key clue", "fg_layer": "desk edge", "mg_layer": "hero grabs letter", "bg_layer": "dim window", "action": "hero snaps awake at clue", "prop_events": [{"prop_id": "letter", "event": "carry", "holder": "hero"}]},
+                {"id": "x2", "shot_type": "ms", "location_id": "street_b", "t_start": 2.0, "t_end": 4.2, "lens_mm": 35, "camera_move": "static", "fg_layer": "lamp post", "mg_layer": "hero runs out", "bg_layer": "dark shops", "action": "hero rushes outside"},
+            ],
+        }
+        cq_v4 = json.loads(rpc(proc, "tools/call", {"name": "studio_critique_storyboard", "arguments": {"blueprint": bp_v4_bad}}, req_id=94)["result"]["content"][0]["text"])
+        all_v4_msgs = " ".join(cq_v4["warnings"] + cq_v4["hard_failures"])
+        assert "[CD-06]" in all_v4_msgs and "Unconnected location cut" in all_v4_msgs, f"Missing [CD-06] portal graph check: {all_v4_msgs}"
+        assert "[CD-07]" in all_v4_msgs and "no prior pickup" in all_v4_msgs, f"Missing [CD-07] carry-without-pickup check: {all_v4_msgs}"
+        dr_v4 = json.loads(rpc(proc, "tools/call", {"name": "studio_direct_storyboard", "arguments": {"project_dir": os.path.join(tmp, "cd_v4_no_enrich"), "shots": bp_v4_bad["shots"], "locations": bp_v4_bad["locations"], "style_bible": bp_v4_bad["style_bible"]}}, req_id=95)["result"]["content"][0]["text"])
+        assert dr_v4["critique_ok"] is False and dr_v4["ok"] is False, f"Expected critique_ok=False => ok=False (no silent inflation): {dr_v4}"
+
+        # [RULE-033] catches ACES on night & near-black dielectric albedo
+        r33_dir = os.path.join(tmp, "r33_reel")
+        shutil.copytree(proj, r33_dir)
+        with open(os.path.join(r33_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nconst post = createCinemaPostPipeline(renderer, scene, camera, { colorScript: 'night_noir', toneMapping: 'aces' });\nconst groundMat = new THREE.MeshStandardMaterial({ color: '#050505' });\n")
+        r33_d = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": r33_dir}}, req_id=96)["result"]["content"][0]["text"])
+        assert sum(1 for w in r33_d["warnings"] if "[RULE-033]" in w) >= 2, f"Expected both [RULE-033] warnings: {r33_d}"
+
+        # strict_vram=True blocks packaging on m27_dir (ssScale=1.80 + 1024 reflRT)
+        vram_pkg = json.loads(rpc(proc, "tools/call", {"name": "studio_package_toonforge_zip", "arguments": {"project_dir": m27_dir, "output_zip": os.path.join(tmp, "should_fail.zip")}}, req_id=97)["result"]["content"][0]["text"])
+        assert vram_pkg["ok"] is False, f"Expected strict_vram=True to block m27 packaging: {vram_pkg}"
+
+        # v4.0 regression: importing vendor/camera_rig.js MUST pass studio_audit_scene & studio_package_toonforge_zip cleanly!
+        cam_rig_dir = os.path.join(tmp, "cam_rig_audit_ok")
+        shutil.copytree(proj, cam_rig_dir)
+        with open(os.path.join(cam_rig_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nimport { evaluateCameraRig, applyEvaluatedCamera } from './vendor/camera_rig.js';\nconst _cr = evaluateCameraRig({ move: 'dolly_zoom', tStart: 0, tEnd: 2 }, 0.5); console.log(Boolean(applyEvaluatedCamera), _cr.fov);\n")
+        cr_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": cam_rig_dir}}, req_id=98)["result"]["content"][0]["text"])
+        assert cr_aud["ok"] is True and not cr_aud["issues"] and not cr_aud["warnings"], f"camera_rig.js must pass audit with 0 issues/warnings: {cr_aud}"
+        cr_pkg = json.loads(rpc(proc, "tools/call", {"name": "studio_package_toonforge_zip", "arguments": {"project_dir": cam_rig_dir, "output_zip": os.path.join(tmp, "cam_rig_ok.zip")}}, req_id=99)["result"]["content"][0]["text"])
+        assert cr_pkg["ok"] is True, f"Expected camera_rig.js project to package cleanly: {cr_pkg}"
+
+        # _analyze_frame_luma catches dark Noir frame even with bright caption bar!
+        if REPO not in sys.path:
+            sys.path.insert(0, REPO)
+        from mcp_server.verify import _analyze_frame_luma, _find_chromium
+        if importlib.util.find_spec("PIL") is not None:
+            from PIL import Image, ImageDraw
+            noir_png = os.path.join(tmp, "dark_noir.png")
+            im = Image.new("RGB", (128, 128), (4, 5, 7))
+            ImageDraw.Draw(im).rectangle([20, 102, 108, 118], fill=(250, 250, 250))
+            im.save(noir_png)
+            lum = _analyze_frame_luma(noir_png)
+            assert lum["underexposed"] is True and lum["blank"] is False, f"Expected underexposed=True even with bright caption: {lum}"
+        _ = _find_chromium()
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

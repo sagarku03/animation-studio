@@ -3,7 +3,7 @@
 import json
 import os
 
-from .common import VALID_COMPOSITIONS, VALID_SHOT_TYPES, VALID_STYLE_BIBLE_MODES
+from .common import VALID_CAMERA_HEIGHTS, VALID_CAMERA_MOVES, VALID_COMPOSITIONS, VALID_SHOT_TYPES, VALID_STYLE_BIBLE_MODES
 
 
 def compute_cast_signature(ch: dict) -> str:
@@ -77,7 +77,15 @@ def tool_plan_film_storyboard(args: dict) -> dict:
         else:
             if prev_end >= 0 and t0 < prev_end - 0.05:
                 warnings.append(f"Shot {idx}: overlaps previous shot ({t0} < {prev_end}).")
+            elif prev_end >= 0 and t0 > prev_end + 0.15:
+                warnings.append(f"Shot {idx}: timeline gap after previous shot ({prev_end} -> {t0}).")
             prev_end = t1
+        ch = sh.get("camera_height")
+        if ch and str(ch).lower() not in VALID_CAMERA_HEIGHTS:
+            warnings.append(f"Shot {idx}: unrecognized camera_height={ch!r} (valid: {sorted(VALID_CAMERA_HEIGHTS)}).")
+        cmv = sh.get("camera_move")
+        if cmv and str(cmv).lower() not in VALID_CAMERA_MOVES:
+            warnings.append(f"Shot {idx}: unrecognized camera_move={cmv!r} (valid: {sorted(VALID_CAMERA_MOVES)}).")
         if not isinstance(sh.get("lens_mm"), (int, float)) or sh.get("lens_mm") <= 0:
             warnings.append(f"Shot {idx}: specify positive lens_mm (e.g. 24, 35, 50, 85).")
         for layer in ("fg_layer", "mg_layer", "bg_layer", "action"):

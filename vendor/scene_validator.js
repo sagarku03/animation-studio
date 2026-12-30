@@ -59,9 +59,10 @@ export function createSceneValidator(THREE, opts = {}) {
       obj.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(obj);
       if (box.isEmpty()) continue;
-      const origin = new THREE.Vector3((box.min.x + box.max.x) * 0.5, box.min.y + 0.5, (box.min.z + box.max.z) * 0.5);
+      // Raycast from top of object downward so sunken objects (> 0.5m below floor) report SUNKEN_OBJECT instead of FLOATING_OBJECT!
+      const origin = new THREE.Vector3((box.min.x + box.max.x) * 0.5, box.max.y - 0.05, (box.min.z + box.max.z) * 0.5);
       raycaster.set(origin, down);
-      raycaster.far = 10.0;
+      raycaster.far = Math.max(10.0, (box.max.y - box.min.y) + 6.0);
       const hits = raycaster.intersectObjects(groundMeshes, true);
       if (!hits.length) {
         errors.push({ type: 'FLOATING_OBJECT', object: obj.name || 'actor', message: 'No ground surface beneath object.' });
@@ -103,17 +104,88 @@ export function createSceneValidator(THREE, opts = {}) {
 
   function checkFrustumCoverage(camera, heroes = [], errors = []) {
     camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+    const frustum = new THREE.Frustum();
+    const vp = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(vp);
     const proj = new THREE.Vector3();
     for (const h of heroes) {
       h.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(h);
-      const c = box.getCenter(proj).project(camera);
-      if (c.z > 1 || c.x < -1.0 || c.x > 1.0 || c.y < -1.0 || c.y > 1.0) {
+      if (box.isEmpty()) continue;
+      if (!frustum.intersectsBox(box)) {
+        const c = box.getCenter(proj).project(camera);
         errors.push({
           type: 'HERO_OUT_OF_FRAME',
           object: h.name || 'hero',
           ndc: [Number(c.x.toFixed(2)), Number(c.y.toFixed(2)), Number(c.z.toFixed(2))],
-          message: `${h.name || 'hero'} center projected outside camera frustum.`,
+          message: `${h.name || 'hero'} bounding box is completely outside camera frustum.`,
+        });
+        continue;
+      }
+      const c = box.getCenter(proj).project(camera);
+      if (c.z < -1.0 || c.z > 1.0 || c.x < -1.05 || c.x > 1.05 || c.y < -1.05 || c.y > 1.05) {
+        errors.push({
+          type: 'HERO_OUT_OF_FRAME',
+          object: h.name || 'hero',
+          ndc: [Number(c.x.toFixed(2)), Number(c.y.toFixed(2)), Number(c.z.toFixed(2))],
+          message: `${h.name || 'hero'} center projected outside camera frustum (or behind camera).`,
+        });
+      }
+    }
+    return errors;
+  }
+
+  function checkExposureAndLuma(canvas, errors = []) {
+    const w = canvas.width, h = canvas.height;
+    if (!w || !h) return { meanY: -1, crushedPct: -1, clippedPct: -1 };
+    const sample = document.createElement('canvas');
+    sample.width = 96; sample.height = 96;
+    const sctx = sample.getContext('2d');
+    sctx.drawImage(canvas, 0, 0, 96, 96);
+    const data = sctx.getImageData(0, 0, 96, 96).data;
+    let sumY = 0, crushed = 0, clipped = 0;
+    const total = 96 * 96;
+    for (let i = 0; i < data.length; i += 4) {
+      const y = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      sumY += y;
+      if (y <= 16) crushed++;
+      if (y >= 235) clipped++;
+    }
+    const meanY = sumY / total;
+    const crushedPct = (crushed / total) * 100;
+    const clippedPct = (clipped / total) * 100;
+    if (meanY < 24 || crushedPct > 68) {
+      errors.push({
+        type: 'UNDEREXPOSED_FRAME',
+        meanY: Number(meanY.toFixed(1)),
+        crushedPct: Number(crushedPct.toFixed(1)),
+        message: `Frame underexposed (meanY=${meanY.toFixed(1)}, crushed=${crushedPct.toFixed(1)}%) — check AgX exposure & rim lights.`,
+      });
+    } else if (clippedPct > 35) {
+      errors.push({
+        type: 'OVEREXPOSED_FRAME',
+        meanY: Number(meanY.toFixed(1)),
+        clippedPct: Number(clippedPct.toFixed(1)),
+        message: `Frame overexposed (clipped=${clippedPct.toFixed(1)}%).`,
+      });
+    }
+    return { meanY: Number(meanY.toFixed(1)), crushedPct: Number(crushedPct.toFixed(1)), clippedPct: Number(clippedPct.toFixed(1)) };
+  }
+
+  function checkCameraInsideSolids(camera, solids = [], errors = []) {
+    if (!camera || !solids.length) return errors;
+    camera.updateMatrixWorld(true);
+    const p = camera.position;
+    const b = new THREE.Box3();
+    for (const s of solids) {
+      s.updateMatrixWorld(true);
+      b.setFromObject(s);
+      if (!b.isEmpty() && b.containsPoint(p)) {
+        errors.push({
+          type: 'CAMERA_INSIDE_SOLID',
+          object: s.name || 'solid',
+          message: `Camera [${p.x.toFixed(2)}, ${p.y.toFixed(2)}, ${p.z.toFixed(2)}] is inside '${s.name || 'solid'}'.`,
         });
       }
     }
@@ -300,13 +372,18 @@ export function createSceneValidator(THREE, opts = {}) {
       else checkCollisions(actors, solids, 0.06, errors);
     }
     if (camera && heroes.length) checkFrustumCoverage(camera, heroes, errors);
+    if (camera && solids.length) checkCameraInsideSolids(camera, solids, errors);
     if (timeProps.length) checkTimePhysics(timeProps, errors);
-    if (stageCanvas) checkVoidRatio(stageCanvas, 0.72, errors);
+    let lumaStats = null;
+    if (stageCanvas) {
+      checkVoidRatio(stageCanvas, 0.72, errors);
+      lumaStats = checkExposureAndLuma(stageCanvas, errors);
+    }
     if (checkComposition || shots.length || compositionSamples.length) {
       checkCompositionQuality({ camera, heroes, samples: compositionSamples, shots }, errors);
     }
     if (scene) checkStyleCohesion(scene, { hasColorGrade }, errors);
-    return { ok: errors.length === 0, errorCount: errors.length, errors };
+    return { ok: errors.length === 0, errorCount: errors.length, errors, lumaStats };
   }
 
   // Exact sphere-capsule-vs-triangle penetration check (Ericson closest-point barycentric projection, zero per-tri alloc)
@@ -392,6 +469,8 @@ export function createSceneValidator(THREE, opts = {}) {
     checkCollisions,
     checkTriangleCollisions,
     checkFrustumCoverage,
+    checkExposureAndLuma,
+    checkCameraInsideSolids,
     checkTimePhysics,
     checkVoidRatio,
     checkCompositionQuality,

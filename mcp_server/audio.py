@@ -273,7 +273,32 @@ def tool_align_voice_pauses(args: dict) -> dict:
     else:
         with wave.open(audio_path, "rb") as wf:
             sr = wf.getframerate()
-            raw_bytes = wf.readframes(wf.getnframes())
+            ch = wf.getnchannels()
+            sw = wf.getsampwidth()
+            raw_frames = wf.readframes(wf.getnframes())
+        if sw == 2 and ch == 1:
+            raw_bytes = raw_frames
+        elif sw == 2 and ch > 1:
+            vals = struct.unpack(f"<{len(raw_frames) // 2}h", raw_frames)
+            mono = [int(sum(vals[i : i + ch]) / ch) for i in range(0, len(vals) - ch + 1, ch)]
+            raw_bytes = struct.pack(f"<{len(mono)}h", *mono)
+        elif sw == 1:
+            vals = [(b - 128) * 256 for b in raw_frames]
+            mono = [int(sum(vals[i : i + ch]) / ch) for i in range(0, len(vals) - ch + 1, ch)]
+            raw_bytes = struct.pack(f"<{len(mono)}h", *mono)
+        elif sw == 3:
+            step = 3 * ch
+            mono = []
+            for i in range(0, len(raw_frames) - step + 1, step):
+                acc = 0
+                for c_i in range(ch):
+                    off = i + c_i * 3
+                    v24 = int.from_bytes(raw_frames[off : off + 3], "little", signed=True)
+                    acc += v24 >> 8
+                mono.append(int(acc / ch))
+            raw_bytes = struct.pack(f"<{len(mono)}h", *mono)
+        else:
+            raise ValueError(f"Unsupported WAV sample width without ffmpeg: {sw} bytes.")
 
     n_samples = len(raw_bytes) // 2
     if n_samples < 160:
@@ -460,8 +485,8 @@ def tool_mix_audio_lufs(args: dict) -> dict:
     mix_labels = []
     if v_idx is not None and m_idx is not None:
         filters.append(f"[{v_idx}:a]aresample=48000,asplit=2[vo_main][vo_sc]")
-        filters.append(f"[{m_idx}:a]aresample=48000,volume={music_gain_db}dB[mus_pre]")
-        filters.append("[mus_pre][vo_sc]sidechaincompress=threshold=0.03:ratio=6:attack=15:release=260[mus_duck]")
+        filters.append(f"[{m_idx}:a]aresample=48000,volume={music_gain_db}dB,equalizer=f=2200:t=q:w=1.4:g=-3.0[mus_pre]")
+        filters.append("[mus_pre][vo_sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=450[mus_duck]")
         mix_labels.extend(["[vo_main]", "[mus_duck]"])
     elif v_idx is not None:
         filters.append(f"[{v_idx}:a]aresample=48000[vo_main]")
@@ -479,8 +504,8 @@ def tool_mix_audio_lufs(args: dict) -> dict:
         filters.append(f"{mix_labels[0]}loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]")
     else:
         filters.append(
-            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0,"
-            f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]"
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:dropout_transition=0:normalize=0,"
+            f"loudnorm=I={target_lufs}:TP=-1.0:LRA=11[aout]"
         )
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)

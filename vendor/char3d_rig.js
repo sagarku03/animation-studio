@@ -84,7 +84,8 @@ export function getSharedInkMaterial(inkHex = '#160434', thickness = 0.014) {
     fragmentShader: `
       uniform vec3 uInkColor;
       void main() {
-        gl_FragColor = vec4(pow(max(uInkColor, vec3(0.0)), vec3(2.2)) * 0.45, 1.0);
+        // Three.js r170 Color already converts hex -> linear; never double-gamma pow(..., 2.2)!
+        gl_FragColor = vec4(max(uInkColor, vec3(0.0)) * 0.72, 1.0);
       }
     `,
   });
@@ -151,7 +152,16 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
         vLocalY = position.y;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWPos = wp.xyz;
-        vWNorm = normalize(mat3(modelMatrix) * normal);
+        // Safe normal transform under non-uniform scaling (inverse-transpose of upper 3x3)
+        vec3 sx = modelMatrix[0].xyz;
+        vec3 sy = modelMatrix[1].xyz;
+        vec3 sz = modelMatrix[2].xyz;
+        mat3 invScaleM = mat3(
+          sx / max(1e-6, dot(sx, sx)),
+          sy / max(1e-6, dot(sy, sy)),
+          sz / max(1e-6, dot(sz, sz))
+        );
+        vWNorm = normalize(invScaleM * normal);
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -173,7 +183,8 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
       varying vec2 vUv;
       varying float vLocalY;
 
-      vec3 toLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+      // Three.js r170 uniforms (uLit/uMid/uShd/uRimCol) are ALREADY linear — skip double-gamma pow(..., 2.2)!
+      vec3 toLin(vec3 c) { return max(c, vec3(0.0)); }
 
       void main() {
         vec3 N = normalize(vWNorm);
@@ -334,7 +345,8 @@ function makeFaceTexture(expr = 'proud', inkHex = '#160434') {
     ctx.lineWidth = 22;
     ctx.beginPath();
     ctx.arc(cx - 74, cy + 10, 38, Math.PI * 1.12, Math.PI * 1.88);
-    ctx.moveTo(cx + 38, cy + 10);
+    ctx.stroke();
+    ctx.beginPath();
     ctx.arc(cx + 74, cy + 10, 38, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
     ctx.fillStyle = '#4e1240'; ctx.lineWidth = 12;

@@ -92,6 +92,21 @@ export function createParametricHouse(THREE, recipe = {}, opts = {}) {
       sl.castShadow = true;
       group.add(sl);
     }
+    // Close front & rear triangular gable pediments flush inside the roof slopes
+    const ridgeH = 0.85 + Math.tan(0.44) * (width * 0.25) - 0.06;
+    const pedShape = new THREE.Shape();
+    pedShape.moveTo(-width * 0.5, 0);
+    pedShape.lineTo(0, ridgeH);
+    pedShape.lineTo(width * 0.5, 0);
+    pedShape.closePath();
+    const pedGeo = new THREE.ExtrudeGeometry(pedShape, { depth: 0.22, bevelEnabled: false });
+    for (const sz of [-1, 1]) {
+      const ped = new THREE.Mesh(pedGeo, wMat);
+      ped.position.set(0, roofTopY - 0.02, sz > 0 ? depth * 0.5 - 0.24 : -depth * 0.5 + 0.02);
+      ped.castShadow = true;
+      ped.receiveShadow = true;
+      group.add(ped);
+    }
   } else {
     const cap = new THREE.Mesh(createRoundedBox(THREE, width + 0.32, roofType === 'parapet' ? 0.55 : 0.28, depth + 0.32, 0.04, 1), rMat);
     cap.position.y = roofTopY + (roofType === 'parapet' ? 0.275 : 0.14);

@@ -6,7 +6,6 @@ contact sheets using exact `char3d_rig.js` FK (`YXZ` pelvis/torso/head, `XZY` sh
 plus live distance/contact badges and PASS/FAIL diagnostics using NumPy/Pillow (zero GPU).
 """
 
-import json
 import math
 import os
 

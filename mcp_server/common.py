@@ -6,6 +6,7 @@ import json
 import os
 import struct
 import time
+import urllib.parse
 import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,11 +27,13 @@ THIRD_PARTY_VENDOR = frozenset({
 })
 
 CORE_3D_KIT_MODULES = (
+    "characters2d.js",
     "world_enclosure.js",
     "world_prefabs.js",
     "poisson_scatter.js",
     "vehicles3d.js",
     "cinema_camera.js",
+    "camera_rig.js",
     "director_cam.js",
     "cinema_post.js",
     "arch_kit.js",
@@ -51,7 +54,6 @@ CORE_3D_KIT_MODULES = (
 )
 
 STUDIO_KIT_MODULES = (
-    "characters2d.js",
     "character360.js",
     "face_anim_pack.js",
     "paper_doll_rig.js",
@@ -59,13 +61,23 @@ STUDIO_KIT_MODULES = (
 ) + CORE_3D_KIT_MODULES
 
 VALID_SHOT_TYPES = {
+    # 16 canonical cinematography framings
+    "ews", "ws", "fs", "mfs", "cowboy", "ms", "mcu", "cu", "ecu",
+    "insert", "cutaway", "two_shot", "three_shot", "ots", "dirty_single", "clean_single",
+    # 6 legacy v3.x aliases
     "establishing_ws",
     "action_ms",
-    "ots",
     "reaction_cu",
     "insert_ecu",
     "climax_low",
     "resolution_ws",
+}
+VALID_CAMERA_HEIGHTS = {"worm_eye", "low_hero", "eye_level", "shoulder", "high_vulnerable", "bird_eye"}
+VALID_CAMERA_MOVES = {
+    "static", "locked", "dolly", "push_in", "pull_back", "truck", "dolly_lateral",
+    "pedestal", "pan_tilt", "arc_orbit", "crane_jib", "drone_spline",
+    "dolly_zoom", "snorricam", "steadicam", "tracking", "whip_pan", "whip_push",
+    "crash_zoom", "micro_push", "pov",
 }
 VALID_STYLE_BIBLE_MODES = {"stylized_3d", "illustrated_25d", "photoreal_3d", "lowpoly_arcade"}
 VALID_COMPOSITIONS = {
@@ -77,7 +89,7 @@ VALID_COMPOSITIONS = {
 }
 KENNEY_API_ROOT = "https://api.github.com/repos/shorepine/kenney/contents/3d"
 KENNEY_RAW_ROOT = "https://raw.githubusercontent.com/shorepine/kenney/main/3d"
-USER_AGENT = "AnimationStudio-MCP/2.5 (https://github.com/sagarku03/animation-studio)"
+USER_AGENT = "AnimationStudio-MCP/4.0 (https://github.com/sagarku03/animation-studio)"
 
 
 def _cache_path(url: str, suffix: str = ".bin") -> str:
@@ -117,15 +129,30 @@ def _download(url: str, dst: str, use_cache: bool = True) -> int:
             out.write(blob)
             return len(blob)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        data = r.read()
-    with open(dst, "wb") as f:
+    data = None
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                data = r.read()
+            break
+        except Exception as exc:
+            last_err = exc
+            if attempt < 2:
+                time.sleep(0.4 * (2 ** attempt))
+    if data is None:
+        raise last_err
+    tmp_dst = dst + ".part"
+    with open(tmp_dst, "wb") as f:
         f.write(data)
+    os.replace(tmp_dst, dst)
     if cp and len(data) <= 8 * 1024 * 1024:
         try:
             os.makedirs(CACHE_DIR, exist_ok=True)
-            with open(cp, "wb") as f:
+            tmp_cp = cp + ".part"
+            with open(tmp_cp, "wb") as f:
                 f.write(data)
+            os.replace(tmp_cp, cp)
         except OSError:
             pass
     return len(data)
@@ -150,9 +177,17 @@ def _parallel_download(tasks: list, max_workers: int = 6, use_cache: bool = True
 
 
 def _safe_rel_path(rel: str) -> str:
-    norm = rel.replace("\\", "/").lstrip("/")
-    if not norm or ".." in norm.split("/") or norm.startswith(("http://", "https://", "data:")):
-        raise ValueError(f"Unsafe or unsupported relative asset URI: {rel!r}")
+    raw = urllib.parse.unquote(str(rel or "")).strip()
+    if "\x00" in raw:
+        raise ValueError(f"Null byte in asset URI: {rel!r}")
+    lower = raw.lower()
+    if lower.startswith(("http://", "https://", "data:", "file:", "javascript:", "//")):
+        raise ValueError(f"Unsafe or unsupported asset URI scheme: {rel!r}")
+    if len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha():
+        raise ValueError(f"Absolute drive path rejected: {rel!r}")
+    norm = raw.replace("\\", "/").lstrip("/")
+    if not norm or any(seg == ".." for seg in norm.split("/")):
+        raise ValueError(f"Unsafe path traversal in asset URI: {rel!r}")
     return norm
 
 

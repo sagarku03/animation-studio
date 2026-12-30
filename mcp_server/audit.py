@@ -118,13 +118,15 @@ def tool_audit_scene(args: dict) -> dict:
         warnings.append("Async TextureLoader detected without Promise.all / LoadingManager readiness wait before __toonforgeReady.")
     if re.search(r"rand\w*\([^)]*uTime", js):
         warnings.append("Temporal random noise uniform (uTime) found in fragment shader — can cause compression flicker.")
-    if re.search(r"HemisphereLight\([^)]*,\s*(?:0\.[7-9]|1\.\d+)", js):
+    if re.search(r"HemisphereLight\([^)]*,\s*(?:0\.[7-9]|1\.\d+)", js) and not re.search(r"['\"](?:night|night_noir|blue_hour|cool_mystery)['\"]", js):
         warnings.append("High HemisphereLight intensity (> 0.6) washes out directional sun shadows.")
+    elif re.search(r"HemisphereLight\([^)]*,\s*(?:0?\.[0-1]\d?|0(?:\.0+)?)\s*\)", js):
+        warnings.append("Very low HemisphereLight intensity (< 0.2) risks pitch-black unlit shadows.")
     if "WebGLRenderTarget" in js and "depthTexture" in js:
         if not any(k in js for k in ("samples", "ssScale", "supersample", "FXAA", "fxaa", "lumaEdge")):
             warnings.append(
                 "Offscreen WebGLRenderTarget + DepthTexture disables hardware MSAA (causing jagged diagonal lines); "
-                "use ssScale (1.75..2.0) supersampling and/or luma-based FXAA edge smoothing in post."
+                "use ssScale <= 1.25 supersampling (Android-safe cap per [RULE-027]) and/or luma-based FXAA edge smoothing in post."
             )
     if re.search(r"\bknee[LR]?\b", js) and re.search(r"\bankle[LR]?\b", js):
         if not re.search(r"ankle\w*\.rotation\.x\s*=", js):
@@ -461,6 +463,8 @@ def tool_audit_scene(args: dict) -> dict:
 
     # [RULE-032] Creative Director storyboard critique gate (anti-boring, hook, ASL, motivation, prop continuity)
     bp_path = os.path.join(project_dir, "director_blueprint.json")
+    strict_director = bool(args.get("strict_director", False))
+    strict_vram = bool(args.get("strict_vram", False))
     if os.path.isfile(bp_path):
         try:
             from .director import evaluate_storyboard_critique
@@ -469,12 +473,33 @@ def tool_audit_scene(args: dict) -> dict:
             if not cd_res["ok"]:
                 summary = f"score={cd_res['score']}/100 ({cd_res['grade']}), hard_failures={len(cd_res['hard_failures'])}"
                 first_hf = cd_res["hard_failures"][0] if cd_res["hard_failures"] else "below 80/100 threshold"
-                warnings.append(
+                msg = (
                     f"[RULE-032] Creative Director gate not passed ({summary}): {first_hf}. "
                     "Run studio_critique_storyboard() and patch flagged shots via creative_director_playbook.md."
                 )
+                if strict_director:
+                    issues.append(msg)
+                else:
+                    warnings.append(msg)
         except Exception as exc:
             warnings.append(f"[RULE-032] Could not evaluate director_blueprint.json: {exc}")
+
+    # [RULE-033] Night/Noir tone-mapping & measured PBR albedo floor (prevents black renders!)
+    if re.search(r"['\"](?:night|night_noir|blue_hour|cool_mystery)['\"]", js) and re.search(r"toneMapping\s*:\s*['\"]aces['\"]", js):
+        warnings.append(
+            "[RULE-033] Night/blue-hour scene uses ACES tone mapping (prone to shadow crush & blue->magenta hue shift) — "
+            "prefer toneMapping: 'agx' in createCinemaPostPipeline()."
+        )
+    if re.search(r"(?:ground|floor|asphalt|road|wall|plaster|wood|brick)\w*[\s\S]{0,160}?color\s*:\s*['\"]#(?:0[0-9a-f]|1[0-9a-d]){3}['\"]", js, re.IGNORECASE):
+        warnings.append(
+            "[RULE-033] Physically implausible near-black dielectric albedo (< #1e1e1e / ~30 sRGB) detected — "
+            "measured charcoal is ~#272727 and fresh asphalt is ~#353534 (physicallybased.info)."
+        )
+
+    if strict_vram:
+        for w in list(warnings):
+            if w.startswith("[RULE-027] VRAM context-loss risk"):
+                issues.append(w)
 
     if shutil.which("node"):
         for p in authored_files + [v for v in vendor_files if os.path.basename(v) != "three.module.js"]:
@@ -494,7 +519,11 @@ def tool_audit_scene(args: dict) -> dict:
 def tool_package_toonforge_zip(args: dict) -> dict:
     project_dir = os.path.abspath(args["project_dir"])
     output_zip = os.path.abspath(args["output_zip"])
-    audit = tool_audit_scene({"project_dir": project_dir})
+    audit = tool_audit_scene({
+        "project_dir": project_dir,
+        "strict_director": bool(args.get("strict_director", False)),
+        "strict_vram": bool(args.get("strict_vram", True)),
+    })
     if not audit["ok"]:
         return {"ok": False, "error": "Audit failed; fix issues before packaging.", "audit": audit}
 

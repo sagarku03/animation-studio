@@ -188,6 +188,7 @@ def tool_fetch_polyhaven_model(args: dict) -> dict:
     asset_id = str(args["asset_id"]).strip()
     resolution = str(args.get("resolution", "1k")).strip().lower()
     use_cache = bool(args.get("use_cache", True))
+    max_mb = float(args.get("max_mb", 35.0))
     if not re.match(r"^[A-Za-z0-9_-]+$", asset_id):
         raise ValueError(f"Invalid Poly Haven asset_id: {asset_id!r}")
 
@@ -209,6 +210,9 @@ def tool_fetch_polyhaven_model(args: dict) -> dict:
             tasks.append((safe_rel, inc["url"], os.path.join(asset_dir, safe_rel)))
 
     done = _parallel_download(tasks, max_workers=6, use_cache=use_cache)
+    total_bytes = sum(sz for _, _, sz in done)
+    if total_bytes > int(max_mb * 1024 * 1024):
+        raise ValueError(f"Poly Haven asset '{asset_id}' exceeded max_mb={max_mb} ({total_bytes} bytes).")
     main_bytes = done[0][2]
     fetched_deps = [{"rel_path": tag, "bytes": sz} for tag, _, sz in done[1:]]
 
@@ -268,11 +272,14 @@ def tool_fetch_polyhaven_pbr(args: dict) -> dict:
                 tasks.append((os.path.basename(dst), fmt["url"], dst))
 
     sky_raw = None
+    sky_out_name = f"{sky_hdri_id}_1k.jpg" if sky_hdri_id and sky_hdri_id != "belfast_sunset_puresky" else "sunset_sky_1k.jpg"
     if sky_hdri_id:
+        if not re.match(r"^[A-Za-z0-9_-]+$", str(sky_hdri_id)):
+            raise ValueError(f"Invalid sky_hdri_id: {sky_hdri_id!r}")
         hf = _http_json(f"https://api.polyhaven.com/files/{sky_hdri_id}", use_cache=use_cache)
         tm = hf.get("tonemapped")
         if isinstance(tm, dict) and "url" in tm:
-            sky_raw = os.path.join(out_dir, "sunset_sky_raw.jpg")
+            sky_raw = os.path.join(out_dir, f"{sky_hdri_id}_raw.jpg")
             tasks.append(("__sky_raw__", tm["url"], sky_raw))
 
     if include_waternormals:
@@ -282,7 +289,7 @@ def tool_fetch_polyhaven_pbr(args: dict) -> dict:
     downloaded = []
     for tag, _, sz in _parallel_download(tasks, max_workers=6, use_cache=use_cache):
         if tag == "__sky_raw__" and sky_raw:
-            final_sky = os.path.join(out_dir, "sunset_sky_1k.jpg")
+            final_sky = os.path.join(out_dir, sky_out_name)
             if shutil.which("ffmpeg"):
                 subprocess.run(
                     ["ffmpeg", "-y", "-i", sky_raw, "-vf", "scale=1024:512", "-q:v", "3", final_sky],
@@ -294,7 +301,7 @@ def tool_fetch_polyhaven_pbr(args: dict) -> dict:
                     shutil.move(sky_raw, final_sky)
             else:
                 shutil.move(sky_raw, final_sky)
-            downloaded.append({"file": "sunset_sky_1k.jpg", "bytes": os.path.getsize(final_sky)})
+            downloaded.append({"file": sky_out_name, "bytes": os.path.getsize(final_sky)})
         else:
             downloaded.append({"file": tag, "bytes": sz})
 

@@ -74,6 +74,7 @@ export function enforceDielectricMatte(mat, surfaceKind = 'plaster', opts = {}) 
     const maxR = Math.max(minR, Math.min(1.0, range[1]));
     const cacheKey = `matte_clamp_${minR.toFixed(2)}_${maxR.toFixed(2)}`;
     const prevHook = mat.onBeforeCompile;
+    const prevKeyFn = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey.bind(mat) : null;
     mat.onBeforeCompile = (shader, renderer) => {
       if (typeof prevHook === 'function') prevHook(shader, renderer);
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -81,7 +82,7 @@ export function enforceDielectricMatte(mat, surfaceKind = 'plaster', opts = {}) 
         `float roughnessFactor = roughness;\n#ifdef USE_ROUGHNESSMAP\n\tvec4 texelRoughness = texture2D( roughnessMap, vRoughnessMapUv );\n\troughnessFactor = mix( ${minR.toFixed(3)}, ${maxR.toFixed(3)}, clamp( texelRoughness.g, 0.0, 1.0 ) );\n#endif`
       );
     };
-    mat.customProgramCacheKey = () => cacheKey;
+    mat.customProgramCacheKey = () => `${prevKeyFn ? prevKeyFn() + '|' : ''}${cacheKey}`;
     mat.userData = { ...(mat.userData || {}), __matteClamped: true, __matteRange: [minR, maxR] };
     mat.needsUpdate = true;
   }
@@ -151,46 +152,46 @@ export function createRecessedWindow(THREE, opts = {}) {
     ? new THREE.MeshStandardMaterial({ color: litColor, emissive: new THREE.Color(litColor), emissiveIntensity: 1.55, roughness: 0.18 })
     : new THREE.MeshStandardMaterial({ color: glassColor, roughness: 0.10, metalness: 0.25 });
 
-  // Inset backing glass (sits recessed behind wall trim so it reads with true parallax depth!)
+  // Place backing glass proud of outer solid wall plane (+0.024m) so lit windows are NEVER buried inside opaque walls!
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.14, height - 0.14), glassMat);
-  glass.position.z = -depth * 0.45;
+  glass.position.z = 0.024;
   g.add(glass);
 
-  // Dark reveal surround cavity
+  // Outer reveal surround protrudes cleanly in front of wall surface for parallax shadow depth
   const revMat = makeArchMat(THREE, { color: '#3b3733', roughness: 0.95, styleMode });
   const sideGeo = new THREE.BoxGeometry(0.05, height, depth);
   for (const sx of [-1, 1]) {
     const sj = new THREE.Mesh(sideGeo, revMat);
-    sj.position.set(sx * (width * 0.5 - 0.025), 0, -depth * 0.08);
+    sj.position.set(sx * (width * 0.5 - 0.025), 0, depth * 0.25);
     g.add(sj);
   }
 
-  // Outer 4-piece beveled trim casing (zero sharp 90-degree Lego edges!)
+  // Outer 4-piece beveled trim casing proud of glass reveal
   const topTrim = new THREE.Mesh(createRoundedBox(THREE, width + 0.16, 0.11, 0.12, 0.018, 1), frameMat);
-  topTrim.position.set(0, height * 0.5 + 0.055, 0.05);
+  topTrim.position.set(0, height * 0.5 + 0.055, 0.09);
   g.add(topTrim);
   const lintel = new THREE.Mesh(createRoundedBox(THREE, width + 0.28, 0.13, 0.20, 0.024, 2), sillMat);
-  lintel.position.set(0, height * 0.5 + 0.155, 0.085);
+  lintel.position.set(0, height * 0.5 + 0.155, 0.12);
   g.add(lintel);
 
   for (const sx of [-1, 1]) {
     const jamb = new THREE.Mesh(createRoundedBox(THREE, 0.09, height, 0.10, 0.015, 1), frameMat);
-    jamb.position.set(sx * (width * 0.5 + 0.035), 0, 0.04);
+    jamb.position.set(sx * (width * 0.5 + 0.035), 0, 0.08);
     g.add(jamb);
   }
 
   // Protruding sloped beveled sill ledge
   const sill = new THREE.Mesh(createRoundedBox(THREE, width + 0.26, 0.11, 0.24, 0.022, 2), sillMat);
-  sill.position.set(0, -height * 0.5 - 0.055, 0.10);
+  sill.position.set(0, -height * 0.5 - 0.055, 0.13);
   sill.rotation.x = 0.07;
   g.add(sill);
 
   // Cross mullions slightly forward of glass pane
   const vMul = new THREE.Mesh(new THREE.BoxGeometry(0.05, height - 0.08, 0.04), frameMat);
-  vMul.position.z = -depth * 0.15;
+  vMul.position.z = 0.055;
   g.add(vMul);
   const hMul = new THREE.Mesh(new THREE.BoxGeometry(width - 0.08, 0.05, 0.04), frameMat);
-  hMul.position.set(0, height * 0.08, -depth * 0.15);
+  hMul.position.set(0, height * 0.08, 0.055);
   g.add(hMul);
 
   if (shutters) {

@@ -10,7 +10,7 @@
 - **Avoid Square Value-Noise Grid Artifacts:** Always use smooth gradient noise + domain warping (`snoise(vec2(wx, accelY))`), never raw bilinear `hash(i)` tiles stretched vertically.
 
 ### 2. Optics, Fresnel & Wet-Rim Mechanics
-- **Schlick's Fresnel Law ($R_0 = 0.02$ for water):** Looking steep downward reveals deep turquoise refraction + submerged caustics; looking at grazing angles reflects the sky, clouds, cliffs, and architecture cleanly via a `1024x1024` planar reflection camera pass (`reflMatrix = reflCam.projectionMatrix * reflCam.matrixWorldInverse`).
+- **Schlick's Fresnel Law ($R_0 = 0.02$ for water):** Looking steep downward reveals deep turquoise refraction + submerged caustics; looking at grazing angles reflects the sky, clouds, cliffs, and architecture cleanly via a `<= 512x512` Android-safe planar reflection camera pass (`reflMatrix = reflCam.projectionMatrix * reflCam.matrixWorldInverse`).
 - **Wet-Rim Rock Physics:** Water fills porous stone micro-cavities near the waterfall spray radius and shoreline:
   - Albedo darkens dramatically (`diffuseColor *= mix(1.0, 0.34, wet)`).
   - Roughness drops close to mirror-smooth (`roughnessFactor = mix(rTex, 0.06, wet)`), catching golden sun specular highlights.

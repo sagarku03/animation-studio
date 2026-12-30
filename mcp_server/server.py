@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v3.8.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v4.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
 Modular JSON-RPC 2.0 stdio server exposing 23 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
@@ -234,11 +234,13 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-031] plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-033] plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_dir": {"type": "string"},
+                "strict_director": {"type": "boolean", "description": "When true, failing Creative Director gate ([RULE-032]) becomes a blocking issue."},
+                "strict_vram": {"type": "boolean", "description": "When true, [RULE-027] VRAM context-loss risks become blocking issues."},
             },
             "required": ["project_dir"],
         },
@@ -420,6 +422,8 @@ TOOLS = [
                 "assets": {"type": "array", "items": {"type": "object"}},
                 "style_bible": {"type": "object"},
                 "shots": {"type": "array", "items": {"type": "object"}},
+                "auto_enrich_defaults": {"type": "boolean", "description": "Opt-in only: fill missing defaults on caller-supplied shots (false prevents silent critique score inflation)."},
+                "allow_draft": {"type": "boolean", "description": "Allow returning ok=true even when critique has not yet passed >= 80/100."},
             },
             "required": ["project_dir"],
         },
@@ -438,12 +442,14 @@ TOOLS = [
     },
     {
         "name": "studio_package_toonforge_zip",
-        "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive.",
+        "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive (strict_vram defaults true).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_dir": {"type": "string"},
                 "output_zip": {"type": "string"},
+                "strict_director": {"type": "boolean"},
+                "strict_vram": {"type": "boolean"},
             },
             "required": ["project_dir", "output_zip"],
         },
@@ -489,7 +495,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "3.8.0"},
+                "serverInfo": {"name": "animation-studio", "version": "4.0.0"},
             },
         }
     if method == "notifications/initialized":

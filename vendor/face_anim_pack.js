@@ -201,36 +201,55 @@ export function drawFacePack2D(ctx, cfg = {}) {
       ctx.lineTo(mx + mw, mouthY);
       ctx.stroke();
     } else {
+      const mouthPath = () => {
+        ctx.beginPath();
+        if (v.round) {
+          ctx.ellipse(mx, mouthY + 2, mw, mh, 0, 0, Math.PI * 2);
+        } else {
+          ctx.roundRect(mx - mw, mouthY - mh * 0.65, mw * 2, mh * 1.45, Math.min(mw, mh * 0.9));
+        }
+      };
       ctx.fillStyle = mouthInner;
-      ctx.beginPath();
-      if (v.round) {
-        ctx.ellipse(mx, mouthY + 2, mw, mh, 0, 0, Math.PI * 2);
-      } else {
-        ctx.roundRect(mx - mw, mouthY - mh * 0.65, mw * 2, mh * 1.45, Math.min(mw, mh * 0.9));
-      }
+      mouthPath();
       ctx.fill();
+      ctx.save();
+      mouthPath();
+      ctx.clip();
       if (v.teeth) {
         ctx.fillStyle = '#fcfcfd';
-        ctx.fillRect(mx - mw * 0.72, mouthY - mh * 0.56, mw * 1.44, Math.min(8, mh * 0.34));
+        ctx.fillRect(mx - mw * 0.85, mouthY - mh * 0.65, mw * 1.70, Math.min(9, mh * 0.38));
       }
       ctx.fillStyle = tongueColor;
       ctx.beginPath();
-      ctx.ellipse(mx, mouthY + mh * 0.42, mw * 0.55, Math.max(3, mh * 0.28), 0, 0, Math.PI * 2);
+      ctx.ellipse(mx, mouthY + mh * 0.46, mw * 0.62, Math.max(3, mh * 0.34), 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+      // Stroke the OUTER mouth silhouette cleanly (not the tongue!)
+      ctx.strokeStyle = ink;
+      mouthPath();
       ctx.stroke();
     }
   } else {
     const m = em.mouth;
     if (m === 'smile_big' || m === 'laugh_open') {
+      const smilePath = () => {
+        ctx.beginPath();
+        ctx.arc(mx, mouthY - 4, m === 'laugh_open' ? 28 : 22, 0.08, Math.PI - 0.08);
+        ctx.closePath();
+      };
       ctx.fillStyle = mouthInner;
-      ctx.beginPath();
-      ctx.arc(mx, mouthY - 4, m === 'laugh_open' ? 28 : 22, 0.08, Math.PI - 0.08);
-      ctx.closePath();
+      smilePath();
       ctx.fill();
+      ctx.save();
+      smilePath();
+      ctx.clip();
       ctx.fillStyle = tongueColor;
       ctx.beginPath();
       ctx.ellipse(mx, mouthY + (m === 'laugh_open' ? 14 : 9), 13, 7, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = ink;
+      smilePath();
       ctx.stroke();
     } else if (m === 'open_o' || m === 'wail' || m === 'shout' || m === 'yawn_soft') {
       const rw = m === 'open_o' ? 14 : 21;

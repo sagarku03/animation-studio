@@ -14,7 +14,7 @@ import math
 import os
 import re
 
-from .common import VALID_COMPOSITIONS, VALID_SHOT_TYPES, VALID_STYLE_BIBLE_MODES
+from .common import VALID_STYLE_BIBLE_MODES
 from .storyboard import tool_plan_film_storyboard
 
 STYLE_PRESETS = {
@@ -240,24 +240,27 @@ def tool_direct_storyboard(args: dict) -> dict:
             })
         duration_sec = round(total_dur, 2)
     else:
-        # Enrich caller-supplied shots without overriding explicit directorial decisions
-        n = len(raw_shots)
-        enriched = []
-        for i, sh in enumerate(raw_shots):
-            s = dict(sh)
-            u = (i + 0.5) / max(1, n)
-            s.setdefault("id", f"s{i + 1:02d}")
-            s.setdefault("beat_id", f"b{i + 1:02d}")
-            s.setdefault("angle_psychology", "low_angle" if s.get("shot_type") == "climax_low" else "eye_level")
-            s.setdefault("camera_move", "push_in" if s.get("shot_type") in ("ots", "reaction_cu", "insert_ecu") else "static")
-            s.setdefault("eye_trace_xy", _default_eye_trace(i, s.get("composition", "")))
-            s.setdefault("tension_score", _default_tension(u, n, i))
-            s.setdefault("transition", "cut_on_action")
-            s.setdefault("time_of_day", "morning")
-            s.setdefault("time_mode", "realtime")
-            s.setdefault("prop_events", [])
-            enriched.append(s)
-        raw_shots = enriched
+        # Enrich caller-supplied shots ONLY when auto_enrich_defaults=True (prevents silent score inflation!)
+        if args.get("auto_enrich_defaults", False):
+            n = len(raw_shots)
+            enriched = []
+            for i, sh in enumerate(raw_shots):
+                s = dict(sh)
+                u = (i + 0.5) / max(1, n)
+                s.setdefault("id", f"s{i + 1:02d}")
+                s.setdefault("beat_id", f"b{i + 1:02d}")
+                s.setdefault("angle_psychology", "low_angle" if s.get("shot_type") == "climax_low" else "eye_level")
+                s.setdefault("camera_move", "push_in" if s.get("shot_type") in ("ots", "reaction_cu", "cu", "insert_ecu", "insert") else "static")
+                s.setdefault("eye_trace_xy", _default_eye_trace(i, s.get("composition", "")))
+                s.setdefault("tension_score", _default_tension(u, n, i))
+                s.setdefault("transition", "cut_on_action")
+                s.setdefault("time_of_day", "morning")
+                s.setdefault("time_mode", "realtime")
+                s.setdefault("prop_events", [])
+                enriched.append(s)
+            raw_shots = enriched
+        else:
+            raw_shots = [dict(sh) for sh in raw_shots]
         if duration_sec <= 0 and raw_shots:
             duration_sec = float(raw_shots[-1].get("t_end") or 0.0)
 
@@ -293,11 +296,16 @@ def tool_direct_storyboard(args: dict) -> dict:
         with open(os.path.join(project_dir, "creative_critique.json"), "w", encoding="utf-8") as f:
             json.dump(critique, f, indent=2, ensure_ascii=False)
 
+    allow_draft = bool(args.get("allow_draft", False))
+    draft_auto = any(s.get("draft_auto_generated") for s in raw_shots)
+    overall_ok = bool(bp_res.get("ok")) and (allow_draft or draft_auto or bool(critique.get("ok")))
     return {
-        "ok": bool(bp_res.get("ok")),
+        "ok": overall_ok,
+        "blueprint_ok": bool(bp_res.get("ok")),
+        "critique_ok": bool(critique.get("ok")),
         "blueprint_path": bp_res.get("blueprint_path"),
         "shots_count": len(raw_shots),
-        "draft_scaffold": any(s.get("draft_auto_generated") for s in raw_shots),
+        "draft_scaffold": draft_auto,
         "storyboard_errors": bp_res.get("errors", []),
         "storyboard_warnings": bp_res.get("warnings", []),
         "critique": critique,
@@ -366,9 +374,9 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
         climax_slice = durations[climax_start:climax_end]
         asl_setup = sum(setup_slice) / len(setup_slice)
         asl_climax = sum(climax_slice) / len(climax_slice)
-        if asl_climax > asl_setup * 1.35:
+        if asl_climax > asl_setup * 1.15:
             cd02_pts -= 4
-            warnings.append(f"[CD-02] Pacing doesn't compress toward climax (setup ASL {asl_setup:.2f}s -> climax ASL {asl_climax:.2f}s).")
+            warnings.append(f"[CD-02] Pacing doesn't compress toward climax (setup ASL {asl_setup:.2f}s -> climax ASL {asl_climax:.2f}s; aim <= 1.15x).")
     else:
         asl_setup = asl_climax = asl_total
     breakdown["CD-02_pacing_asl"] = {"score": max(0, cd02_pts), "max": 12}
@@ -427,11 +435,33 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
             add_patch(sh, "CD-05", "Specify exact character action or reveal motivating this camera move, or lock static.")
     breakdown["CD-05_camera_motivation"] = {"score": max(0, cd05_pts), "max": 10}
 
-    # [CD-06] 180° Axis, Eyeline & 30° Cut Vector Math (10 pts)
+    # [CD-06] 180° Axis, Portal Connectivity & 30° Cut Vector Math (10 pts)
     cd06_pts = 10
+    portal_adj = {}
+    for loc in bp.get("locations") or []:
+        lid = str(loc.get("id") or "")
+        if not lid:
+            continue
+        portal_adj.setdefault(lid, set())
+        for pt in loc.get("portals") or []:
+            dst = str(pt.get("leads_to") or "").strip()
+            if dst:
+                portal_adj[lid].add(dst)
+                portal_adj.setdefault(dst, set()).add(lid)
     for i in range(1, n):
         prev, cur = shots[i - 1], shots[i]
-        if prev.get("location_id") != cur.get("location_id"):
+        plid, clid = prev.get("location_id"), cur.get("location_id")
+        if plid != clid:
+            connected = clid in portal_adj.get(plid, set())
+            justified = bool(
+                cur.get("time_jump") or cur.get("flashback") or prev.get("flashback")
+                or cur.get("vision") or prev.get("vision") or str(cur.get("transition", "")).lower() in BRIDGE_TRANSITIONS
+                or cur.get("shot_type") in ("establishing_ws", "ws", "ews", "cutaway")
+            )
+            if not connected and not justified:
+                cd06_pts -= 3
+                warnings.append(f"[CD-06] Unconnected location cut '{plid}' -> '{clid}' on '{cur.get('id')}' without portal, flashback/time_jump, or establishing_ws.")
+                add_patch(cur, "CD-06", f"Declare portal between '{plid}' & '{clid}' or mark flashback/time_jump/bridge transition.")
             continue
         pa, ca = prev.get("camera_yaw_deg"), cur.get("camera_yaw_deg")
         pd, cd = prev.get("camera_dist"), cur.get("camera_dist")
@@ -443,16 +473,19 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
                 warnings.append(f"[CD-06] 30° cut jump risk {prev.get('id')} -> {cur.get('id')} (yaw Δ{yaw_diff:.1f}°, dist {ratio:.2f}x).")
                 add_patch(cur, "CD-06", "Rotate camera >= 30° or change distance >= 1.35x relative to previous shot.")
         ps, cs = prev.get("axis_180_side"), cur.get("axis_180_side")
-        if ps and cs and ps != cs and cur.get("shot_type") not in ("establishing_ws", "resolution_ws") and str(cur.get("transition", "")).lower() not in BRIDGE_TRANSITIONS:
+        if ps and cs and ps != cs and cur.get("shot_type") not in ("establishing_ws", "resolution_ws", "ws", "ews", "cutaway") and str(cur.get("transition", "")).lower() not in BRIDGE_TRANSITIONS:
             cd06_pts -= 4
             hard_failures.append(f"[CD-06] 180° axis cross ({ps} -> {cs}) on '{cur.get('id')}' without neutral/establishing shot.")
             add_patch(cur, "CD-06", "Stay on same axis_180_side or insert establishing_ws / neutral pivot shot.")
     breakdown["CD-06_axis_continuity"] = {"score": max(0, cd06_pts), "max": 10}
 
-    # [CD-07] Prop & Spatial Continuity Graph (10 pts)
+    # [CD-07] Prop, Cast & Location Continuity Graph (10 pts)
     cd07_pts = 10
+    cast_ids = {str(c.get("id") or c.get("name") or "").strip() for c in (bp.get("cast") or []) if c}
+    cast_ids.discard("")
     prop_state = {}
     for sh in shots:
+        sh_loc = str(sh.get("location_id") or "")
         for ev in sh.get("prop_events") or []:
             pid = str(ev.get("prop_id") or "").strip()
             kind = str(ev.get("event") or "").strip().lower()
@@ -463,14 +496,30 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
                 cd07_pts -= 2
                 warnings.append(f"[CD-07] Unknown prop event '{kind}' for '{pid}' on '{sh.get('id')}'.")
                 continue
+            if holder and cast_ids and holder not in cast_ids:
+                cd07_pts -= 2
+                warnings.append(f"[CD-07] Holder '{holder}' for prop '{pid}' on '{sh.get('id')}' is not listed in cast[].")
             prev_st = prop_state.get(pid)
-            if kind == "carry" and prev_st and prev_st.get("holder") != holder and holder:
+            if kind == "carry" and prev_st is None:
+                cd07_pts -= 3
+                warnings.append(f"[CD-07] Prop '{pid}' carried by '{holder}' in '{sh.get('id')}' with no prior pickup/present event.")
+            elif kind == "carry" and prev_st and prev_st.get("holder") != holder and holder:
                 cd07_pts -= 4
                 hard_failures.append(f"[CD-07] Prop teleport: '{pid}' carried by '{holder}' in '{sh.get('id')}' without pickup/handover (was '{prev_st.get('holder')}').")
                 add_patch(sh, "CD-07", f"Add explicit pickup/handover event for '{pid}' before carrying.")
-            if kind in ("drop", "place", "disappear") and prev_st is None and kind == "disappear":
+            elif kind == "pickup" and prev_st and prev_st.get("holder") and prev_st.get("holder") != holder:
+                cd07_pts -= 2
+                warnings.append(f"[CD-07] Prop '{pid}' picked up by '{holder}' while still held by '{prev_st.get('holder')}' (use handover?).")
+            elif kind in ("pickup", "use") and prev_st and not prev_st.get("holder") and prev_st.get("location_id") and sh_loc and prev_st.get("location_id") != sh_loc and not sh.get("time_jump") and not sh.get("flashback"):
+                cd07_pts -= 2
+                warnings.append(f"[CD-07] Uncarried prop '{pid}' jumped locations ('{prev_st.get('location_id')}' -> '{sh_loc}') on '{sh.get('id')}'.")
+            if kind == "disappear" and prev_st is None:
                 warnings.append(f"[CD-07] Prop '{pid}' disappeared on '{sh.get('id')}' without prior present/reveal.")
-            prop_state[pid] = {"event": kind, "holder": "" if kind in ("drop", "place", "disappear") else holder}
+            prop_state[pid] = {
+                "event": kind,
+                "holder": "" if kind in ("drop", "place", "disappear") else holder,
+                "location_id": sh_loc,
+            }
     breakdown["CD-07_prop_continuity"] = {"score": max(0, cd07_pts), "max": 10}
 
     # [CD-08] Anti-Slop Concrete Description Blocker (10 pts)
@@ -482,6 +531,11 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
                 cd08_pts -= 3
                 hard_failures.append(f"[CD-08] Lazy/vague {field} on shot '{sh.get('id')}': {val!r} (write concrete object, staging & emotion).")
                 add_patch(sh, "CD-08", f"Replace generic '{field}' with specific physical prop, actor posture, and depth clue.")
+        for opt_f in ("show_dont_tell_visual", "motivated_by"):
+            oval = str(sh.get(opt_f, "")).strip()
+            if oval and _is_slop(oval, min_len=10):
+                cd08_pts -= 2
+                warnings.append(f"[CD-08] Vague {opt_f} on shot '{sh.get('id')}': {oval!r}.")
     breakdown["CD-08_anti_slop"] = {"score": max(0, cd08_pts), "max": 10}
 
     # [CD-09] Bruce Block Tension / Contrast Curve (8 pts)

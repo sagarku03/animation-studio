@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       project_path:
-        description: "Relative path inside repo (or zip URL) of Three.js scene to inspect"
+        description: "Relative path inside repo of Three.js scene to inspect"
         required: true
       num_frames:
-        description: "Number of keyframes to stitch into contact sheet (6..16)"
-        default: "12"
+        description: "Number of keyframes to stitch into contact sheet (1..12)"
+        default: "9"
       duration_sec:
         description: "Duration in seconds"
         default: "20.0"
@@ -17,35 +17,59 @@ on:
 jobs:
   webgl_preview:
     runs-on: ubuntu-latest
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Cache Playwright Chromium
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: ${{ runner.os }}-pw-chromium-v1
       - name: Install Playwright Chromium + Pillow
         run: |
           python3 -m pip install --quiet playwright pillow
-          python3 -m playwright install chromium --with-deps
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" != "true" ]; then
+            python3 -m playwright install chromium --with-deps
+          else
+            python3 -m playwright install-deps chromium
+          fi
       - name: Render real WebGL2 SwiftShader contact sheet
+        env:
+          INPUT_PROJECT_PATH: ${{ github.event.inputs.project_path }}
+          INPUT_NUM_FRAMES: ${{ github.event.inputs.num_frames }}
+          INPUT_DURATION_SEC: ${{ github.event.inputs.duration_sec }}
         run: |
-          python3 -c '
+          python3 - <<'PY'
           import json, os, sys
           sys.path.insert(0, ".")
           from mcp_server.verify import tool_verify_keyframes
-          proj = "${{ github.event.inputs.project_path }}"
+
+          root = os.path.realpath(".")
+          proj_raw = os.environ.get("INPUT_PROJECT_PATH", "").strip()
+          proj = os.path.realpath(os.path.join(root, proj_raw))
+          if not proj.startswith(root + os.sep) and proj != root:
+              raise ValueError(f"Rejected out-of-repo project_path: {proj_raw!r}")
+
+          num_frames = max(1, min(12, int(os.environ.get("INPUT_NUM_FRAMES", "9"))))
+          duration_sec = max(0.5, min(300.0, float(os.environ.get("INPUT_DURATION_SEC", "20.0"))))
           out = "webgl_contact_sheet.jpg"
           res = tool_verify_keyframes({
               "project_dir": proj,
-              "num_frames": int("${{ github.event.inputs.num_frames }}"),
+              "num_frames": num_frames,
               "width": 640,
               "height": 360,
-              "duration_sec": float("${{ github.event.inputs.duration_sec }}"),
+              "duration_sec": duration_sec,
               "output_sheet": out,
               "timeout_sec": 120,
           })
           print(json.dumps(res, indent=2))
           assert res.get("ok") is True and os.path.isfile(out), res
-          '
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: webgl2-contact-sheet

@@ -247,8 +247,8 @@ export const POSE_LIBRARY = {
     pelvisY: 0.72, pelvisX: 0.0, pelvisRoll: 0.0, pelvisYaw: 0.0,
     torsoPitch: 0.04, torsoYaw: 0.0, torsoRoll: 0.0,
     headPitch: 0.04, headYaw: 0.0, headRoll: 0.0,
-    armL: { shoulderX: -0.95, shoulderY: -0.82, shoulderZ: 0.25, elbowX: -1.18 },
-    armR: { shoulderX: -0.95, shoulderY: 0.82, shoulderZ: -0.25, elbowX: -1.18 },
+    armL: { shoulderX: -1.05, shoulderY: -0.90, shoulderZ: 0.35, elbowX: -1.10 },
+    armR: { shoulderX: -1.05, shoulderY: 0.90, shoulderZ: -0.35, elbowX: -1.10 },
     legL: { hipX: 0, kneeX: 0.04, ankleX: -0.04 },
     legR: { hipX: 0, kneeX: 0.04, ankleX: -0.04 },
     squashY: 1.0,
@@ -373,11 +373,16 @@ function _poseForBeat(beat, t, distOverride = null) {
     s.armL.shoulderZ += w * 0.08;
     s.headRoll += w * 0.03;
   } else if (pose === 'clap') {
+    // FK-verified XZY clap: c=0 -> d=0.41m open, c=1 -> d=0.10m palm contact at chest height!
     const c = Math.max(0, Math.sin(t * 10.5));
-    s.armL.shoulderZ = 0.25 + c * 0.22;
-    s.armR.shoulderZ = -0.25 - c * 0.22;
-    s.armL.elbowX = -1.18 + c * 0.22;
-    s.armR.elbowX = -1.18 + c * 0.22;
+    s.armL.shoulderX = -1.05;
+    s.armR.shoulderX = -1.05;
+    s.armL.shoulderY = -0.90 - c * 0.20;
+    s.armR.shoulderY =  0.90 + c * 0.20;
+    s.armL.shoulderZ =  0.35 - c * 0.35;
+    s.armR.shoulderZ = -0.35 + c * 0.35;
+    s.armL.elbowX = -1.10;
+    s.armR.elbowX = -1.10;
   } else if (pose === 'nod') {
     s.headPitch += Math.sin(t * 6.8) * 0.16;
   } else if (pose === 'shock') {
@@ -477,12 +482,16 @@ export function applyCharacterMotion(char, st) {
 
   char.torsoGrp.rotation.order = 'YXZ';
   char.torsoGrp.rotation.set(st.torsoPitch || 0, st.torsoYaw || 0, st.torsoRoll || 0);
-  const sy = clamp(st.squashY ?? 1.0, 0.88, 1.12);
+  const sy = clamp(st.squashY ?? 1.0, 0.92, 1.08);
   const sxz = 1.0 / Math.sqrt(sy); // volume preservation!
   char.torsoGrp.scale.set(sxz, sy, sxz);
 
   char.headPivot.rotation.order = 'YXZ';
   char.headPivot.rotation.set(st.headPitch || 0, st.headYaw || 0, st.headRoll || 0);
+  // Counter-scale headPivot so breathing/squash never distorts head sphere or glasses!
+  if (char.headPivot.scale?.set) {
+    char.headPivot.scale.set(1.0 / sxz, 1.0 / sy, 1.0 / sxz);
+  }
 
   // XZY order: Ry(shoulderY) twists the elbow-bend plane FIRST leaving straight-down (-Y) invariant!
   char.armL.shoulder.rotation.order = 'XZY';

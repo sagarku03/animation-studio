@@ -9,14 +9,14 @@ Inject inside `MeshStandardMaterial`:
 - `#include <normal_fragment_maps>` -> perturb view-space `normal` with blended triplanar `uCliffNorm` & `uMossNorm`.
 
 ## 2. Planar Mirror Reflective Water Shader (`waternormals.jpg`)
-- Render scene without water mesh into `1024x1024` `reflRT` from mirrored camera (`y_mirror = 2 * poolY - cam.y`).
+- Render scene without water mesh into `<= 512x512` `reflRT` (Android-safe cap per `[RULE-027]`) from mirrored camera (`y_mirror = 2 * poolY - cam.y`).
 - Compute `uReflMatrix = reflCam.projectionMatrix * reflCam.matrixWorldInverse`.
 - Dual calm scrolling `waternormals.jpg` (`uTime * 0.045`, `-uTime * 0.032`) gives crisp non-shimmering wave normals.
 - Blend underwater depth tint & mirror reflection with Schlick Fresnel (`0.02 + 0.98 * pow(1.0 - ndv, 4.0)`), add sun specular glint & expanding splash foam ring.
 
-## 3. Crisp Supersampled (`SSAA 2x`) + FXAA + Deterministic SSAO + ACES Post Pipeline
+## 3. Crisp Supersampled (`SSAA <= 1.25`) + FXAA + Deterministic SSAO + AgX/ACES Post Pipeline
 - **Why Supersampling + FXAA is Mandatory:** WebGL2 FBOs with `DepthTexture` (`samples = 0`) bypass hardware MSAA, making diagonal edges (car striping, halos, catch fences, rims) look stair-stepped.
-- Render `rt` (`HalfFloatType`, `LinearFilter`) + `depthTex` (`THREE.DepthTexture`, `UnsignedIntType`, `NearestFilter`) at `rw = round(w * ssScale)`, `rh = round(h * ssScale)` (`ssScale = 1.75 .. 2.0`, clamped to max renderbuffer).
+- Render `rt` (`HalfFloatType`, `LinearFilter`) + `depthTex` (`THREE.DepthTexture`, `UnsignedIntType`, `NearestFilter`) at `rw = round(w * ssScale)`, `rh = round(h * ssScale)` (`ssScale <= 1.25` Android-safe cap per `[RULE-027]`; higher only on desktop headless renders).
 - Perform deterministic 8-angle spiral depth occlusion (NO temporal `rand(..., uTime)` noise!) + 4-tap highlight bloom (`> 0.85`).
 - Apply crisp luma-based FXAA / directional edge smoothing along high-contrast diagonal silhouettes BEFORE `aces()` tone mapping and `pow(1/2.2)` gamma so lines render razor-smooth with zero stair-stepping.
 
@@ -39,7 +39,7 @@ Plastic has `metalness = 0.0` and white specular glints; real iron/steel (`metal
 ## 7. High-Poly FFT Wave Ocean + Ray-Traced Refraction/Caustics + Shallow-Water PDE Ripples
 - Subdivide the water mesh (`128 x 220` segments) and synthesize 6 directional dispersive spectral waves in GLSL vertex space ($\omega_i = \sqrt{9.81 k_i}$, `ph = dot(dirs[i], p) * k_i - omega_i * uTime`, analytical surface tangent gradient `grad`), attenuating smoothly along the seawall (`smoothstep(shoreEdge, shoreEdge + 2.3, wp.x)`).
 - Superimpose radial 2D shallow-water wave PDE shore bounce & fountain wake rings: `sin(r * freq - uTime * spd) * exp(-r * damp) * amp`.
-- In fragment space, perturb dual scrolling `waternormals.jpg` over `vWaveNorm`, compute **refracted seabed ray intersection** (`refrDir = refract(-V, N, 0.75)`), apply **Beer-Lambert spectral absorption** (`exp(-bedDepth * vec3(0.58, 0.26, 0.16))`) + dual-sine **caustics**, and blend with `1024x1024` planar mirror `reflRT` via Schlick Fresnel + sunlit shoreline foam crests.
+- In fragment space, perturb dual scrolling `waternormals.jpg` over `vWaveNorm`, compute **refracted seabed ray intersection** (`refrDir = refract(-V, N, 0.75)`), apply **Beer-Lambert spectral absorption** (`exp(-bedDepth * vec3(0.58, 0.26, 0.16))`) + dual-sine **caustics**, and blend with `<= 512x512` Android-safe planar mirror `reflRT` via Schlick Fresnel + sunlit shoreline foam crests.
 
 ## 8. Deterministic SSGI Bounce + Volumetric Sun Shafts + Split-Tone Color Grading
 - **8-Tap SSGI Indirect Bounce:** Inside `CrispCinemaPostPipeline`, sample 8 spiral neighbors at `giRad = clamp(90.0 / max(z0, 6.0), 8.0, 24.0)`, weighting adjacent scene color by depth similarity (`1.0 - smoothstep(2.0, 16.0, abs(zgi - z0))`) and injecting `~0.095` indirect warm/sky fill into shaded walls and streets.

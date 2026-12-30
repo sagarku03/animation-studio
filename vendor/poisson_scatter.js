@@ -141,15 +141,23 @@ export function batchStaticMeshes(THREE, meshes = [], material = null) {
     for (const m of meshes) g.add(m);
     return g;
   }
+  // Normalize mixed indexed / non-indexed geometries so THREE.BatchedMesh never throws!
+  const anyIndexed = meshes.some((m) => m.geometry.index !== null);
+  const allIndexed = meshes.every((m) => m.geometry.index !== null);
+  const normGeos = meshes.map((m) => {
+    const g = (anyIndexed && !allIndexed && m.geometry.index !== null) ? m.geometry.toNonIndexed() : m.geometry;
+    return g;
+  });
   let totalVerts = 0, totalIdx = 0;
-  for (const m of meshes) {
-    totalVerts += m.geometry.attributes.position.count;
-    totalIdx += m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count;
+  for (const g of normGeos) {
+    totalVerts += g.attributes.position.count;
+    totalIdx += g.index ? g.index.count : g.attributes.position.count;
   }
   const batched = new THREE.BatchedMesh(meshes.length, totalVerts, totalIdx, sharedMat);
-  for (const m of meshes) {
+  for (let i = 0; i < meshes.length; i++) {
+    const m = meshes[i];
     m.updateMatrixWorld(true);
-    const gid = batched.addGeometry(m.geometry);
+    const gid = batched.addGeometry(normGeos[i]);
     const iid = batched.addInstance(gid);
     batched.setMatrixAt(iid, m.matrixWorld);
   }
@@ -162,18 +170,20 @@ export function batchStaticMeshes(THREE, meshes = [], material = null) {
  */
 export function applyFlipAndReframe(camera, opts = {}) {
   const { mirrorX = false, yawOffsetDeg = 0, fovShift = 0, target = [0, 1.2, 0] } = opts;
+  const tx = mirrorX ? -target[0] : target[0];
+  const ty = target[1], tz = target[2];
   if (mirrorX) camera.position.x = -camera.position.x;
   if (Math.abs(yawOffsetDeg) > 0.01) {
     const rad = yawOffsetDeg * (Math.PI / 180);
-    const dx = camera.position.x - target[0];
-    const dz = camera.position.z - target[2];
+    const dx = camera.position.x - tx;
+    const dz = camera.position.z - tz;
     const c = Math.cos(rad), s = Math.sin(rad);
-    camera.position.x = target[0] + dx * c - dz * s;
-    camera.position.z = target[2] + dx * s + dz * c;
+    camera.position.x = tx + dx * c - dz * s;
+    camera.position.z = tz + dx * s + dz * c;
   }
   if (Math.abs(fovShift) > 0.01) {
     camera.fov = Math.max(18, Math.min(82, camera.fov + fovShift));
     camera.updateProjectionMatrix();
   }
-  camera.lookAt(target[0], target[1], target[2]);
+  camera.lookAt(tx, ty, tz);
 }

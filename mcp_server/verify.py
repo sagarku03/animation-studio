@@ -27,6 +27,21 @@ def _find_chromium() -> str | None:
         path = shutil.which(name)
         if path:
             return path
+    # Also discover Playwright-installed Chromium binaries
+    roots = [
+        os.environ.get("PLAYWRIGHT_BROWSERS_PATH", ""),
+        os.path.join(os.path.expanduser("~"), ".cache", "ms-playwright"),
+    ]
+    for root in roots:
+        if not root or not os.path.isdir(root):
+            continue
+        for entry in sorted(os.listdir(root), reverse=True):
+            if not entry.startswith("chromium"):
+                continue
+            for rel in ("chrome-linux/chrome", "chrome-linux64/chrome", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"):
+                cand = os.path.join(root, entry, rel)
+                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                    return cand
     return None
 
 
@@ -144,16 +159,31 @@ class _SilentHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def _is_blank_png(path: str) -> tuple[bool, float]:
+def _analyze_frame_luma(path: str) -> dict:
+    """Rec.709 exposure & blank/black/clipped QA (catches dark Noir renders even with bright captions!)."""
     if _PILImage is None:
-        return False, -1.0
-    img = _PILImage.open(path).convert("RGB").resize((64, 64))
+        return {"blank": False, "underexposed": False, "overexposed": False, "luma_std": -1.0, "mean_y": -1.0, "crushed_pct": -1.0, "clipped_pct": -1.0}
+    img = _PILImage.open(path).convert("RGB").resize((96, 96))
     px = list(img.getdata())
     n = len(px)
-    mean = sum(r + g + b for r, g, b in px) / (n * 3.0)
-    var = sum(((r + g + b) / 3.0 - mean) ** 2 for r, g, b in px) / n
+    ys = [0.2126 * r + 0.7152 * g + 0.0722 * b for r, g, b in px]
+    mean_y = sum(ys) / n
+    var = sum((y - mean_y) ** 2 for y in ys) / n
     std = var ** 0.5
-    return std < 2.0, round(std, 2)
+    crushed = sum(1 for y in ys if y <= 16.0) / n * 100.0
+    clipped = sum(1 for y in ys if y >= 235.0) / n * 100.0
+    blank = std < 2.0
+    underexposed = (mean_y < 24.0) or (crushed > 68.0)
+    overexposed = (mean_y > 235.0) or (clipped > 35.0)
+    return {
+        "blank": blank,
+        "underexposed": underexposed,
+        "overexposed": overexposed,
+        "luma_std": round(std, 2),
+        "mean_y": round(mean_y, 1),
+        "crushed_pct": round(crushed, 1),
+        "clipped_pct": round(clipped, 1),
+    }
 
 
 def _stitch_sheet(png_paths: list[str], out_path: str, cols: int = 3) -> bool:
@@ -171,14 +201,19 @@ def _stitch_sheet(png_paths: list[str], out_path: str, cols: int = 3) -> bool:
         sheet.save(out_path, quality=88)
         return True
     if shutil.which("ffmpeg"):
-        rows = (len(png_paths) + cols - 1) // cols
+        if len(png_paths) == 1:
+            shutil.copy2(png_paths[0], out_path)
+            return True
         inputs = []
-        for p in png_paths:
+        layout_parts = []
+        for idx, p in enumerate(png_paths):
             inputs.extend(["-i", p])
-        res = subprocess.run(
-            ["ffmpeg", "-y", *inputs, "-filter_complex", f"xstack=inputs={len(png_paths)}:layout=0_0", out_path],
-            capture_output=True,
-        )
+            r, c = divmod(idx, cols)
+            x_expr = "0" if c == 0 else "+".join(f"w{k}" for k in range(c))
+            y_expr = "0" if r == 0 else "+".join(f"h{k * cols}" for k in range(r))
+            layout_parts.append(f"{x_expr}_{y_expr}")
+        fc = f"xstack=inputs={len(png_paths)}:layout={'|'.join(layout_parts)}:fill=black"
+        res = subprocess.run(["ffmpeg", "-y", *inputs, "-filter_complex", fc, out_path], capture_output=True)
         return res.returncode == 0
     return False
 
@@ -270,7 +305,21 @@ def tool_verify_keyframes(args: dict) -> dict:
                 break
             time.sleep(0.25)
         if not ready:
-            raise RuntimeError("Timed out waiting for window.__toonforgeReady === true.")
+            early_errs = []
+            for ev in ws.events:
+                m = ev.get("method")
+                p = ev.get("params") or {}
+                if m == "Runtime.exceptionThrown":
+                    det = p.get("exceptionDetails") or {}
+                    early_errs.append(f"EXCEPTION: {det.get('text')} {(det.get('exception') or {}).get('description', '')[:180]}")
+                elif m == "Runtime.consoleAPICalled" and p.get("type") == "error":
+                    early_errs.append("CONSOLE: " + " ".join(str(a.get("value") or a.get("description") or "") for a in (p.get("args") or []))[:180])
+                elif m == "Log.entryAdded" and (p.get("entry") or {}).get("level") in ("error", "warning"):
+                    txt = str((p.get("entry") or {}).get("text") or "")
+                    if "CONTEXT_LOST" in txt or (p.get("entry") or {}).get("level") == "error":
+                        early_errs.append(f"LOG: {txt[:180]}")
+            detail = (" | " + "; ".join(early_errs[:5])) if early_errs else " (no console errors captured)"
+            raise RuntimeError(f"Timed out waiting for window.__toonforgeReady === true.{detail}")
 
         val_eval = ws.call("Runtime.evaluate", {
             "expression": "typeof window.__validateScene === 'function' ? JSON.stringify(window.__validateScene()) : null",
@@ -291,9 +340,9 @@ def tool_verify_keyframes(args: dict) -> dict:
             out_png = os.path.join(tmp_dir, f"frame_{idx:02d}.png")
             with open(out_png, "wb") as f:
                 f.write(base64.b64decode(shot["data"]))
-            blank, std = _is_blank_png(out_png)
+            stats = _analyze_frame_luma(out_png)
             png_paths.append(out_png)
-            frames_info.append({"index": idx, "t_sec": t_sec, "blank": blank, "luma_std": std})
+            frames_info.append({"index": idx, "t_sec": t_sec, **stats})
 
         console_errors = []
         for ev in ws.events:
@@ -316,10 +365,14 @@ def tool_verify_keyframes(args: dict) -> dict:
             sheet_written = _stitch_sheet(png_paths, output_sheet, cols=min(3, num_frames))
 
         blank_count = sum(1 for fi in frames_info if fi["blank"])
+        dark_count = sum(1 for fi in frames_info if fi.get("underexposed"))
+        val_ok = True if scene_validation is None else bool(scene_validation.get("ok", True))
         out = {
-            "ok": len(console_errors) == 0 and blank_count == 0 and not gpu_crash,
+            "ok": len(console_errors) == 0 and blank_count == 0 and dark_count == 0 and val_ok and not gpu_crash,
             "frames_rendered": len(frames_info),
             "blank_frames": blank_count,
+            "underexposed_frames": dark_count,
+            "scene_validation_ok": val_ok,
             "gpu_process_crashed": gpu_crash,
             "frames": frames_info,
             "console_errors": console_errors,
