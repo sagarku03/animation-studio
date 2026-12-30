@@ -47,6 +47,7 @@ def main():
             "studio_fetch_polyhaven_model",
             "studio_fetch_polyhaven_pbr",
             "studio_generate_audio_soundscape",
+            "studio_align_voice_pauses",
             "studio_audit_scene",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
@@ -60,13 +61,36 @@ def main():
         data = json.loads(res["result"]["content"][0]["text"])
         assert data["threejs_bundled"], "Expected vendor/three.module.js in scaffold"
 
-        # 2. Generate audio soundscape
+        # 2. Generate audio soundscape + clean-room Karplus-Strong plucked music + pause aligner
         aud_res = rpc(proc, "tools/call", {
             "name": "studio_generate_audio_soundscape",
             "arguments": {"output_path": os.path.join(proj, "audio.m4a"), "preset": "waterfall", "duration_sec": 2.0},
         }, req_id=4)
         aud_data = json.loads(aud_res["result"]["content"][0]["text"])
         assert aud_data["bytes"] > 5000
+
+        mus_res = rpc(proc, "tools/call", {
+            "name": "studio_generate_audio_soundscape",
+            "arguments": {"output_path": os.path.join(proj, "music.wav"), "preset": "plucked_suspense", "duration_sec": 2.0, "seed": 42},
+        }, req_id=41)
+        mus_data = json.loads(mus_res["result"]["content"][0]["text"])
+        assert mus_data["bytes"] > 100000 and mus_data["preset"] == "plucked_suspense"
+
+        import math, struct, wave
+        vo_wav = os.path.join(tmp, "vo_test.wav")
+        with wave.open(vo_wav, "wb") as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(16000)
+            buf = bytearray()
+            for i in range(16000 * 2):
+                amp = 12000 if (i < 11000 or i > 17000) else 0
+                buf.extend(struct.pack("<h", int(amp * math.sin(2 * math.pi * 220 * i / 16000))))
+            wf.writeframes(buf)
+        al_res = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_align_voice_pauses",
+            "arguments": {"audio_path": vo_wav, "lines": ["First line here.", "Second line follows."], "envelope_fps": 25},
+        }, req_id=42)["result"]["content"][0]["text"])
+        assert al_res["ok"] is True and len(al_res["segments"]) == 2 and al_res["pauses_found"] >= 1, f"Align failed: {al_res}"
+        assert al_res["segments"][0]["end"] <= al_res["segments"][1]["start"] and len(al_res["envelope"]) >= 40
 
         # 3. Audit good scaffold
         audit_ok = rpc(proc, "tools/call", {
@@ -203,6 +227,14 @@ def main():
         ])
         bp_cs_ok_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_cs_ok}}, req_id=164)["result"]["content"][0]["text"])
         assert not any("[RULE-023]" in w for w in bp_cs_ok_d["warnings"]), f"Unexpected [RULE-023] with time_jump: {bp_cs_ok_d}"
+
+        # Cast diversity check ([RULE-024]): duplicate signatures warn
+        bp_dup_cast = dict(bp_good, cast=[
+            {"id": "c1", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344"},
+            {"id": "c2", "hair": "short", "outfit": "jacket", "top": "#e07a4f", "bot": "#223344"},
+        ])
+        bp_dup_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_dup_cast}}, req_id=165)["result"]["content"][0]["text"])
+        assert any("[RULE-024]" in w for w in bp_dup_d["warnings"]), f"Expected [RULE-024] duplicate cast warning: {bp_dup_d}"
 
         bp_bad = {
             "title": "Bad Blueprint",

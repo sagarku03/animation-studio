@@ -304,11 +304,75 @@ export function createSceneValidator(THREE, opts = {}) {
     return { ok: errors.length === 0, errorCount: errors.length, errors };
   }
 
+  // Exact sphere-vs-triangle penetration check (Ericson closest-point barycentric projection)
+  function checkTriangleCollisions(actors = [], solidMeshes = [], opts = {}, errors = []) {
+    const actorRadius = opts.radius ?? 0.30;
+    const minDepth = opts.minDepth ?? 0.04;
+    const tri = new THREE.Triangle();
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const closest = new THREE.Vector3(), center = new THREE.Vector3();
+    const boxA = new THREE.Box3(), boxS = new THREE.Box3();
+    const triBox = new THREE.Box3();
+
+    for (const actor of actors) {
+      actor.updateMatrixWorld(true);
+      boxA.setFromObject(actor);
+      if (boxA.isEmpty()) continue;
+      boxA.getCenter(center);
+      // Test chest-height center sphere against solid geometry triangles
+      center.y = boxA.min.y + Math.max(0.35, (boxA.max.y - boxA.min.y) * 0.45);
+      for (const root of solidMeshes) {
+        if (isDescendant(root, actor) || isDescendant(actor, root)) continue;
+        root.updateMatrixWorld(true);
+        boxS.setFromObject(root);
+        if (boxS.isEmpty()) continue;
+        if (boxS.distanceToPoint(center) > actorRadius) continue;
+
+        let maxPen = 0;
+        let hitName = root.name || 'solid';
+        root.traverse((obj) => {
+          if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes?.position) return;
+          const pos = obj.geometry.attributes.position;
+          const idx = obj.geometry.index;
+          const nTris = idx ? idx.count / 3 : pos.count / 3;
+          const matW = obj.matrixWorld;
+          for (let i = 0; i < nTris; i++) {
+            const i0 = idx ? idx.getX(i * 3) : i * 3;
+            const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+            const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+            a.fromBufferAttribute(pos, i0).applyMatrix4(matW);
+            b.fromBufferAttribute(pos, i1).applyMatrix4(matW);
+            c.fromBufferAttribute(pos, i2).applyMatrix4(matW);
+            triBox.setFromPoints([a, b, c]);
+            if (triBox.distanceToPoint(center) > actorRadius) continue;
+            tri.set(a, b, c).closestPointToPoint(center, closest);
+            const pen = actorRadius - closest.distanceTo(center);
+            if (pen > maxPen) {
+              maxPen = pen;
+              hitName = obj.name || root.name || 'solid';
+            }
+          }
+        });
+        if (maxPen > minDepth) {
+          errors.push({
+            type: 'TRIANGLE_COLLISION',
+            object: actor.name || 'actor',
+            collidesWith: hitName,
+            depthCm: Math.round(maxPen * 100),
+            message: `${actor.name || 'actor'} penetrates ${hitName} by ${Math.round(maxPen * 100)} cm.`,
+          });
+        }
+      }
+    }
+    return errors;
+  }
+
   return {
     validate,
     checkPortalClearance,
     checkGroundContact,
     checkCollisions,
+    checkTriangleCollisions,
     checkFrustumCoverage,
     checkTimePhysics,
     checkVoidRatio,

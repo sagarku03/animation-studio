@@ -35,6 +35,8 @@ STUDIO_KIT_MODULES = (
     "arch_kit.js",
     "stylized_foliage.js",
     "water_fx.js",
+    "toon_head_sdf.js",
+    "motion_fx.js",
     "scene_validator.js",
     "asset_loader.js",
     "GLTFLoader.js",
@@ -757,6 +759,24 @@ def tool_plan_film_storyboard(args: dict) -> dict:
                 "Prefer Poly Haven high-poly CC0 .gltf models (studio_fetch_polyhaven_model), high-poly vehicles3d.js, and beveled PBR arch_kit.js — or set style_bible.mode='lowpoly_arcade' intentionally."
             )
 
+    # [RULE-024] Cast uniqueness signature check (universal, region-neutral)
+    seen_cast = {}
+    for ch in bp.get("cast") or []:
+        sig = "|".join([
+            str(ch.get("hairStyle") or ch.get("hair") or "default").lower(),
+            str(ch.get("outfit") or "default").lower(),
+            str(ch.get("primaryColor") or ch.get("top") or "").lower(),
+            str(ch.get("secondaryColor") or ch.get("bot") or "").lower(),
+            str(bool(ch.get("glasses"))),
+        ])
+        cid = ch.get("name") or ch.get("id") or "character"
+        if sig in seen_cast:
+            warnings.append(
+                f"[RULE-024] DUPLICATE_CAST_SIGNATURE: '{cid}' shares identical visual signature ({sig}) with '{seen_cast[sig]}' — diversify outfit, hair, or palette!"
+            )
+        else:
+            seen_cast[sig] = cid
+
     if errors:
         return {"ok": False, "errors": errors, "warnings": warnings}
 
@@ -1049,59 +1069,174 @@ def tool_fetch_polyhaven_pbr(args: dict) -> dict:
     return {"textures_dir": out_dir, "count": len(downloaded), "files": downloaded}
 
 
+def _karplus_strong_note(freq: float, dur: float, sr: int, rng: random.Random, damping: float = 0.994, brightness: float = 0.5) -> list:
+    """Standard textbook Karplus-Strong delay-line plucked string synthesis (100% clean-room)."""
+    n_samples = int(sr * dur)
+    period = max(2, int(sr / max(20.0, freq)))
+    buf = [rng.uniform(-1.0, 1.0) for _ in range(period)]
+    # Smooth initial burst according to brightness
+    k = max(1, int((1.0 - brightness) * 6))
+    if k > 1:
+        smoothed = []
+        for i in range(period):
+            smoothed.append(sum(buf[(i + j) % period] for j in range(k)) / k)
+        buf = smoothed
+    mean = sum(buf) / period
+    buf = [x - mean for x in buf]
+    out = [0.0] * n_samples
+    for i in range(n_samples):
+        idx = i % period
+        nxt = (idx + 1) % period
+        val = buf[idx]
+        out[i] = val * math.exp(-i / (sr * 2.4))
+        buf[idx] = damping * 0.5 * (val + buf[nxt])
+    return out
+
+
+def _synth_perc(kind: str, sr: int, rng: random.Random) -> list:
+    """Clean-room kick/snare/hat synthesis."""
+    n = int(sr * 0.24)
+    out = [0.0] * n
+    for i in range(n):
+        t = i / sr
+        if kind == "kick":
+            out[i] = math.sin(2 * math.pi * (68.0 * t + 18.0 * (1.0 - math.exp(-t * 22.0)))) * math.exp(-t * 14.0)
+        elif kind == "snare":
+            out[i] = (math.sin(2 * math.pi * 210.0 * t) * 0.35 + rng.uniform(-1.0, 1.0) * 0.65) * math.exp(-t * 36.0)
+        else:
+            out[i] = rng.uniform(-1.0, 1.0) * math.exp(-t * 85.0) * 0.28
+    return out
+
+
+def _render_plucked_music(preset: str, dur: float, sr: int, seed: int):
+    rng = random.Random(seed)
+    cfg = {
+        "plucked_upbeat":    (112, [0, 2, 4, 7, 9], True),
+        "plucked_emotional": (74,  [0, 2, 3, 7, 8], False),
+        "plucked_suspense":  (84,  [0, 1, 4, 5, 8], True),
+        "plucked_action":    (128, [0, 2, 3, 5, 7, 10], True),
+    }[preset]
+    bpm, scale, use_perc = cfg
+    step_sec = 60.0 / bpm / 2.0
+    root_hz = 146.83 * (2.0 ** (rng.randint(-2, 4) / 12.0))
+    n_total = int(sr * dur)
+    mix_L = [0.0] * n_total
+    mix_R = [0.0] * n_total
+
+    def add_buf(buf, t_sec, gain, pan=0.0):
+        start = int(t_sec * sr)
+        if start >= n_total:
+            return
+        gL = gain * math.sqrt(max(0.0, 0.5 * (1.0 - pan)))
+        gR = gain * math.sqrt(max(0.0, 0.5 * (1.0 + pan)))
+        end = min(n_total, start + len(buf))
+        for i in range(end - start):
+            v = buf[i]
+            mix_L[start + i] += v * gL
+            mix_R[start + i] += v * gR
+
+    def freq_of(deg_idx: int) -> float:
+        semi = scale[deg_idx % len(scale)] + 12 * (deg_idx // len(scale))
+        return root_hz * (2.0 ** (semi / 12.0))
+
+    note_cache = {}
+    def get_note(deg_idx: int, ndur: float, br: float):
+        key = (deg_idx, round(ndur, 2), round(br, 2))
+        if key not in note_cache:
+            note_cache[key] = _karplus_strong_note(freq_of(deg_idx), ndur, sr, rng, brightness=br)
+        return note_cache[key]
+
+    motif = [4]
+    for _ in range(7):
+        motif.append(max(0, min(11, motif[-1] + rng.randint(-2, 2))))
+    prog = [0, 3, 4, 2]
+    kick = _synth_perc("kick", sr, rng)
+    snare = _synth_perc("snare", sr, rng)
+    hat = _synth_perc("hat", sr, rng)
+
+    step = 0
+    while step * step_sec < dur:
+        t = step * step_sec
+        bar = step // 8
+        beat = step % 8
+        if beat % 2 == 0 or rng.random() > 0.35:
+            add_buf(get_note(motif[beat] + (1 if bar % 4 == 3 else 0), 0.72, 0.62), t, 0.24, 0.25 * math.sin(step * 1.4))
+        if beat in (0, 4):
+            add_buf(get_note(prog[bar % 4] - len(scale), 1.35, 0.30), t, 0.36, -0.15)
+        if use_perc and bar >= 1:
+            if preset == "plucked_suspense":
+                if beat in (0, 1):
+                    add_buf(kick, t, 0.26, 0.0)
+            else:
+                if beat in (0, 3, 6):
+                    add_buf(kick, t, 0.25, 0.0)
+                if beat in (2, 4, 7):
+                    add_buf(snare, t, 0.14, 0.2)
+                add_buf(hat, t, 0.06, -0.25)
+        step += 1
+
+    peak = max(1e-5, max(max(abs(x) for x in mix_L), max(abs(x) for x in mix_R)))
+    frames = bytearray()
+    fade = max(1, int(sr * 0.45))
+    for i in range(n_total):
+        env = min(1.0, i / fade) * min(1.0, (n_total - i) / fade)
+        sL = max(-0.92, min(0.92, (mix_L[i] / peak) * env * 0.85))
+        sR = max(-0.92, min(0.92, (mix_R[i] / peak) * env * 0.85))
+        frames.extend(struct.pack("<hh", int(sL * 32000), int(sR * 32000)))
+    return frames
+
+
 def tool_generate_audio_soundscape(args: dict) -> dict:
     out_path = os.path.abspath(args["output_path"])
     preset = args.get("preset", "waterfall")
     dur = float(args.get("duration_sec", 5.0))
+    seed = int(args.get("seed", 777))
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
 
     sr = 48000
     n = int(sr * dur)
-    rng = random.Random(777)
+    rng = random.Random(seed)
     wav_tmp = out_path + ".tmp.wav"
-
-    lp1_L = lp2_L = lp1_R = lp2_R = 0.0
-    hp_L = hp_R = 0.0
-    notes = (73.42, 110.0, 174.61) if preset != "forest_wind" else (82.41, 123.47, 196.0)
 
     with wave.open(wav_tmp, "wb") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
         wf.setframerate(sr)
-        frames = bytearray()
-        for i in range(n):
-            t = i / sr
-            env = min(1.0, t / 0.35) * min(1.0, (dur - t) / 0.35)
-            gust = 0.85 + 0.15 * math.sin(t * 1.4) + 0.08 * math.sin(t * 3.7)
-            wL = rng.uniform(-1.0, 1.0)
-            wR = rng.uniform(-1.0, 1.0)
-
-            lp1_L += 0.032 * (wL - lp1_L)
-            lp2_L += 0.008 * (wL - lp2_L)
-            lp1_R += 0.032 * (wR - lp1_R)
-            lp2_R += 0.008 * (wR - lp2_R)
-
-            hiss_L = (wL - hp_L) * 0.15
-            hp_L = wL * 0.65 + hp_L * 0.35
-            hiss_R = (wR - hp_R) * 0.15
-            hp_R = wR * 0.65 + hp_R * 0.35
-
-            pad = sum(math.sin(2 * math.pi * f * t) * w for f, w in zip(notes, (0.06, 0.045, 0.028)))
-            pad *= math.sin(min(1.0, t / dur) * math.pi)
-
-            if preset == "forest_wind":
-                noise_mix_L = (lp2_L * 3.0 + hiss_L * 0.35) * (0.65 + 0.35 * math.sin(t * 0.9))
-                noise_mix_R = (lp2_R * 3.0 + hiss_R * 0.35) * (0.65 + 0.35 * math.sin(t * 0.9 + 0.4))
-            elif preset == "cinematic_drone":
-                noise_mix_L = lp2_L * 1.2
-                noise_mix_R = lp2_R * 1.2
-            else:
-                noise_mix_L = (lp1_L * 2.2 + lp2_L * 4.5 + hiss_L * 0.65) * gust
-                noise_mix_R = (lp1_R * 2.2 + lp2_R * 4.5 + hiss_R * 0.65) * gust
-
-            sL = max(-0.92, min(0.92, (noise_mix_L + pad) * env * 0.72))
-            sR = max(-0.92, min(0.92, (noise_mix_R + pad) * env * 0.72))
-            frames.extend(struct.pack("<hh", int(sL * 32000), int(sR * 32000)))
+        if preset in ("plucked_upbeat", "plucked_emotional", "plucked_suspense", "plucked_action"):
+            frames = _render_plucked_music(preset, dur, sr, seed)
+        else:
+            lp1_L = lp2_L = lp1_R = lp2_R = 0.0
+            hp_L = hp_R = 0.0
+            notes = (73.42, 110.0, 174.61) if preset != "forest_wind" else (82.41, 123.47, 196.0)
+            frames = bytearray()
+            for i in range(n):
+                t = i / sr
+                env = min(1.0, t / 0.35) * min(1.0, (dur - t) / 0.35)
+                gust = 0.85 + 0.15 * math.sin(t * 1.4) + 0.08 * math.sin(t * 3.7)
+                wL = rng.uniform(-1.0, 1.0)
+                wR = rng.uniform(-1.0, 1.0)
+                lp1_L += 0.032 * (wL - lp1_L)
+                lp2_L += 0.008 * (wL - lp2_L)
+                lp1_R += 0.032 * (wR - lp1_R)
+                lp2_R += 0.008 * (wR - lp2_R)
+                hiss_L = (wL - hp_L) * 0.15
+                hp_L = wL * 0.65 + hp_L * 0.35
+                hiss_R = (wR - hp_R) * 0.15
+                hp_R = wR * 0.65 + hp_R * 0.35
+                pad = sum(math.sin(2 * math.pi * f * t) * w for f, w in zip(notes, (0.06, 0.045, 0.028)))
+                pad *= math.sin(min(1.0, t / dur) * math.pi)
+                if preset == "forest_wind":
+                    noise_mix_L = (lp2_L * 3.0 + hiss_L * 0.35) * (0.65 + 0.35 * math.sin(t * 0.9))
+                    noise_mix_R = (lp2_R * 3.0 + hiss_R * 0.35) * (0.65 + 0.35 * math.sin(t * 0.9 + 0.4))
+                elif preset == "cinematic_drone":
+                    noise_mix_L = lp2_L * 1.2
+                    noise_mix_R = lp2_R * 1.2
+                else:
+                    noise_mix_L = (lp1_L * 2.2 + lp2_L * 4.5 + hiss_L * 0.65) * gust
+                    noise_mix_R = (lp1_R * 2.2 + lp2_R * 4.5 + hiss_R * 0.65) * gust
+                sL = max(-0.92, min(0.92, (noise_mix_L + pad) * env * 0.72))
+                sR = max(-0.92, min(0.92, (noise_mix_R + pad) * env * 0.72))
+                frames.extend(struct.pack("<hh", int(sL * 32000), int(sR * 32000)))
         wf.writeframes(frames)
 
     if out_path.lower().endswith((".m4a", ".aac")) and shutil.which("ffmpeg"):
@@ -1115,7 +1250,128 @@ def tool_generate_audio_soundscape(args: dict) -> dict:
     else:
         shutil.move(wav_tmp, out_path)
 
-    return {"output_path": out_path, "duration_sec": dur, "preset": preset, "bytes": os.path.getsize(out_path)}
+    return {"output_path": out_path, "duration_sec": dur, "preset": preset, "seed": seed, "bytes": os.path.getsize(out_path)}
+
+
+def tool_align_voice_pauses(args: dict) -> dict:
+    """Clean-room offline RMS silence detector + dynamic-programming line-to-pause aligner (zero API keys)."""
+    audio_path = os.path.abspath(args["audio_path"])
+    lines = [str(x).strip() for x in (args.get("lines") or []) if str(x).strip()]
+    if not os.path.isfile(audio_path):
+        raise FileNotFoundError(f"Audio file not found: {audio_path}")
+    if not lines:
+        raise ValueError("lines must be a non-empty list of spoken line strings.")
+
+    sr = 16000
+    env_fps = int(args.get("envelope_fps", 25))
+    raw_bytes = None
+    if shutil.which("ffmpeg"):
+        raw_bytes = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", audio_path, "-f", "s16le", "-ac", "1", "-ar", str(sr), "-"],
+            capture_output=True, check=True,
+        ).stdout
+    else:
+        with wave.open(audio_path, "rb") as wf:
+            sr = wf.getframerate()
+            raw_bytes = wf.readframes(wf.getnframes())
+
+    n_samples = len(raw_bytes) // 2
+    if n_samples < 160:
+        raise ValueError("Audio clip too short to analyze.")
+    samples = struct.unpack(f"<{n_samples}h", raw_bytes[: n_samples * 2])
+
+    hop = max(1, sr // 100)  # 10ms RMS frames
+    rms = []
+    for i in range(0, n_samples - hop + 1, hop):
+        seg = samples[i : i + hop]
+        rms.append(math.sqrt(sum(v * v for v in seg) / hop) / 32768.0)
+
+    srt = sorted(rms)
+    p95 = srt[min(len(srt) - 1, int(len(srt) * 0.95))]
+    thresh = max(p95 * 0.06, 1e-4)
+    quiet = [v < thresh for v in rms]
+    voiced_idx = [i for i, q in enumerate(quiet) if not q]
+    if not voiced_idx:
+        t0, t1 = 0.0, n_samples / sr
+    else:
+        t0, t1 = voiced_idx[0] / 100.0, min(n_samples / sr, voiced_idx[-1] / 100.0 + 0.05)
+
+    pauses = []
+    i = 0
+    while i < len(quiet):
+        if quiet[i]:
+            j = i
+            while j < len(quiet) and quiet[j]:
+                j += 1
+            a, b = i / 100.0, j / 100.0
+            if (j - i) >= 9 and a > t0 and b < t1:
+                pauses.append((a, b))
+            i = j
+        else:
+            i += 1
+
+    # DP align spoken lines weighted by character + punctuation length against real pauses
+    k_lines = len(lines)
+    if k_lines == 1:
+        aligned = [(t0, t1)]
+    else:
+        weights = [max(1.0, len(x.replace(" ", "")) + 3.0 * sum(x.count(ch) for ch in ",.?!;:")) for x in lines]
+        w_sum = sum(weights)
+        est_dur = [max(0.15, (t1 - t0) * w / w_sum) for w in weights]
+        if len(pauses) < k_lines - 1:
+            cur = t0
+            aligned = []
+            for idx, d in enumerate(est_dur):
+                nxt = t1 if idx == k_lines - 1 else cur + d
+                aligned.append((cur, nxt))
+                cur = nxt
+        else:
+            m = len(pauses)
+            mids = [(a + b) * 0.5 for a, b in pauses]
+            lens = [b - a for a, b in pauses]
+            inf = 1e18
+            dp = [[inf] * m for _ in range(k_lines - 1)]
+            back = [[0] * m for _ in range(k_lines - 1)]
+            for x in range(m):
+                dp[0][x] = ((mids[x] - t0 - est_dur[0]) / (math.sqrt(est_dur[0]) + 0.3)) ** 2 - min(lens[x], 0.6) * 1.2
+            for lk in range(1, k_lines - 1):
+                for x in range(lk, m):
+                    best_c, best_j = inf, 0
+                    for j in range(x):
+                        c = dp[lk - 1][j] + ((mids[x] - mids[j] - est_dur[lk]) / (math.sqrt(est_dur[lk]) + 0.3)) ** 2
+                        if c < best_c:
+                            best_c, best_j = c, j
+                    dp[lk][x] = best_c - min(lens[x], 0.6) * 1.2
+                    back[lk][x] = best_j
+            best_last = min(range(k_lines - 2, m), key=lambda x: dp[k_lines - 2][x] + ((t1 - mids[x] - est_dur[-1]) / (math.sqrt(est_dur[-1]) + 0.3)) ** 2)
+            picks = [best_last]
+            for lk in range(k_lines - 2, 0, -1):
+                picks.append(back[lk][picks[-1]])
+            chosen = [pauses[idx] for idx in reversed(picks)]
+            starts = [t0] + [p[1] for p in chosen]
+            ends = [p[0] for p in chosen] + [t1]
+            aligned = list(zip(starts, ends))
+
+    # Downsampled mouth-open envelope (0..1 per video frame)
+    env_hop = max(1, int(round(100 / max(1, env_fps))))
+    envelope = []
+    denom = max(p95, 1e-4)
+    for i in range(0, len(rms), env_hop):
+        chunk = rms[i : i + env_hop]
+        val = sum(chunk) / len(chunk)
+        envelope.append(round(max(0.0, min(1.0, (val / denom - 0.10) / 0.80)), 3))
+
+    return {
+        "ok": True,
+        "duration_sec": round(n_samples / sr, 3),
+        "pauses_found": len(pauses),
+        "segments": [
+            {"index": i + 1, "start": round(a, 3), "end": round(b, 3), "line": lines[i]}
+            for i, (a, b) in enumerate(aligned)
+        ],
+        "envelope_fps": env_fps,
+        "envelope": envelope,
+    }
 
 
 def tool_audit_scene(args: dict) -> dict:
@@ -1576,15 +1832,29 @@ TOOLS = [
     },
     {
         "name": "studio_generate_audio_soundscape",
-        "description": "Synthesize a 48kHz stereo procedural ambient soundscape (.m4a AAC or .wav) for waterfall, forest_wind, or cinematic_drone reels.",
+        "description": "Synthesize a 48kHz stereo procedural ambient soundscape or copyright-free Karplus-Strong plucked music bed (.m4a AAC or .wav).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "output_path": {"type": "string", "description": "Absolute output file path (e.g., /path/to/audio.m4a)"},
-                "preset": {"type": "string", "enum": ["waterfall", "forest_wind", "cinematic_drone"]},
+                "preset": {"type": "string", "enum": ["waterfall", "forest_wind", "cinematic_drone", "plucked_upbeat", "plucked_emotional", "plucked_suspense", "plucked_action"]},
                 "duration_sec": {"type": "number", "description": "Clip duration in seconds (default 5.0)"},
+                "seed": {"type": "integer", "description": "Deterministic melody seed for plucked_* presets (default 777)"},
             },
             "required": ["output_path"],
+        },
+    },
+    {
+        "name": "studio_align_voice_pauses",
+        "description": "Offline RMS silence detector + dynamic-programming line-to-pause aligner returning start/end timings and mouth-open lip-sync envelope (zero external API keys).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "audio_path": {"type": "string", "description": "Absolute path to voiceover audio (.m4a/.mp3/.wav)"},
+                "lines": {"type": "array", "items": {"type": "string"}, "description": "Ordered spoken lines"},
+                "envelope_fps": {"type": "integer", "description": "Lip-sync envelope samples per second (default 25)"},
+            },
+            "required": ["audio_path", "lines"],
         },
     },
     {
@@ -1621,6 +1891,7 @@ DISPATCH = {
     "studio_fetch_polyhaven_model": tool_fetch_polyhaven_model,
     "studio_fetch_polyhaven_pbr": tool_fetch_polyhaven_pbr,
     "studio_generate_audio_soundscape": tool_generate_audio_soundscape,
+    "studio_align_voice_pauses": tool_align_voice_pauses,
     "studio_audit_scene": tool_audit_scene,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
@@ -1638,7 +1909,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "2.2.0"},
+                "serverInfo": {"name": "animation-studio", "version": "2.4.0"},
             },
         }
     if method == "notifications/initialized":
