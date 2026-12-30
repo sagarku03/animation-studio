@@ -23,5 +23,28 @@ jobs:
           for f in vendor/*.js; do
             node --check "$f"
           done
-      - name: Run MCP, Audit & Node Unit Tests
+      - name: Run MCP, Audit & Node Unit Tests (zero-dep stdlib)
         run: python3 tests/test_mcp_and_audit.py
+      - name: Test Toon3D SDF preview render (NumPy + Pillow)
+        run: |
+          python3 -m pip install --quiet numpy pillow
+          python3 -c '
+          import os, sys, tempfile
+          sys.path.insert(0, ".")
+          from mcp_server.toon3d_preview import tool_preview_toon3d_character
+          with tempfile.TemporaryDirectory() as td:
+              out = os.path.join(td, "ci_preview.png")
+              res = tool_preview_toon3d_character({
+                  "output_path": out,
+                  "supersample": 1.0,
+                  "card_width": 240,
+                  "card_height": 300,
+                  "spec": {"name": "CI Test", "headwear": "headband", "palette": {"hoodie": "#1e6ef0", "hoodie_mid": "#1554c4", "hoodie_shadow": "#0c2b70"}},
+                  "angles": [
+                      {"label": "Front", "yaw": 0.0, "pitch": -2.0, "pose": "proud", "expr": "happy", "dist": 4.1, "target_y": 1.0},
+                      {"label": "Back", "yaw": 180.0, "pitch": 4.0, "pose": "back", "expr": "proud", "dist": 4.2, "target_y": 1.0},
+                  ],
+              })
+              assert res["ok"] is True and res["angles_rendered"] == 2 and res["bytes"] > 5000, res
+              print("CI_TOON3D_PREVIEW_OK", res)
+          '

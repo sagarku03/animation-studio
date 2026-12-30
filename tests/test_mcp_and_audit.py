@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end tests for Animation Studio MCP server & scene auditor."""
 
+import importlib.util
 import json
 import os
 import shutil
@@ -432,23 +433,31 @@ def main():
         r27_warns = [w for w in m27_d["warnings"] if "[RULE-027]" in w]
         assert len(r27_warns) >= 4, f"Expected all 4 [RULE-027] warnings, got: {m27_d}"
 
-        # Fast 2-angle smoke test for studio_preview_toon3d_character
+        # Fast 2-angle smoke test for studio_preview_toon3d_character (handles optional numpy/Pillow)
         prev_png = os.path.join(tmp, "toon3d_test.png")
-        prev_res = json.loads(rpc(proc, "tools/call", {
+        prev_rpc = rpc(proc, "tools/call", {
             "name": "studio_preview_toon3d_character",
             "arguments": {
                 "output_path": prev_png,
                 "supersample": 1.0,
                 "card_width": 240,
                 "card_height": 300,
-                "spec": {"name": "Test Blue", "palette": {"hoodie": "#1e6ef0", "hoodie_mid": "#1554c4", "hoodie_shadow": "#0c2b70", "headwear": "none"}, "headwear": "none"},
+                "spec": {"name": "Test Blue", "palette": {"hoodie": "#1e6ef0", "hoodie_mid": "#1554c4", "hoodie_shadow": "#0c2b70"}, "headwear": "none"},
                 "angles": [
                     {"label": "Front", "yaw": 0.0, "pitch": -2.0, "pose": "proud", "expr": "happy", "dist": 4.1, "target_y": 1.0},
                     {"label": "Back", "yaw": 180.0, "pitch": 4.0, "pose": "back", "expr": "proud", "dist": 4.2, "target_y": 1.0},
                 ],
             },
-        }, req_id=134)["result"]["content"][0]["text"])
-        assert prev_res["ok"] is True and prev_res["angles_rendered"] == 2 and prev_res["bytes"] > 5000, f"Preview failed: {prev_res}"
+        }, req_id=134)
+        has_preview_deps = importlib.util.find_spec("numpy") is not None and importlib.util.find_spec("PIL") is not None
+        if has_preview_deps:
+            assert not prev_rpc["result"].get("isError"), f"Preview returned error: {prev_rpc}"
+            prev_res = json.loads(prev_rpc["result"]["content"][0]["text"])
+            assert prev_res["ok"] is True and prev_res["angles_rendered"] == 2 and prev_res["bytes"] > 5000, f"Preview failed: {prev_res}"
+        else:
+            assert prev_rpc["result"].get("isError") is True, f"Expected clean missing-dep error: {prev_rpc}"
+            err_txt = prev_rpc["result"]["content"][0]["text"]
+            assert "numpy and Pillow" in err_txt, f"Unexpected missing-dep message: {err_txt}"
 
         # 5. Package valid project into ZIP
         out_zip = os.path.join(tmp, "demo_reel.zip")
