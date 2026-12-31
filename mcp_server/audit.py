@@ -511,6 +511,91 @@ def tool_audit_scene(args: dict) -> dict:
             "consider createLivingStreet() from vendor/street_world.js for rich living exteriors."
         )
 
+    # --- v6.0.0 Production Quality & Anti-Regression Gates ([RULE-035]..[RULE-048]) ---
+    # [RULE-035] Continuous motion continuity (avoid parked coaster/train/ride inside active scenes)
+    if re.search(r"\b(?:heroCar|coaster|rollerCoaster|trainRig)\b", js) and not re.search(r"\b(?:heroU|trackU|uStart|uApex|getPointAt|updateTrain)\b", js):
+        warnings.append(
+            "[RULE-035] Continuous-motion risk: coaster/train rig detected without continuous spline parameter (heroU/trackU/updateTrain) — never leave active rides parked dead!"
+        )
+
+    # [RULE-036] Hollow seating & prop clearance (zero solid-box burial of seated riders/drivers)
+    if re.search(r"\b(?:seated|poseSeated|applySeatedActing|heroCarActor)\b", js) and re.search(r"buildCar|seatPad|cockpit", js, re.IGNORECASE) is None:
+        warnings.append(
+            "[RULE-036] Hollow-seating check: seated actor detected without explicit seat/cockpit geometry separation — never bury thighs/knees/shoes inside a closed primitive hull!"
+        )
+
+    # [RULE-037] 360° 3-tier aerial vista horizon density
+    if is_outdoor and re.search(r"camera\.position\.y\s*=\s*(?:[8-9]|[1-9]\d)", js) and not any(k in js for k in ("vista_world", "createVistaWorld", "sky_weather", "createSkyDome")):
+        warnings.append(
+            "[RULE-037] 360° vista gap: high outdoor camera (y >= 8m) without vendor/vista_world.js / vendor/sky_weather.js 3-tier horizon enclosure."
+        )
+
+    # [RULE-038] PERMANENT HARD BAN on floating 2D comic overlays/stickers in 3D ToonForge scenes!
+    if re.search(r"\b(?:scene_story_fx|floatingBadge|comicOverlayPlane|sunburstPlane|speedLinesHud|dreadLinesSprite)\b", js):
+        issues.append(
+            "[RULE-038] BANNED floating 2D comic overlay detected (`scene_story_fx` / badge / sunburst / speed-lines HUD). "
+            "Communicate every story beat purely through 3D geometry, sculpted props, contact grounding, lighting, camera & acting!"
+        )
+
+    # [RULE-039] Crushed-shadow albedo floor on dark pants/shoes (prevents black silhouette legs inside vehicles!)
+    if re.search(r"\b(?:pantsShd|shoeBaseShd|shoeShd)\s*[:=]\s*['\"]#(?:0[0-9a-f]{5}|1[0-9a-f]{5}|000|111|121212|1a1a1a)['\"]", js, re.IGNORECASE):
+        warnings.append(
+            "[RULE-039] Crushed-shadow albedo on pants/shoes (< #222): lift deepest cel shadows to chromatic plum/indigo/navy (e.g., pantsShd '#2f2945', shoeBaseShd '#5e2b8c') so legs stay readable!"
+        )
+
+    # [RULE-040] Enlarged bold face pack (72 expressions, R_cov >= 0.20) & bob hair-bang clearance
+    if uses_toon3d and dur_val >= 8.0 and not any(k in js for k in ("face_pack_v2", "upgradeActorFace", "scene_face_pack")):
+        warnings.append(
+            "[RULE-040] Legacy tiny face risk: char3d_rig reel >= 8s without vendor/face_pack_v2.js `upgradeActorFace()` (bold #09090b, 72 expressions, 28 mouths, R_cov=0.417)."
+        )
+    if re.search(r"hair\s*:\s*['\"]bob['\"]", js) and "upgradeActorFace" in js and "liftHairBangs" not in js:
+        warnings.append(
+            "[RULE-040] Bob hair-bang clipping risk: pass `liftHairBangs: true` to `upgradeActorFace()` so enlarged eyebrows never clip bob hair bangs."
+        )
+
+    # [RULE-041] Lip-sync presence gate when audio dialogue tracks exist
+    has_audio_file = any(os.path.isfile(os.path.join(project_dir, fn)) for fn in ("audio.m4a", "audio.wav", "audio.mp3"))
+    if uses_toon3d and has_audio_file and dur_val >= 8.0 and not any(k in js for k in ("lipsync_data", "lipsync_runtime", "LIPSYNC_DATA", "viseme")):
+        warnings.append(
+            "[RULE-041] Lip-sync missing: audio file present in toon3D reel >= 8s without `lipsync_data.js` / `vendor/lipsync_runtime.js` (run studio_generate_lipsync_data!)."
+        )
+
+    # [RULE-042] Frozen-limb motion energy guard
+    if uses_toon3d and dur_val >= 8.0 and not any(k in js for k in ("smooth_motion", "body_acting", "char3d_anim", "applySmoothBakedActing", "applySeatedActing")):
+        warnings.append(
+            "[RULE-042] Frozen-body risk: toon3D reel >= 8s lacks vendor/smooth_motion.js / vendor/body_acting.js / vendor/char3d_anim.js."
+        )
+
+    # [RULE-043] Unclipped mood-tint fillRect guard on transparent face decal canvases
+    if re.search(r"function\s+drawMoodTint\b[\s\S]{0,600}?fillRect\s*\(", js) and "ctx.clip()" not in js:
+        warnings.append(
+            "[RULE-043] Unclipped mood-tint canvas wash risk: clip radial/linear mood tints inside head ellipse (`ctx.ellipse(...); ctx.clip()`) so square corners never bleed!"
+        )
+
+    # [RULE-045] Articulated 4-finger hand rig gate (replaces static glued mittens!)
+    if uses_toon3d and dur_val >= 8.0 and not any(k in js for k in ("hand_rig", "upgradeActorHands", "scene_hand_rig")):
+        warnings.append(
+            "[RULE-045] Static mitten hand risk: char3d_rig reel >= 8s without vendor/hand_rig.js `upgradeActorHands()` (real MCP/PIP/DIP + CMC thumb opposition, 11 presets!)."
+        )
+
+    # [RULE-046] Scrub-safe 60Hz Second-Order Dynamics smooth motion baker gate
+    if uses_toon3d and dur_val >= 10.0 and not any(k in js for k in ("smooth_motion", "bakeActorTimeline", "bakeCustomActorTimeline", "applySmoothBakedActing")):
+        warnings.append(
+            "[RULE-046] Robotic snap risk: multi-shot toon3D reel >= 10s without vendor/smooth_motion.js 60Hz Float32Array Second-Order Dynamics baker!"
+        )
+
+    # [RULE-047] Smoothness & hand-diversity QA metric check
+    if uses_toon3d and dur_val >= 15.0 and not any(k in js for k in ("evaluateSmoothnessQA", "evaluateActingQA")):
+        warnings.append(
+            "[RULE-047] Missing automated smoothness QA: expose evaluateSmoothnessQA() / evaluateActingQA() inside window.__validateScene()."
+        )
+
+    # [RULE-048] QA contact-sheet hook advisory (top-down ortho + hand/face/mouth showcase)
+    if uses_toon3d and dur_val >= 10.0 and not any(k in js for k in ("__renderHandShowcase", "__renderOrthoTopDown", "__renderExpressionShowcase")):
+        warnings.append(
+            "[RULE-048] QA showcase hook advisory: expose __renderHandShowcase(), __renderExpressionShowcase(), __renderMouthPackShowcase(), and __renderOrthoTopDown() for visual verification before packaging."
+        )
+
     if strict_vram:
         for w in list(warnings):
             if w.startswith("[RULE-027] VRAM context-loss risk"):

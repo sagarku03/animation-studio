@@ -62,9 +62,10 @@ def main():
             "studio_direct_storyboard",
             "studio_critique_storyboard",
             "studio_preview_motion",
+            "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "4.0.0"
+        assert init["result"]["serverInfo"]["version"] == "6.0.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -1172,6 +1173,66 @@ console.log('NODE_UNIT_OK');
             lum = _analyze_frame_luma(noir_png)
             assert lum["underexposed"] is True and lum["blank"] is False, f"Expected underexposed=True even with bright caption: {lum}"
         _ = _find_chromium()
+
+        # --- v6.0.0 Tests: 12 new vendor modules, studio_generate_lipsync_data, [RULE-035..048], [CD-11..28] ---
+        for mod_name in (
+            "hand_rig.js", "mouth_pack.js", "face_pack_v2.js", "lipsync_runtime.js",
+            "body_acting.js", "smooth_motion.js", "procedural_pbr.js", "sky_weather.js",
+            "fx_pro.js", "vista_world.js", "hero_npc.js", "multicam.js",
+        ):
+            assert os.path.isfile(os.path.join(proj, "vendor", mod_name)), f"Missing v6.0.0 vendor/{mod_name} in scaffold"
+
+        # Test studio_generate_lipsync_data on real WAV + Devanagari/Hinglish words
+        ls_res = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_generate_lipsync_data",
+            "arguments": {
+                "audio_path": vo_wav,
+                "project_dir": proj,
+                "fps": 30,
+                "speaker_windows": [{"start": 0.0, "end": 1.9, "speaker": "hero", "mode": "dialogue"}],
+                "transcript_words": [
+                    {"word": "पैंट", "start": 0.05, "end": 0.35, "speaker": "hero"},
+                    {"word": "में", "start": 0.36, "end": 0.62, "speaker": "hero"},
+                    {"word": "तीन", "start": 1.10, "end": 1.45, "speaker": "hero"},
+                    {"word": "बेल्ट!", "start": 1.46, "end": 1.85, "speaker": "hero"},
+                ],
+            },
+        }, req_id=100)["result"]["content"][0]["text"])
+        assert ls_res["ok"] is True and ls_res["word_count"] == 4 and os.path.isfile(ls_res["output_js"]), f"lipsync failed: {ls_res}"
+        if shutil.which("node"):
+            chk = subprocess.run(["node", "--check", ls_res["output_js"]], capture_output=True, text=True)
+            assert chk.returncode == 0, f"lipsync_data.js syntax error: {chk.stderr}"
+
+        # [RULE-038] HARD BAN blocks scene_story_fx / floating 2D comic overlays
+        ban_dir = os.path.join(tmp, "banned_overlay_reel")
+        shutil.copytree(proj, ban_dir)
+        with open(os.path.join(ban_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nconst overlay = createFloatingBadge(); const fx = 'scene_story_fx'; const sp = speedLinesHud;\n")
+        ban_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": ban_dir}}, req_id=101)["result"]["content"][0]["text"])
+        assert ban_aud["ok"] is False and any("[RULE-038]" in i for i in ban_aud["issues"]), f"Expected [RULE-038] hard ban issue: {ban_aud}"
+
+        # [RULE-039]/[RULE-040]/[RULE-045]/[RULE-046] fire on legacy toon3D reels missing v6 upgrades
+        leg_dir = os.path.join(tmp, "legacy_toon3d_reel")
+        shutil.copytree(proj, leg_dir)
+        with open(os.path.join(leg_dir, "index.html"), "w", encoding="utf-8") as f:
+            f.write('<meta name="duration" content="20.0"/>')
+        with open(os.path.join(leg_dir, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nimport { createToon3DCharacter } from './vendor/char3d_rig.js';\nconst h = createToon3DCharacter({ pantsShd: '#050505', shoeBaseShd: '#0a0a0a' });\n")
+        leg_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": leg_dir}}, req_id=102)["result"]["content"][0]["text"])
+        leg_w = " ".join(leg_aud["warnings"])
+        for tag in ("[RULE-039]", "[RULE-040]", "[RULE-045]", "[RULE-046]", "[RULE-047]"):
+            assert tag in leg_w, f"Expected {tag} in warnings: {leg_w}"
+
+        # [CD-17] hard-blocks floating 2D sticker cues in storyboard critique
+        bp_ban = {
+            "title": "Bad Overlay Test",
+            "style_preset": "comedy_punch",
+            "shots": [
+                {"id": "b1", "shot_type": "ws", "location_id": "p", "t_start": 0.0, "t_end": 2.0, "lens_mm": 24, "camera_move": "push_in", "motivated_by": "reveal coaster", "fg_layer": "crowd rail foreground", "mg_layer": "coaster car shows TANN! floating badge", "bg_layer": "tall mountains horizon vista", "action": "coaster bolt breaks suddenly with scene_story_fx", "tension_score": 8, "emotion_state": "shock", "sfx_cue": "clang"},
+            ],
+        }
+        cq_ban = json.loads(rpc(proc, "tools/call", {"name": "studio_critique_storyboard", "arguments": {"blueprint": bp_ban}}, req_id=103)["result"]["content"][0]["text"])
+        assert cq_ban["ok"] is False and any("[CD-17]" in h for h in cq_ban["hard_failures"]), f"Expected [CD-17] hard failure: {cq_ban}"
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

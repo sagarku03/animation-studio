@@ -595,8 +595,70 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
         )
     if total_dur >= 15.0 and diegetic_hits < 1:
         warnings.append(
-            "[V5-INSERTS] No diegetic 2D inserts detected (poster, phone, TV/news, calendar, tally, photo, white-void cutaway) — vendor/diegetic_ui.js boosts clarity & comedy."
+            "[V5-INSERTS] No grounded in-world diegetic inserts detected (ticket, poster, phone screen, TV/news, calendar, chalkboard, photo) — "
+            "use physical 3D in-world props or grounded diegetic_ui.js surfaces. NEVER add floating 2D comic sticker/text overlays (①②③, '?', 'TANN!', 'SNAP!', speed-line HUDs)!"
         )
+
+    # --- v6.0.0 Production Gates ([CD-11]..[CD-28]) distilled from video_formula.md ---
+    all_text = " ".join(
+        f"{s.get('action', '')} {s.get('fg_layer', '')} {s.get('mg_layer', '')} {s.get('bg_layer', '')} {s.get('show_dont_tell_visual', '')}"
+        for s in shots
+    )
+    # [CD-11] Continuous Vehicle/Ride/Task State Check
+    has_vehicle_or_ride = bool(re.search(r"\b(?:coaster|roller[\s_-]?coaster|train|car|bus|truck|plane|ship|boat|ride|ferris|carousel|fan|windmill)\b", all_text, re.IGNORECASE))
+    if has_vehicle_or_ride and not re.search(r"\b(?:mov(?:e|ing|es)|climb|roll|driv|rac|plung|spin|fly|sail|stop_cause|brake|detach|parked|stationary)\b", all_text, re.IGNORECASE):
+        warnings.append("[CD-11] Ongoing vehicle/ride/mechanism lacks explicit continuous motion state (moving -> cause -> stop/diverge); never freeze active vehicles mid-shot.")
+
+    # [CD-12] Causal Failure Chain Gate (3 silent steps: intact -> flaw/trigger -> split/gap)
+    has_failure = bool(re.search(r"\b(?:detach|break|snap|shear|collaps|crack|fall\s+off|wheel\s+off|rope\s+snap|fail(?:s|ed|ure)?)\b", all_text, re.IGNORECASE))
+    has_trigger = bool(re.search(r"\b(?:bolt|nut|pin|clevis|crack|loosen|unscrew|fray|trembl|spark|stress|rust|weak|strain)\b", all_text, re.IGNORECASE))
+    if has_failure and not has_trigger:
+        warnings.append("[CD-12] Causal failure jump detected: add an explicit micro-flaw/trigger beat (stressed/loosening bolt, frayed rope, cracking joint) between intact and broken states.")
+
+    # [CD-13] 360° Aerial Vista Requirement (Tier 1 district, Tier 2 forest/town, Tier 3 ridged mountains)
+    has_aerial = any(
+        (s.get("camera_height") in ("high_vulnerable", "bird_eye") or s.get("shot_type") in ("ews", "establishing_ws") or s.get("camera_move") in ("drone_spline", "crane_jib"))
+        for s in shots
+    )
+    if has_aerial and not re.search(r"\b(?:mountain|horizon|vista|forest|town|city|skyline|ridge|lagoon|park|district|360|tier)\b", all_text, re.IGNORECASE):
+        warnings.append("[CD-13] Aerial/EWS shot lacks 360° 3-tier vista layers (Tier 1 adjacent district, Tier 2 multi-lobe forest/houses, Tier 3 ridged mountains) — wire vendor/vista_world.js.")
+
+    # [CD-14] Real-World Anatomy Sub-Detail Check (60/30/10 primary/secondary/tertiary)
+    if re.search(r"\b(?:house|horse|carousel|coaster|tree|teddy|plush)\b", all_text, re.IGNORECASE) and not re.search(
+        r"\b(?:gable|window|shutter|mane|saddle|bogie|truss|clevis|lobe|canopy|ear|snout|buckle|prong|keeper|strap|rail|tie)\b",
+        all_text, re.IGNORECASE
+    ):
+        warnings.append("[CD-14] Generic prop/anatomy nouns lack stylized sub-part detailing (e.g., gable/windows/shutters, multi-lobe trees, bogie/truss/clevis, buckle/prong/keeper).")
+
+    # [CD-15] Closed-Circuit Ride/Transit Gate
+    if re.search(r"\b(?:coaster|roller[\s_-]?coaster|rail(?:way)?|track)\b", all_text, re.IGNORECASE) and not re.search(r"\b(?:loop|closed|station|brake\s*run|turnaround|tunnel|depot|terminal|return)\b", all_text, re.IGNORECASE):
+        warnings.append("[CD-15] Ride/transit track must close into a loop OR terminate at an authored station/brake-run/tunnel/pier (zero open dead stubs).")
+
+    # [CD-16] Physical Multi-Car Coupling Gate
+    if re.search(r"\b(?:train|coaster|cars?|coaches|wagons)\b", all_text, re.IGNORECASE) and re.search(r"\b(?:front|rear|last|second|third|four|4|3|multi)\b", all_text, re.IGNORECASE):
+        if not re.search(r"\b(?:coupl|drawbar|chain|hitch|clevis|link(?:ed|age)?)\b", all_text, re.IGNORECASE):
+            warnings.append("[CD-16] Multi-car train/coaster should declare physical couplers (drawbars + safety chains; couplersCount == carCount - 1 pre-break).")
+
+    # [CD-17] Anti-Blast Grounded VFX & Hard Ban on 2D Comic Overlays
+    banned_overlay_hits = re.findall(
+        r"\b(?:scene_story_fx|comic\s*sticker|floating\s*badge|floating\s*text|starburst\s*plane|speed[\s_-]?lines?\s*hud|dread[\s_-]?lines?|TANN!|SNAP!|①|②|③|2x\s*FAIL)\b",
+        all_text, re.IGNORECASE,
+    )
+    if banned_overlay_hits:
+        hard_failures.append(f"[CD-17] Banned floating 2D comic/blast overlay cue(s) in storyboard: {sorted(set(banned_overlay_hits))[:4]}. Communicate purely via 3D geometry, physics & acting!")
+    if has_failure and re.search(r"\b(?:fireball|explosion|blast\s*sphere|shockwave\s*ring|8[\s_-]?ray\s*burst)\b", all_text, re.IGNORECASE):
+        warnings.append("[CD-17] Exaggerated blast/shockwave VFX on mechanical hit — prefer grounded steel bounce (e=0.6), tiny cooling flecks & faint dust wisp.")
+
+    # [CD-18..CD-19] Hub-and-Spoke & Top-Down Ortho QA reminder for large outdoor sets
+    if has_aerial and total_dur >= 15.0:
+        warnings.append("[CD-19] Large outdoor world advisory: render window.__renderOrthoTopDown() overhead map + reverse/hero angles to verify zero road-track crossings or overlapping props before ZIP.")
+
+    # [CD-20..CD-28] Face Pack 72, Mouth Pack 28, Lip-Sync, Articulated Hand Rig & 60Hz Smooth Motion notes
+    has_dialogue = any(str(s.get("dialogue") or s.get("speaker") or "").strip() for s in shots)
+    if has_dialogue:
+        warnings.append("[CD-21] Dialogue detected: run studio_generate_lipsync_data() -> lipsync_data.js (14 visemes, -2f lead, beatPeaks) and pair with vendor/face_pack_v2.js (72 bold faces) + vendor/mouth_pack.js (28 mouths).")
+    if total_dur >= 12.0 and (bp.get("cast") or []):
+        warnings.append("[CD-25/CD-26] Cast acting standard: upgrade character hands with vendor/hand_rig.js (11 presets, 4 articulated fingers) and pre-bake 60Hz Second-Order Dynamics via vendor/smooth_motion.js (zero frozen stalls or shot-cut snaps).")
 
     score = sum(v["score"] for v in breakdown.values())
     grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))

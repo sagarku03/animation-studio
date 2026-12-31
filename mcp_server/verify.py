@@ -399,6 +399,40 @@ def tool_verify_keyframes(args: dict) -> dict:
         if output_sheet:
             sheet_written = _stitch_sheet(png_paths, output_sheet, cols=cols)
 
+        # Optional v6.0.0 QA showcase sheets (captured ONLY when requested & exposed by the scene!)
+        qa_sheets = {}
+        if args.get("capture_qa_sheets"):
+            qa_dir = os.path.dirname(output_sheet) if output_sheet else project_dir
+            os.makedirs(qa_dir, exist_ok=True)
+            data_url_hooks = [
+                ("face_pack_p1", "typeof window.__renderExpressionShowcase === 'function' ? window.__renderExpressionShowcase(0) : null", "qa_face_pack_p1.jpg"),
+                ("face_pack_p2", "typeof window.__renderExpressionShowcase === 'function' ? window.__renderExpressionShowcase(1) : null", "qa_face_pack_p2.jpg"),
+                ("mouth_pack",   "typeof window.__renderMouthPackShowcase === 'function' ? window.__renderMouthPackShowcase() : null", "qa_mouth_pack.jpg"),
+                ("lipsync_demo", "typeof window.__renderLipSyncDemo === 'function' ? window.__renderLipSyncDemo() : null", "qa_lipsync_demo.jpg"),
+                ("hand_showcase","typeof window.__renderHandShowcase === 'function' ? window.__renderHandShowcase() : null", "qa_hand_showcase.jpg"),
+            ]
+            for key, expr, fname in data_url_hooks:
+                try:
+                    du = ws.call("Runtime.evaluate", {"expression": expr, "returnByValue": True}).get("result", {}).get("value")
+                    if isinstance(du, str) and du.startswith("data:image/"):
+                        out_p = os.path.join(qa_dir, fname)
+                        with open(out_p, "wb") as f:
+                            f.write(base64.b64decode(du.split(",", 1)[1]))
+                        qa_sheets[key] = out_p
+                except Exception:
+                    pass
+            try:
+                has_ortho = ws.call("Runtime.evaluate", {"expression": "typeof window.__renderOrthoTopDown === 'function'", "returnByValue": True}).get("result", {}).get("value")
+                if has_ortho:
+                    ws.call("Runtime.evaluate", {"expression": "window.__renderOrthoTopDown(960, 960); true;", "returnByValue": True})
+                    shot_o = ws.call("Page.captureScreenshot", {"format": "png"})
+                    out_o = os.path.join(qa_dir, "qa_topdown_ortho.png")
+                    with open(out_o, "wb") as f:
+                        f.write(base64.b64decode(shot_o["data"]))
+                    qa_sheets["topdown_ortho"] = out_o
+            except Exception:
+                pass
+
         blank_count = sum(1 for fi in frames_info if fi["blank"])
         dark_count = sum(1 for fi in frames_info if fi.get("underexposed"))
         val_ok = True if scene_validation is None else bool(scene_validation.get("ok", True))
@@ -414,6 +448,7 @@ def tool_verify_keyframes(args: dict) -> dict:
             "console_errors": console_errors,
             "scene_validation": scene_validation,
             "output_sheet": output_sheet if sheet_written else None,
+            "qa_sheets": qa_sheets,
         }
         if gpu_crash:
             out["note"] = "Chromium headless software GPU (SwiftShader) crashed (SIGSEGV). Retry on Linux CI / desktop Chromium or Android WebView GPU."

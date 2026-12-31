@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v4.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v6.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 23 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 24 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -37,6 +37,7 @@ if __package__ in (None, ""):
     from mcp_server.char3d_anim import tool_plan_char_anim
     from mcp_server.char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
     from mcp_server.char3d_motion_preview import tool_preview_motion
+    from mcp_server.lipsync import tool_generate_lipsync_data
 else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
@@ -61,6 +62,7 @@ else:
     from .char3d_anim import tool_plan_char_anim
     from .char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
     from .char3d_motion_preview import tool_preview_motion
+    from .lipsync import tool_generate_lipsync_data
 
 
 TOOLS = [
@@ -243,7 +245,7 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-033] plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-048] (incl. hard ban on 2D comic overlays, articulated hands, 60Hz smooth motion, lip-sync & face coverage) plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -266,6 +268,9 @@ TOOLS = [
                 "height": {"type": "integer"},
                 "duration_sec": {"type": "number"},
                 "output_sheet": {"type": "string"},
+                "timestamps": {"type": "array", "items": {"type": "number"}, "description": "Optional explicit timestamps (up to 24) for cross-shot motion strips."},
+                "cols": {"type": "integer"},
+                "capture_qa_sheets": {"type": "boolean", "description": "When true, auto-captures __renderExpressionShowcase(0|1), __renderMouthPackShowcase, __renderLipSyncDemo, __renderHandShowcase & __renderOrthoTopDown if exposed."},
                 "timeout_sec": {"type": "number"},
             },
             "required": ["project_dir"],
@@ -450,6 +455,23 @@ TOOLS = [
         },
     },
     {
+        "name": "studio_generate_lipsync_data",
+        "description": "Offline audio DSP + Devanagari/Hinglish/English 14-viseme G2P lip-sync generator emitting lipsync_data.js wired to vendor/lipsync_runtime.js (-2f visual lead, hard MBP closures, McNeill beat peaks, Pearson r).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "audio_path": {"type": "string", "description": "Path to .m4a/.mp3/.wav audio file."},
+                "project_dir": {"type": "string", "description": "Target project directory for lipsync_data.js."},
+                "output_filename": {"type": "string", "description": "Default 'lipsync_data.js'."},
+                "fps": {"type": "integer", "description": "Video frame rate (default 30)."},
+                "default_speaker": {"type": "string", "description": "Default speaker key when windows omitted (default 'hero')."},
+                "speaker_windows": {"type": "array", "items": {"type": "object"}},
+                "transcript_words": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["audio_path"],
+        },
+    },
+    {
         "name": "studio_package_toonforge_zip",
         "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive (strict_vram defaults true).",
         "inputSchema": {
@@ -488,6 +510,7 @@ DISPATCH = {
     "studio_preview_motion": tool_preview_motion,
     "studio_direct_storyboard": tool_direct_storyboard,
     "studio_critique_storyboard": tool_critique_storyboard,
+    "studio_generate_lipsync_data": tool_generate_lipsync_data,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
 
@@ -504,7 +527,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "4.0.0"},
+                "serverInfo": {"name": "animation-studio", "version": "6.0.0"},
             },
         }
     if method == "notifications/initialized":
