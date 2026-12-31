@@ -584,6 +584,12 @@ def tool_audit_scene(args: dict) -> dict:
             "[RULE-043] Unclipped mood-tint canvas wash risk: clip radial/linear mood tints inside head ellipse (`ctx.ellipse(...); ctx.clip()`) so square corners never bleed!"
         )
 
+    # [RULE-044] Dynamic Math.pow negative-base safety & ROM clamping check
+    if re.search(r"Math\.pow\(\s*1(?:\.0)?\s*-\s*[a-zA-Z_]", js) and "Math.max(0" not in js:
+        warnings.append(
+            "[RULE-044] Unclamped Math.pow(1 - x, exp) risk: wrap base with `Math.max(0, 1 - x)` to prevent NaN geometry/animation frames!"
+        )
+
     # [RULE-045] Articulated 4-finger hand rig gate (replaces static glued mittens!)
     if uses_toon3d and dur_val >= 8.0 and not any(k in js for k in ("hand_rig", "upgradeActorHands", "scene_hand_rig")):
         warnings.append(

@@ -141,19 +141,62 @@ export function createProPolishLayer(THREE, opts = {}) {
     }
   }
   const prizeCols = ['#d996a4', '#e0c675', '#7cb8d4', '#a89ad4', '#7db892', '#d9a675'];
+  const goldM = new THREE.MeshStandardMaterial({ color: '#ffd942', roughness: 0.28, metalness: 0.55 });
+  const darkInkM = new THREE.MeshBasicMaterial({ color: '#1a0e2e' });
+  const beakM = toon('#f27d2e');
+  const snoutM = toon('#f5e5cf');
+  const buildTeddyPrize = (hex) => {
+    const g = new THREE.Group();
+    const bm = toon(hex);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), bm); body.scale.set(1.0, 1.15, 0.88); body.position.y = 0.095; addPropInkOutline(THREE, body, '#1a0e2e', 0.006); g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), bm); head.position.y = 0.23; addPropInkOutline(THREE, head, '#1a0e2e', 0.006); g.add(head);
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), bm); ear.position.set(sx * 0.060, 0.295, 0); addPropInkOutline(THREE, ear, '#1a0e2e', 0.004); g.add(ear);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.055, 4, 6), bm); arm.position.set(sx * 0.095, 0.13, 0.02); arm.rotation.z = -sx * 0.55; g.add(arm);
+      const leg = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), bm); leg.scale.set(0.95, 0.85, 1.25); leg.position.set(sx * 0.052, 0.028, 0.05); g.add(leg);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), darkInkM); eye.position.set(sx * 0.028, 0.24, 0.068); g.add(eye);
+    }
+    const snout = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), snoutM); snout.scale.set(1.1, 0.82, 0.72); snout.position.set(0, 0.212, 0.062); g.add(snout);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.011, 6, 6), darkInkM); nose.position.set(0, 0.222, 0.084); g.add(nose);
+    return g;
+  };
+  const buildDuckPrize = () => {
+    const g = new THREE.Group();
+    const dm = toon('#ffd43b');
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.092, 10, 8), dm); body.scale.set(1.18, 0.85, 0.92); body.position.y = 0.075; addPropInkOutline(THREE, body, '#1a0e2e', 0.006); g.add(body);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), dm); head.position.set(0.065, 0.165, 0); addPropInkOutline(THREE, head, '#1a0e2e', 0.005); g.add(head);
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.026, 0.060, 8).rotateZ(-Math.PI * 0.5), beakM); beak.position.set(0.138, 0.162, 0); g.add(beak);
+    for (const sz of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), darkInkM); eye.position.set(0.098, 0.180, sz * 0.036); g.add(eye);
+      const wing = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), dm); wing.scale.set(1.1, 0.65, 0.42); wing.position.set(-0.01, 0.092, sz * 0.078); g.add(wing);
+    }
+    return g;
+  };
+  const buildTrophyPrize = () => {
+    const g = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.080, 0.052, 10), matte('#5c3d28', 'wood')); base.position.y = 0.026; addPropInkOutline(THREE, base, '#1a0e2e', 0.005); g.add(base);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 0.09, 8), goldM); stem.position.y = 0.095; g.add(stem);
+    const bowl = new THREE.Mesh(new THREE.LatheGeometry([
+      new THREE.Vector2(0.022, 0), new THREE.Vector2(0.065, 0.035), new THREE.Vector2(0.092, 0.125), new THREE.Vector2(0.082, 0.145), new THREE.Vector2(0.066, 0.130),
+    ], 14), goldM);
+    bowl.position.y = 0.135; addPropInkOutline(THREE, bowl, '#1a0e2e', 0.006); g.add(bowl);
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.009, 6, 10, Math.PI * 1.15), goldM);
+      ear.position.set(sx * 0.085, 0.215, 0); ear.rotation.z = sx > 0 ? -Math.PI * 0.55 : Math.PI * 0.55; g.add(ear);
+    }
+    return g;
+  };
   for (let i = 0; i < 6; i++) {
     const px = -1.95 + i * 0.36;
     // Lower shelf: wrapped gift boxes with gold ribbon!
     const box = new THREE.Mesh(createRoundedBox(THREE, 0.24, 0.22 + (i % 2) * 0.06, 0.22, 0.03, 1), toon(prizeCols[i]));
     box.position.set(px, 2.08 + (i % 2) * 0.03, -0.80); addPropInkOutline(THREE, box, '#1a0e2e', 0.008); interior.add(box);
-    // Upper shelf: cute plushie ducks/bears & shiny trophy cups!
-    if (i % 2 === 0) {
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.055, 0.22, 10), new THREE.MeshStandardMaterial({ color: '#ffd942', roughness: 0.28, metalness: 0.35 }));
-      cup.position.set(px, 2.74, -0.80); addPropInkOutline(THREE, cup, '#1a0e2e', 0.008); interior.add(cup);
-    } else {
-      const pl = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), toon(prizeCols[(i + 2) % 6]));
-      pl.position.set(px, 2.73, -0.80); addPropInkOutline(THREE, pl, '#1a0e2e', 0.008); interior.add(pl);
-    }
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.23 + (i % 2) * 0.06, 0.235), goldM);
+    rib.position.copy(box.position); interior.add(rib);
+    // Upper shelf: sculpted trophy cups, teddy bears & rubber ducks (ZERO bare sphere/cylinder blobs!)
+    const prize = (i % 3 === 0) ? buildTrophyPrize() : (i % 3 === 1 ? buildTeddyPrize(prizeCols[(i + 2) % 6]) : buildDuckPrize());
+    prize.position.set(px, 2.62, -0.79);
+    interior.add(prize);
   }
 
   // Chalkboard Prize Menu right behind Maya (`S16/S17` background storytelling!)
@@ -168,7 +211,7 @@ export function createProPolishLayer(THREE, opts = {}) {
     ctx.fillText('TICKET : ₹10 ONLY', w * 0.5, 136);
   });
   const menuBoard = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.72), new THREE.MeshBasicMaterial({ map: menuTex }));
-  menuBoard.position.set(-0.68, 2.28, -0.94); interior.add(menuBoard);
+  menuBoard.position.set(1.22, 2.38, -0.94); interior.add(menuBoard);
 
   // Scalloped red/cream awning valance hanging under booth roof + striped side curtains!
   const curtainTex = makeCanvasTex(THREE, 128, 256, (ctx, w, h) => {

@@ -139,10 +139,12 @@ export function createLightweightWaterPool(THREE, opts = {}) {
         float fresnel = pow(max(0.0, 1.0 - max(dot(N, V), 0.0)), 3.2);
         fresnel = mix(0.08, 0.72, fresnel);
 
-        // Dual animated caustic ribbons
-        vec2 uv1 = vUv * 7.0 + vec2(uTime * 0.16, -uTime * 0.11);
-        vec2 uv2 = vUv * 5.5 - vec2(uTime * 0.13, uTime * 0.15);
-        float caustic = pow(max(0.0, 0.5 + 0.5 * sin(uv1.x * 3.1 + sin(uv1.y * 2.7)) * cos(uv2.y * 3.3 + cos(uv2.x * 2.5))), 4.0);
+        // Organic 3-direction rotated harmonic wave caustics (kills Cartesian sin*cos grid dots!)
+        vec2 wp = (vUv - 0.5) * 14.0;
+        float cw1 = sin(dot(wp, vec2(0.84, 0.54)) * 1.15 + uTime * 1.35);
+        float cw2 = sin(dot(wp, vec2(-0.46, 0.89)) * 1.38 - uTime * 1.12 + cw1 * 0.65);
+        float cw3 = cos(dot(wp, vec2(0.28, -0.96)) * 1.04 + uTime * 0.92 - cw2 * 0.55);
+        float caustic = pow(max(0.0, 1.0 - abs(cw1 * 0.44 + cw2 * 0.36 + cw3 * 0.20)), 3.2);
 
         vec3 baseCol = mix(uDeep, uShallow, smoothstep(0.0, 0.92, dist));
         baseCol += vec3(0.45, 0.78, 0.85) * caustic * 0.28;

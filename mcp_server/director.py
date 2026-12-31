@@ -649,16 +649,28 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
     if has_failure and re.search(r"\b(?:fireball|explosion|blast\s*sphere|shockwave\s*ring|8[\s_-]?ray\s*burst)\b", all_text, re.IGNORECASE):
         warnings.append("[CD-17] Exaggerated blast/shockwave VFX on mechanical hit — prefer grounded steel bounce (e=0.6), tiny cooling flecks & faint dust wisp.")
 
-    # [CD-18..CD-19] Hub-and-Spoke & Top-Down Ortho QA reminder for large outdoor sets
+    # [CD-18..CD-19] Hub-and-Spoke Continuous Park Layout & Top-Down Ortho QA
     if has_aerial and total_dur >= 15.0:
+        if not re.search(r"\b(?:walkway|path|road|apron|plaza|hub|ring|curb|street|pier|dock|bridge)\b", all_text, re.IGNORECASE):
+            warnings.append("[CD-18] Hub-and-spoke layout gap: connect outdoor districts via paved radial walkways/roads/driveway aprons/pilings (zero roads cutting rides!).")
         warnings.append("[CD-19] Large outdoor world advisory: render window.__renderOrthoTopDown() overhead map + reverse/hero angles to verify zero road-track crossings or overlapping props before ZIP.")
 
-    # [CD-20..CD-28] Face Pack 72, Mouth Pack 28, Lip-Sync, Articulated Hand Rig & 60Hz Smooth Motion notes
+    # [CD-20..CD-28] Face Pack 72, Mouth Pack 28, Lip-Sync, 7-Layer Body Acting, Contact IK, QA Sheets, Hand Rig & Smooth Motion
     has_dialogue = any(str(s.get("dialogue") or s.get("speaker") or "").strip() for s in shots)
+    cast_list = bp.get("cast") or []
+    if cast_list and total_dur >= 8.0:
+        warnings.append("[CD-20] Bold Face Pack 72 standard: upgrade actors via vendor/face_pack_v2.js (R_cov=0.417, > < fixed, clipped mood tints, liftHairBangs:true for bob hair; never blank_white eyes).")
     if has_dialogue:
-        warnings.append("[CD-21] Dialogue detected: run studio_generate_lipsync_data() -> lipsync_data.js (14 visemes, -2f lead, beatPeaks) and pair with vendor/face_pack_v2.js (72 bold faces) + vendor/mouth_pack.js (28 mouths).")
-    if total_dur >= 12.0 and (bp.get("cast") or []):
-        warnings.append("[CD-25/CD-26] Cast acting standard: upgrade character hands with vendor/hand_rig.js (11 presets, 4 articulated fingers) and pre-bake 60Hz Second-Order Dynamics via vendor/smooth_motion.js (zero frozen stalls or shot-cut snaps).")
+        warnings.append("[CD-21] Dialogue detected: run studio_generate_lipsync_data() -> lipsync_data.js (14 visemes, -2f lead, beatPeaks, Pearson r>=0.55) paired with vendor/mouth_pack.js (28 bold mouths).")
+    if cast_list and total_dur >= 10.0:
+        warnings.append("[CD-22] 7-Layer Body Acting standard: apply fBm breath, panic hyperventilation, L/R anti-twinning (2-5f lag), tremor & acoustic startle cascade via vendor/body_acting.js.")
+        if has_vehicle_or_ride or re.search(r"\b(?:hold|grip|grab|bar|wheel|handle|cup|phone|chair|seat|belt)\b", all_text, re.IGNORECASE):
+            warnings.append("[CD-23] Prop/Bar Contact IK gate: solve closed-form 2-bone IK against actual moving prop coordinates (handToBarAvgErrM <= 0.06m) and keep belts/legs clear of lap bars.")
+        warnings.append("[CD-24] Character QA sheet gate: capture qa_face_pack_p1/p2.jpg, qa_mouth_pack.jpg, qa_lipsync_demo.jpg via studio_verify_keyframes(capture_qa_sheets=true).")
+        warnings.append("[CD-25] Articulated 4-finger hand rig standard: call upgradeActorHands() (vendor/hand_rig.js, 11 presets, non-overlapping capsules).")
+        warnings.append("[CD-26] Scrub-safe 60Hz Second-Order Dynamics baker: bake Float32Array timelines via vendor/smooth_motion.js (parameterized seatPelvisY, zero shot-cut snaps).")
+        warnings.append("[CD-27] Hand diversity & smoothness gate: assert frozenStallWindows==0, handCurlRange>=0.40, handEntropy>=1.2, lrAsymmetryMean>0 in window.__validateScene().")
+        warnings.append("[CD-28] Multi-angle & cross-shot QA gate: inspect renderHandShowcaseCanvas() + 6-frame cross-shot timestamps strip (zero sliced heads at frame edges, zero ceiling-stare close-ups!).")
 
     score = sum(v["score"] for v in breakdown.values())
     grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))

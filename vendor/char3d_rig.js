@@ -199,8 +199,10 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
         float aoTop = 1.0 - uAoTop * smoothstep(-0.08, 0.30, vLocalY);
         float totalL = clamp(litRaw * aoBot * aoTop, 0.0, 1.0);
 
-        float tLow = smoothstep(0.0, 0.48, totalL);
-        float tHigh = smoothstep(0.46, 0.84, totalL);
+        // fwidth-smoothed anti-aliased cel terminator steps (#96: eliminates jagged shadow staircase edges!)
+        float fw = max(0.008, min(0.08, fwidth(totalL) * 1.25));
+        float tLow = smoothstep(0.26 - fw, 0.26 + fw, totalL);
+        float tHigh = smoothstep(0.64 - fw, 0.64 + fw, totalL);
         vec3 baseCol = mix(uShd, uMid, tLow);
         baseCol = mix(baseCol, uLit, tHigh);
 

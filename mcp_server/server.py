@@ -527,7 +527,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "6.0.0"},
+                "serverInfo": {"name": "animation-studio", "version": "6.2.0"},
             },
         }
     if method == "notifications/initialized":

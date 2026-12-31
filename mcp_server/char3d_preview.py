@@ -683,11 +683,12 @@ def tool_preview_char(args: dict) -> dict:
     MAT_HAND_L, MAT_HAND_R, MAT_LEG_L, MAT_LEG_R, MAT_CPL, MAT_CPR, MAT_SHL, MAT_SHR = 21, 22, 23, 24, 25, 26, 27, 28
 
     head_p = _shade_triplet(np, pal, "head", "#faf8fc", "#ede8f5", "#c4bbd6")
-    hood_p = _shade_triplet(np, pal, "hoodie", "#7b42cc", "#5c2aa3", "#351466")
-    band_p = _shade_triplet(np, pal, "headwear", "#7b42cc", "#5c2aa3", "#351466")
-    pant_p = _shade_triplet(np, pal, "pants", "#42405a", "#2e2c42", "#1c1a2b")
+    # TRUE_PURPLE_OVERRIDE ([RULE-039]): avoids #7b42cc blue-shift & crushed < #222 shadows!
+    hood_p = _shade_triplet(np, pal, "hoodie", "#a864e0", "#8642bf", "#52227a")
+    band_p = _shade_triplet(np, pal, "headwear", "#a864e0", "#8642bf", "#52227a")
+    pant_p = _shade_triplet(np, pal, "pants", "#6b6385", "#4c4566", "#2f2945")
     whit_p = _shade_triplet(np, pal, "white", "#f7f5fa", "#e6e2ee", "#bab3c9")
-    shoe_p = _shade_triplet(np, pal, "shoe_base", "#6f39b8", "#50258c", "#2c1252")
+    shoe_p = _shade_triplet(np, pal, "shoe_base", "#bd7eef", "#9452cc", "#5e2b8c")
     badg_p = _shade_triplet(np, pal, "badge", "#ffe03e", "#f2c61e", "#b2800a")
     mat_pal = {
         MAT_HEAD: head_p, MAT_BAND: band_p, MAT_KNOT: band_p, MAT_TAIL_L: band_p, MAT_TAIL_R: band_p,
