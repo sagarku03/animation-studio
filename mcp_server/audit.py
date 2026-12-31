@@ -496,6 +496,21 @@ def tool_audit_scene(args: dict) -> dict:
             "measured charcoal is ~#272727 and fresh asphalt is ~#353534 (physicallybased.info)."
         )
 
+    # [RULE-034] Lived-in interior & living exterior density advisory (v5.0)
+    if "createParametricRoom" in js and not any(k in js for k in ("createLivedInRoom", "room_dresser", "dressed")):
+        warnings.append(
+            "[RULE-034] Empty-room risk: bare createParametricRoom() renders blank walls without clutter or window exterior — "
+            "pass dressed: true / theme (or use createLivedInRoom() from vendor/room_dresser.js)."
+        )
+    if (
+        "createParametricRoadSegment" in js
+        and not any(k in js for k in ("createLivingStreet", "street_world", "npcCount", "InstancedMesh"))
+    ):
+        warnings.append(
+            "[RULE-034] Empty-street risk: createParametricRoadSegment() has no rowhouses, moving traffic, or crowd NPCs — "
+            "consider createLivingStreet() from vendor/street_world.js for rich living exteriors."
+        )
+
     if strict_vram:
         for w in list(warnings):
             if w.startswith("[RULE-027] VRAM context-loss risk"):

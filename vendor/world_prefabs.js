@@ -8,6 +8,7 @@ import {
   createOpenDoorway,
   enforceDielectricMatte,
 } from './arch_kit.js';
+import { createLivedInRoom } from './room_dresser.js';
 
 function mat(THREE, color, surfaceKind = 'plaster', styleMode = 'photoreal_3d') {
   if (styleMode === 'illustrated_25d') return new THREE.MeshToonMaterial({ color });
@@ -126,6 +127,10 @@ export function createParametricHouse(THREE, recipe = {}, opts = {}) {
  * Hollow interior room prefab (bottom-center pivot y=0, matte floor/walls + recessed window & doorway).
  */
 export function createParametricRoom(THREE, recipe = {}, opts = {}) {
+  if (recipe.dressed || opts.dressed || recipe.theme) {
+    const dressed = createLivedInRoom(THREE, { ...recipe, ...opts });
+    return dressed.group;
+  }
   const { width = 8.0, height = 3.2, depth = 6.5, floorColor = '#9b7b59', wallColor = '#eee6d8', hasWindow = true, hasDoor = true, styleMode = 'photoreal_3d' } = recipe;
   const group = new THREE.Group();
   group.name = 'prefab_room';

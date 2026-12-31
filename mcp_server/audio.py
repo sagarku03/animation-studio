@@ -214,6 +214,84 @@ def _render_ambient_noise(preset: str, dur: float, sr: int, seed: int) -> bytes:
     return pcm.tobytes()
 
 
+SFX_PRESETS = frozenset({
+    "sfx_whoosh", "sfx_pop", "sfx_thud", "sfx_rain_bed", "sfx_splash",
+    "sfx_door_slam", "sfx_gasp", "sfx_ding", "sfx_boom_riser", "sfx_static_crackle",
+})
+
+
+def _render_sfx(preset: str, dur: float, sr: int, seed: int) -> bytes:
+    """Procedural zero-dep stereo SFX synthesizer for cut/impact/foley timing."""
+    rng = random.Random(seed)
+    n = max(1200, int(sr * max(0.08, dur)))
+    mix_L = [0.0] * n
+    mix_R = [0.0] * n
+    inv_sr = 1.0 / sr
+    lp = 0.0
+    hp = 0.0
+    for i in range(n):
+        t = i * inv_sr
+        u = i / max(1, n - 1)
+        w = rng.uniform(-1.0, 1.0)
+        if preset == "sfx_whoosh":
+            fc = 0.02 + 0.24 * math.sin(u * math.pi) ** 1.4
+            lp += fc * (w - lp)
+            val = lp * (math.sin(u * math.pi) ** 1.2) * 1.8
+            pan = (u * 2.0 - 1.0) * 0.65
+        elif preset == "sfx_pop":
+            f = 190.0 + 520.0 * math.exp(-t * 42.0)
+            val = math.sin(2.0 * math.pi * f * t) * math.exp(-t * 28.0)
+            pan = 0.0
+        elif preset == "sfx_thud":
+            f = 58.0 + 95.0 * math.exp(-t * 26.0)
+            lp += 0.08 * (w - lp)
+            val = (math.sin(2.0 * math.pi * f * t) * 0.8 + lp * 0.6) * math.exp(-t * 11.0)
+            pan = 0.0
+        elif preset == "sfx_door_slam":
+            f = 72.0 + 130.0 * math.exp(-t * 32.0)
+            lp += 0.14 * (w - lp)
+            val = (math.sin(2.0 * math.pi * f * t) * 0.72 + lp * 1.1) * math.exp(-t * 9.5)
+            pan = 0.1
+        elif preset == "sfx_splash":
+            lp += (0.04 + 0.18 * math.exp(-t * 3.0)) * (w - lp)
+            drop = math.sin(2.0 * math.pi * (420.0 - 200.0 * u) * t) * math.exp(-t * 10.0) * 0.18
+            val = (lp * 1.8 + drop) * math.exp(-t * 2.2) * min(1.0, t / 0.015)
+            pan = math.sin(t * 9.0) * 0.3
+        elif preset == "sfx_gasp":
+            lp += 0.16 * (w - lp)
+            hp = w - lp
+            env = (math.sin(u * math.pi) ** 1.1) * math.exp(-abs(u - 0.38) * 3.5)
+            val = (hp * 0.55 + lp * 0.65) * env * 1.2
+            pan = 0.0
+        elif preset == "sfx_ding":
+            val = (
+                math.sin(2.0 * math.pi * 1046.5 * t) * 0.55
+                + math.sin(2.0 * math.pi * 1568.0 * t) * 0.30
+                + math.sin(2.0 * math.pi * 2093.0 * t) * 0.18
+            ) * math.exp(-t * 4.2)
+            pan = 0.0
+        elif preset == "sfx_boom_riser":
+            f = 42.0 + 185.0 * (u ** 2.2)
+            lp += (0.02 + 0.22 * u) * (w - lp)
+            val = (math.sin(2.0 * math.pi * f * t) * 0.55 + lp * 1.1) * (u ** 1.6) * min(1.0, (1.0 - u) * 14.0)
+            pan = 0.0
+        elif preset == "sfx_static_crackle":
+            burst = 1.0 if rng.random() > 0.985 else 0.12
+            hp = w - hp * 0.45
+            val = hp * burst * 0.9
+            pan = rng.uniform(-0.35, 0.35)
+        else:
+            # sfx_rain_bed
+            lp += 0.11 * (w - lp)
+            val = (lp * 1.4 + (w - lp) * 0.18) * min(1.0, t / 0.15) * min(1.0, (dur - t) / 0.15)
+            pan = math.sin(t * 0.7) * 0.25
+        gL = math.sqrt(max(0.0, 0.5 * (1.0 - pan)))
+        gR = math.sqrt(max(0.0, 0.5 * (1.0 + pan)))
+        mix_L[i] = val * gL
+        mix_R[i] = val * gR
+    return _pack_stereo_pcm(mix_L, mix_R, sr)
+
+
 def tool_generate_audio_soundscape(args: dict) -> dict:
     out_path = os.path.abspath(args["output_path"])
     preset = args.get("preset", "waterfall")
@@ -229,6 +307,8 @@ def tool_generate_audio_soundscape(args: dict) -> dict:
         wf.setframerate(sr)
         if preset in ("plucked_upbeat", "plucked_emotional", "plucked_suspense", "plucked_action"):
             frames = _render_plucked_music(preset, dur, sr, seed)
+        elif preset in SFX_PRESETS:
+            frames = _render_sfx(preset, dur, sr, seed)
         else:
             frames = _render_ambient_noise(preset, dur, sr, seed)
         wf.writeframes(frames)
@@ -451,6 +531,7 @@ def tool_mix_audio_lufs(args: dict) -> dict:
     music_path = os.path.abspath(args["music_path"]) if args.get("music_path") else None
     sfx_cues = args.get("sfx") or []
     target_lufs = float(args.get("target_lufs", -14.0))
+    lra_target = float(args.get("lra_target", 11.0))
     music_gain_db = float(args.get("music_gain_db", -12.0))
     duration_sec = args.get("duration_sec")
 
@@ -501,11 +582,11 @@ def tool_mix_audio_lufs(args: dict) -> dict:
         mix_labels.append(f"[{lbl}]")
 
     if len(mix_labels) == 1:
-        filters.append(f"{mix_labels[0]}loudnorm=I={target_lufs}:TP=-1.5:LRA=11[aout]")
+        filters.append(f"{mix_labels[0]}loudnorm=I={target_lufs}:TP=-1.5:LRA={lra_target}[aout]")
     else:
         filters.append(
             f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=longest:dropout_transition=0:normalize=0,"
-            f"loudnorm=I={target_lufs}:TP=-1.0:LRA=11[aout]"
+            f"loudnorm=I={target_lufs}:TP=-1.0:LRA={lra_target}[aout]"
         )
 
     os.makedirs(os.path.dirname(output_path), exist_ok=True)

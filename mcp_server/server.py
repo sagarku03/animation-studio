@@ -179,12 +179,20 @@ TOOLS = [
     },
     {
         "name": "studio_generate_audio_soundscape",
-        "description": "Synthesize 48kHz stereo ambient soundscapes or clean-room Karplus-Strong plucked music beds (array/NumPy fast path).",
+        "description": "Synthesize 48kHz stereo ambient soundscapes, clean-room Karplus-Strong plucked music beds, or crisp procedural cut/impact SFX cues (array/NumPy fast path).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "output_path": {"type": "string"},
-                "preset": {"type": "string", "enum": ["waterfall", "forest_wind", "cinematic_drone", "plucked_upbeat", "plucked_emotional", "plucked_suspense", "plucked_action"]},
+                "preset": {
+                    "type": "string",
+                    "enum": [
+                        "waterfall", "forest_wind", "cinematic_drone",
+                        "plucked_upbeat", "plucked_emotional", "plucked_suspense", "plucked_action",
+                        "sfx_whoosh", "sfx_pop", "sfx_thud", "sfx_rain_bed", "sfx_splash",
+                        "sfx_door_slam", "sfx_gasp", "sfx_ding", "sfx_boom_riser", "sfx_static_crackle",
+                    ],
+                },
                 "duration_sec": {"type": "number"},
                 "seed": {"type": "integer"},
             },
@@ -226,6 +234,7 @@ TOOLS = [
                     },
                 },
                 "target_lufs": {"type": "number"},
+                "lra_target": {"type": "number", "description": "Optional loudnorm LRA target (default 11.0; use 3.5-4.5 for punchy consistent narration)."},
                 "music_gain_db": {"type": "number"},
                 "duration_sec": {"type": "number"},
             },

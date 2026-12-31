@@ -159,6 +159,27 @@ class _SilentHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+def _find_lavapipe_icd() -> str | None:
+    """Detect Mesa Lavapipe CPU Vulkan ICD (avoids ARM64 SwiftShader SIGSEGV exit_code=11 in Termux)."""
+    env_icd = os.environ.get("VK_ICD_FILENAMES", "").strip()
+    if env_icd and os.path.isfile(env_icd):
+        return env_icd
+    roots = [
+        os.path.join(os.environ.get("PREFIX", ""), "share", "vulkan", "icd.d"),
+        "/data/user/0/ai.antigem/files/usr/share/vulkan/icd.d",
+        "/usr/share/vulkan/icd.d",
+    ]
+    for r in roots:
+        if not r or not os.path.isdir(r):
+            continue
+        for fn in sorted(os.listdir(r)):
+            if fn.startswith("lvp_icd") and fn.endswith(".json"):
+                cand = os.path.join(r, fn)
+                if os.path.isfile(cand):
+                    return cand
+    return None
+
+
 def _analyze_frame_luma(path: str) -> dict:
     """Rec.709 exposure & blank/black/clipped QA (catches dark Noir renders even with bright captions!)."""
     if _PILImage is None:
@@ -232,11 +253,18 @@ def tool_verify_keyframes(args: dict) -> dict:
             "error": "No Chromium binary found (chromium-browser / chromium / google-chrome).",
         }
 
-    num_frames = max(1, min(12, int(args.get("num_frames", 6))))
+    raw_ts = args.get("timestamps")
+    if isinstance(raw_ts, list) and len(raw_ts) > 0:
+        timestamps = [round(float(x), 3) for x in raw_ts[:24]]
+        num_frames = len(timestamps)
+    else:
+        num_frames = max(1, min(24, int(args.get("num_frames", 6))))
+        timestamps = None
     width = max(160, min(1280, int(args.get("width", 480))))
     height = max(160, min(1280, int(args.get("height", 854))))
     output_sheet = os.path.abspath(args["output_sheet"]) if args.get("output_sheet") else None
-    timeout_sec = float(args.get("timeout_sec", 35.0))
+    timeout_sec = float(args.get("timeout_sec", 45.0))
+    cols = max(1, min(6, int(args.get("cols", min(3, num_frames)))))
 
     html = open(os.path.join(project_dir, "index.html"), "r", encoding="utf-8", errors="ignore").read()
     dm = re.search(r'name=["\']duration["\']\s+content=["\']([0-9.]+)["\']', html)
@@ -252,20 +280,27 @@ def tool_verify_keyframes(args: dict) -> dict:
     proc = None
     ws = None
     try:
+        lvp_icd = _find_lavapipe_icd() if os.environ.get("ANIMATION_STUDIO_FORCE_SWIFTSHADER") != "1" else None
+        chrome_env = os.environ.copy()
+        if lvp_icd:
+            chrome_env["VK_ICD_FILENAMES"] = lvp_icd
+            gl_backend = "lavapipe_vulkan"
+            gl_flags = ["--use-gl=angle", "--use-angle=vulkan", "--enable-features=Vulkan", "--ignore-gpu-blocklist"]
+        else:
+            gl_backend = "swiftshader_webgl"
+            gl_flags = ["--use-gl=angle", "--use-angle=swiftshader-webgl", "--enable-unsafe-swiftshader"]
         cmd = [
             chrome,
             "--headless=new",
             "--no-sandbox",
             "--disable-dev-shm-usage",
-            "--use-gl=angle",
-            "--use-angle=swiftshader-webgl",
-            "--enable-unsafe-swiftshader",
+            *gl_flags,
             f"--user-data-dir={tmp_dir}",
             f"--window-size={width},{height}",
             "--remote-debugging-port=0",
             "about:blank",
         ]
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+        proc = subprocess.Popen(cmd, env=chrome_env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         stderr_lines = []
         threading.Thread(target=lambda: [stderr_lines.append(l.strip()) for l in proc.stderr], daemon=True).start()
         ws_browser = None
@@ -331,7 +366,7 @@ def tool_verify_keyframes(args: dict) -> dict:
         png_paths = []
         frames_info = []
         for idx in range(num_frames):
-            t_sec = round((duration * idx / max(1, num_frames - 1)) if num_frames > 1 else 0.0, 3)
+            t_sec = timestamps[idx] if timestamps else round((duration * idx / max(1, num_frames - 1)) if num_frames > 1 else 0.0, 3)
             ws.call("Runtime.evaluate", {
                 "expression": f"window.renderFrame({idx}, {t_sec}, {width}, {height}, 30, {duration}); true;",
                 "returnByValue": True,
@@ -362,13 +397,14 @@ def tool_verify_keyframes(args: dict) -> dict:
         gpu_crash = any("GPU process exited unexpectedly" in l or "exit_code=11" in l for l in stderr_lines)
         sheet_written = False
         if output_sheet:
-            sheet_written = _stitch_sheet(png_paths, output_sheet, cols=min(3, num_frames))
+            sheet_written = _stitch_sheet(png_paths, output_sheet, cols=cols)
 
         blank_count = sum(1 for fi in frames_info if fi["blank"])
         dark_count = sum(1 for fi in frames_info if fi.get("underexposed"))
         val_ok = True if scene_validation is None else bool(scene_validation.get("ok", True))
         out = {
             "ok": len(console_errors) == 0 and blank_count == 0 and dark_count == 0 and val_ok and not gpu_crash,
+            "backend": gl_backend,
             "frames_rendered": len(frames_info),
             "blank_frames": blank_count,
             "underexposed_frames": dark_count,

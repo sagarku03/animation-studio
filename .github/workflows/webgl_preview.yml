@@ -13,6 +13,9 @@ on:
       duration_sec:
         description: "Duration in seconds"
         default: "20.0"
+      aspect:
+        description: "Aspect ratio: 16:9 or 9:16"
+        default: "16:9"
 
 jobs:
   webgl_preview:
@@ -24,6 +27,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Cache Playwright Chromium
         id: pw-cache
         uses: actions/cache@v4
@@ -38,15 +44,17 @@ jobs:
           else
             python3 -m playwright install-deps chromium
           fi
-      - name: Render real WebGL2 SwiftShader contact sheet
+      - name: Audit + Render real WebGL2 SwiftShader contact sheet
         env:
           INPUT_PROJECT_PATH: ${{ github.event.inputs.project_path }}
           INPUT_NUM_FRAMES: ${{ github.event.inputs.num_frames }}
           INPUT_DURATION_SEC: ${{ github.event.inputs.duration_sec }}
+          INPUT_ASPECT: ${{ github.event.inputs.aspect }}
         run: |
           python3 - <<'PY'
           import json, os, sys
           sys.path.insert(0, ".")
+          from mcp_server.audit import tool_audit_scene
           from mcp_server.verify import tool_verify_keyframes
 
           root = os.path.realpath(".")
@@ -55,22 +63,31 @@ jobs:
           if not proj.startswith(root + os.sep) and proj != root:
               raise ValueError(f"Rejected out-of-repo project_path: {proj_raw!r}")
 
+          audit = tool_audit_scene({"project_dir": proj})
+          aspect = os.environ.get("INPUT_ASPECT", "16:9").strip()
+          w, h = (360, 640) if aspect == "9:16" else (640, 360)
           num_frames = max(1, min(12, int(os.environ.get("INPUT_NUM_FRAMES", "9"))))
           duration_sec = max(0.5, min(300.0, float(os.environ.get("INPUT_DURATION_SEC", "20.0"))))
           out = "webgl_contact_sheet.jpg"
           res = tool_verify_keyframes({
               "project_dir": proj,
               "num_frames": num_frames,
-              "width": 640,
-              "height": 360,
+              "width": w,
+              "height": h,
               "duration_sec": duration_sec,
               "output_sheet": out,
               "timeout_sec": 120,
           })
-          print(json.dumps(res, indent=2))
+          report = {"audit": audit, "verify": res, "aspect": aspect, "width": w, "height": h}
+          with open("webgl_verify_report.json", "w", encoding="utf-8") as f:
+              json.dump(report, f, indent=2)
+          print(json.dumps(report, indent=2))
+          assert audit.get("ok") is True, audit
           assert res.get("ok") is True and os.path.isfile(out), res
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: webgl2-contact-sheet
-          path: webgl_contact_sheet.jpg
+          path: |
+            webgl_contact_sheet.jpg
+            webgl_verify_report.json

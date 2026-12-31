@@ -106,6 +106,16 @@ const FULLSCREEN_VERT = `
   }
 `;
 
+// Optional Android-safe 6-tap golden-angle bokeh DOF presets (OFF by default — zero blur on WS/existing renders!).
+export const DOF_PRESETS = {
+  ws:  { enabled: false, focusDist: 10.0, focusRange: 8.0, aperture: 0.0, maxBlurPx: 0.0 },
+  fs:  { enabled: true,  focusDist: 6.0,  focusRange: 5.5, aperture: 0.55, maxBlurPx: 2.2 },
+  ms:  { enabled: true,  focusDist: 4.2,  focusRange: 3.4, aperture: 0.90, maxBlurPx: 3.2 },
+  mcu: { enabled: true,  focusDist: 2.8,  focusRange: 2.1, aperture: 1.45, maxBlurPx: 4.6 },
+  cu:  { enabled: true,  focusDist: 2.0,  focusRange: 1.4, aperture: 1.85, maxBlurPx: 5.6 },
+  ecu: { enabled: true,  focusDist: 1.4,  focusRange: 0.9, aperture: 2.20, maxBlurPx: 6.4 },
+};
+
 export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   const quality = opts.quality || 'balanced'; // 'preview' | 'balanced' | 'final'
   const qDefaults = {
@@ -121,6 +131,11 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     enableSSAO = true,
     enableSSGI = true,
     enableGodRays = true,
+    enableDOF = false,
+    dofFocusDist = 3.2,
+    dofFocusRange = 2.6,
+    dofAperture = 0.0,
+    dofMaxBlurPx = 4.6,
     depthFxScale = qDefaults.depthScale,
   } = opts;
 
@@ -308,6 +323,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     depthWrite: false,
     uniforms: {
       tScene: { value: sceneRT.texture },
+      tDepth: { value: sceneRT.depthTexture },
       tDepthFx: { value: depthFxRT.texture },
       tBloom: { value: bloomA.texture },
       uTexel: { value: new THREE.Vector2(1 / 320, 1 / 568) },
@@ -322,10 +338,18 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uUseDepthFx: { value: (enableSSAO || enableSSGI || enableGodRays) ? 1.0 : 0.0 },
       uUseAces: { value: toneMapping === 'aces' ? 1.0 : 0.0 },
       uUseFxaa: { value: fxaa ? 1.0 : 0.0 },
+      uCamNear: { value: 0.2 },
+      uCamFar: { value: 240.0 },
+      uUseDof: { value: enableDOF && dofAperture > 0.005 ? 1.0 : 0.0 },
+      uDofFocusDist: { value: dofFocusDist },
+      uDofFocusRange: { value: dofFocusRange },
+      uDofAperture: { value: dofAperture },
+      uDofMaxBlurPx: { value: dofMaxBlurPx },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: `
       uniform sampler2D tScene;
+      uniform sampler2D tDepth;
       uniform sampler2D tDepthFx;
       uniform sampler2D tBloom;
       uniform vec2 uTexel;
@@ -340,7 +364,44 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uniform float uUseDepthFx;
       uniform float uUseAces;
       uniform float uUseFxaa;
+      uniform float uCamNear;
+      uniform float uCamFar;
+      uniform float uUseDof;
+      uniform float uDofFocusDist;
+      uniform float uDofFocusRange;
+      uniform float uDofAperture;
+      uniform float uDofMaxBlurPx;
       varying vec2 vUv;
+
+      float readLinearZ(vec2 uv) {
+        float d = texture2D(tDepth, clamp(uv, vec2(0.0), vec2(1.0))).x;
+        float ndc = d * 2.0 - 1.0;
+        return (2.0 * uCamNear * uCamFar) / max(1e-4, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
+      }
+
+      vec3 sampleBokehDof(vec2 uv, vec3 sharpCol) {
+        if (uUseDof < 0.5 || uDofAperture < 0.005) return sharpCol;
+        float z0 = readLinearZ(uv);
+        float coc = clamp((abs(z0 - uDofFocusDist) - uDofFocusRange * 0.42) / max(0.45, uDofFocusRange), 0.0, 1.0);
+        // Ghost-free Vogel-disk Gaussian micro-bokeh (caps at 3.6px to prevent double-vision halos!)
+        float radPx = coc * uDofAperture * min(uDofMaxBlurPx, 3.6);
+        if (radPx < 0.35) return sharpCol;
+        vec3 acc = sharpCol * 1.35;
+        float wSum = 1.35;
+        for (int i = 0; i < 12; i++) {
+          float fi = float(i);
+          float rNorm = sqrt((fi + 0.5) / 12.0);
+          float ang = fi * 2.3999632 + 0.25;
+          vec2 suv = clamp(uv + vec2(cos(ang), sin(ang)) * uTexel * (rNorm * radPx), vec2(0.0), vec2(1.0));
+          float zs = readLinearZ(suv);
+          float gauss = exp(-1.8 * rNorm * rNorm);
+          // Foreground-safe CoC weight so background bokeh never bleeds onto sharp inked hero faces
+          float w = gauss * (zs >= (z0 - 0.35) ? 1.0 : 0.20);
+          acc += texture2D(tScene, suv).rgb * w;
+          wSum += w;
+        }
+        return acc / max(1e-4, wSum);
+      }
 
       vec3 acesFilm(vec3 x) {
         const float a = 2.51;
@@ -389,6 +450,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
       void main() {
         vec3 col = sampleFxaa(vUv);
+        col = sampleBokehDof(vUv, col);
         if (uUseDepthFx > 0.5) {
           vec4 dfx = texture2D(tDepthFx, vUv);
           col = col * dfx.a + dfx.rgb;
@@ -452,6 +514,18 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
   setColorScript(colorScript);
 
+  function setDof(presetOrObj = {}) {
+    const p = typeof presetOrObj === 'string'
+      ? (DOF_PRESETS[presetOrObj] || DOF_PRESETS.ws)
+      : { enabled: true, focusDist: 3.0, focusRange: 2.2, aperture: 1.2, maxBlurPx: 4.6, ...(presetOrObj || {}) };
+    gradeMat.uniforms.uUseDof.value = p.enabled && (p.aperture || 0) > 0.005 ? 1.0 : 0.0;
+    gradeMat.uniforms.uDofFocusDist.value = Math.max(0.3, p.focusDist ?? 3.0);
+    gradeMat.uniforms.uDofFocusRange.value = Math.max(0.35, p.focusRange ?? 2.2);
+    gradeMat.uniforms.uDofAperture.value = Math.max(0.0, Math.min(3.0, p.aperture ?? 0.0));
+    gradeMat.uniforms.uDofMaxBlurPx.value = Math.max(0.0, Math.min(6.5, p.maxBlurPx ?? 4.6));
+    return p;
+  }
+
   function ensureSize(w, h) {
     const scale = Math.max(1.0, Math.min(2.0, ssScale));
     const rw = Math.max(128, Math.round(w * scale));
@@ -475,6 +549,8 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     ensureSize(w, h);
     depthFxMat.uniforms.uCamNear.value = camera.near || 0.2;
     depthFxMat.uniforms.uCamFar.value = camera.far || 240.0;
+    gradeMat.uniforms.uCamNear.value = camera.near || 0.2;
+    gradeMat.uniforms.uCamFar.value = camera.far || 240.0;
 
     const sPos = sunPosOverride || sunWorldVec;
     if (sPos && enableGodRays) {
@@ -520,6 +596,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     }
 
     gradeMat.uniforms.tScene.value = sceneRT.texture;
+    gradeMat.uniforms.tDepth.value = sceneRT.depthTexture;
     gradeMat.uniforms.tDepthFx.value = depthFxRT.texture;
     gradeMat.uniforms.tBloom.value = bloomA.texture;
     renderer.setRenderTarget(prevTarget);
@@ -533,5 +610,5 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     quadGeo.dispose(); depthFxMat.dispose(); brightMat.dispose(); blurMat.dispose(); gradeMat.dispose();
   }
 
-  return { render, setColorScript, setSunWorldPosition, dispose, COLOR_SCRIPTS, quality, isFloatRT: canFloatRT };
+  return { render, setColorScript, setSunWorldPosition, setDof, dispose, COLOR_SCRIPTS, DOF_PRESETS, quality, isFloatRT: canFloatRT };
 }

@@ -18,11 +18,14 @@ from .common import VALID_STYLE_BIBLE_MODES
 from .storyboard import tool_plan_film_storyboard
 
 STYLE_PRESETS = {
-    "explainer_fast": {"target_asl": 2.4, "max_shot_sec": 3.8, "hook_max_sec": 2.6, "default_mode": "stylized_3d"},
-    "thriller_story": {"target_asl": 2.8, "max_shot_sec": 4.4, "hook_max_sec": 2.8, "default_mode": "illustrated_25d"},
-    "comedy_punch": {"target_asl": 2.2, "max_shot_sec": 3.6, "hook_max_sec": 2.5, "default_mode": "stylized_3d"},
-    "cinematic_arc": {"target_asl": 3.2, "max_shot_sec": 4.8, "hook_max_sec": 3.0, "default_mode": "photoreal_3d"},
+    "explainer_fast": {"target_asl": 1.9, "max_shot_sec": 3.8, "hook_max_sec": 2.6, "default_mode": "stylized_3d"},
+    "thriller_story": {"target_asl": 2.2, "max_shot_sec": 4.4, "hook_max_sec": 2.8, "default_mode": "illustrated_25d"},
+    "comedy_punch": {"target_asl": 1.7, "max_shot_sec": 3.6, "hook_max_sec": 2.5, "default_mode": "stylized_3d"},
+    "cinematic_arc": {"target_asl": 2.6, "max_shot_sec": 4.8, "hook_max_sec": 3.0, "default_mode": "photoreal_3d"},
 }
+
+V5_WORLD_RE = re.compile(r"\b(?:window|exterior|street|traffic|crowd|pedestrian|car|bus|tram|shop|awning|clock\s*tower|bunting|bookshelf|fridge|calendar|tv|poster|sofa|rug|lamp|toy|mug|kettle)\b", re.IGNORECASE)
+V5_INSERT_RE = re.compile(r"\b(?:poster|phone|screen|tv|news|calendar|tally|photo|diagram|insert|white[\s_-]?void|monitor)\b", re.IGNORECASE)
 
 SLOP_PATTERNS = re.compile(
     r"\b(?:hero stands|character stands|person stands|nice background|generic|cool shot|normal view|"
@@ -572,6 +575,29 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
             warnings.append("[CD-10] Story >= 15s lacks explicit open_loop -> payoff_ref hook closure.")
     breakdown["CD-10_audiovisual_clarity"] = {"score": max(0, cd10_pts), "max": 8}
 
+    # v5.0 reference-film environmental density & pacing advisories (non-breaking!)
+    world_rich_hits = sum(
+        1 for s in shots
+        if V5_WORLD_RE.search(f"{s.get('bg_layer', '')} {s.get('fg_layer', '')} {s.get('mg_layer', '')}")
+    )
+    diegetic_hits = sum(
+        1 for s in shots
+        if s.get("shot_type") in ("insert", "insert_ecu", "cutaway")
+        or V5_INSERT_RE.search(f"{s.get('show_dont_tell_visual', '')} {s.get('action', '')} {s.get('mg_layer', '')}")
+    )
+    if asl_total > 2.8 and total_dur >= 10.0:
+        warnings.append(
+            f"[V5-PACING] ASL is {asl_total:.2f}s (reference energetic band: 1.6-2.4s). Add reaction CUs, prop inserts, or cutaways for tighter rhythm."
+        )
+    if total_dur >= 12.0 and world_rich_hits < max(1, n // 2):
+        warnings.append(
+            f"[V5-WORLD] Only {world_rich_hits}/{n} shots name lived-in props/window exteriors/street life — use room_dresser.js & street_world.js cues."
+        )
+    if total_dur >= 15.0 and diegetic_hits < 1:
+        warnings.append(
+            "[V5-INSERTS] No diegetic 2D inserts detected (poster, phone, TV/news, calendar, tally, photo, white-void cutaway) — vendor/diegetic_ui.js boosts clarity & comedy."
+        )
+
     score = sum(v["score"] for v in breakdown.values())
     grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))
     ok = (score >= 80) and (len(hard_failures) == 0)
@@ -595,6 +621,11 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
             "shot_type_entropy": round(ent_type, 2),
             "lens_band_entropy": round(ent_band, 2),
             "tension_range": round(tension_range, 1),
+            "v5_signals": {
+                "world_rich_shots": world_rich_hits,
+                "diegetic_insert_shots": diegetic_hits,
+                "asl_in_ref_band": 1.4 <= asl_total <= 2.6,
+            },
         },
     }
 
