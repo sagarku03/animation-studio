@@ -647,9 +647,9 @@ def tool_preview_char(args: dict) -> dict:
     if outfit == "varsity_jacket" or str(spec.get("hair_style", "none")).lower() != "none":
         return _render_varsity_explorer(np, Image, ImageDraw, args, spec, pal, output_path)
 
-    name = str(spec.get("name") or "Toon3D Character")
-    headwear = str(spec.get("headwear", "headband")).lower()
-    has_badge = bool(spec.get("has_badge", True))
+    name = str(spec.get("name") or "Purple Hero v2")
+    headwear = str(spec.get("headwear", "none")).lower()
+    has_badge = bool(spec.get("has_badge", False))
     has_pocket = bool(spec.get("has_pocket", True))
     has_drawstrings = bool(spec.get("has_drawstrings", True))
     has_back_hood = bool(spec.get("has_back_hood", True))
@@ -667,14 +667,14 @@ def tool_preview_char(args: dict) -> dict:
     def col3(key, fb):
         return np.array(_hex_rgb(pal.get(key), fb), dtype=np.float32) / 255.0
 
-    ink_rgb = col3("ink", "#160434")
-    ink_rgba = tuple(_hex_rgb(pal.get("ink"), "#160434")) + (255,)
-    shoe_l_col = col3("shoe_left", "#e01830")
-    shoe_r_col = col3("shoe_right", "#2660ec")
-    rib_col = col3("rib_tick", "#420622")
-    bg_top = col3("bg_top", "#96d6d4")
-    bg_mid = col3("bg_mid", "#c4e8e8")
-    bg_bot = col3("bg_bot", "#e8f4f4")
+    ink_rgb = col3("ink", "#1a0e2e")
+    ink_rgba = tuple(_hex_rgb(pal.get("ink"), "#1a0e2e")) + (255,)
+    shoe_l_col = col3("shoe_left", "#c6b2ea")
+    shoe_r_col = col3("shoe_right", "#c6b2ea")
+    rib_col = col3("rib_tick", "#28104d")
+    bg_top = col3("bg_top", "#c7e0eb")
+    bg_mid = col3("bg_mid", "#e0eff5")
+    bg_bot = col3("bg_bot", "#f2f6f8")
 
     MAT_GROUND, MAT_HEAD, MAT_BAND, MAT_KNOT, MAT_TAIL_L, MAT_TAIL_R = 1, 2, 3, 4, 5, 6
     MAT_TORSO, MAT_WAIST, MAT_COWL, MAT_HOOD_BK, MAT_POCKET = 7, 8, 9, 10, 11
@@ -682,11 +682,12 @@ def tool_preview_char(args: dict) -> dict:
     MAT_CORD_L, MAT_CORD_R, MAT_AGL_L, MAT_AGL_R, MAT_BADGE = 16, 17, 18, 19, 20
     MAT_HAND_L, MAT_HAND_R, MAT_LEG_L, MAT_LEG_R, MAT_CPL, MAT_CPR, MAT_SHL, MAT_SHR = 21, 22, 23, 24, 25, 26, 27, 28
 
-    head_p = _shade_triplet(np, pal, "head", "#fffffe", "#f2eefa", "#bcb2d6")
-    hood_p = _shade_triplet(np, pal, "hoodie", "#e8122e", "#c40a2a", "#70052c")
-    band_p = _shade_triplet(np, pal, "headwear", "#ec1430", "#c60b2a", "#74052c")
-    pant_p = _shade_triplet(np, pal, "pants", "#4a5070", "#323650", "#1d1f34")
-    whit_p = _shade_triplet(np, pal, "white", "#ffffff", "#eeeaf8", "#b6aece")
+    head_p = _shade_triplet(np, pal, "head", "#faf8fc", "#ede8f5", "#c4bbd6")
+    hood_p = _shade_triplet(np, pal, "hoodie", "#7b42cc", "#5c2aa3", "#351466")
+    band_p = _shade_triplet(np, pal, "headwear", "#7b42cc", "#5c2aa3", "#351466")
+    pant_p = _shade_triplet(np, pal, "pants", "#42405a", "#2e2c42", "#1c1a2b")
+    whit_p = _shade_triplet(np, pal, "white", "#f7f5fa", "#e6e2ee", "#bab3c9")
+    shoe_p = _shade_triplet(np, pal, "shoe_base", "#6f39b8", "#50258c", "#2c1252")
     badg_p = _shade_triplet(np, pal, "badge", "#ffe03e", "#f2c61e", "#b2800a")
     mat_pal = {
         MAT_HEAD: head_p, MAT_BAND: band_p, MAT_KNOT: band_p, MAT_TAIL_L: band_p, MAT_TAIL_R: band_p,
@@ -695,7 +696,7 @@ def tool_preview_char(args: dict) -> dict:
         MAT_CORD_L: whit_p, MAT_CORD_R: whit_p, MAT_AGL_L: whit_p, MAT_AGL_R: whit_p,
         MAT_BADGE: badg_p, MAT_HAND_L: whit_p, MAT_HAND_R: whit_p,
         MAT_LEG_L: pant_p, MAT_LEG_R: pant_p, MAT_CPL: pant_p, MAT_CPR: pant_p,
-        MAT_SHL: whit_p, MAT_SHR: whit_p,
+        MAT_SHL: shoe_p, MAT_SHR: shoe_p,
     }
 
     def smin(a, b, k):
@@ -840,7 +841,7 @@ def tool_preview_char(args: dict) -> dict:
         hd_t = 0.200 * (1.0 - ty) + 0.168 * ty
         d_torso = smax((np.sqrt((x / hw_t) ** 2 + (z / hd_t) ** 2 + 1e-12) - 1.0) * np.minimum(hw_t, hd_t), np.abs(y - 1.015) - 0.295, 0.056)
         d_waist = sd_torus_y(x / 1.06, y - 0.738, z / 0.68, 0.256, 0.050)
-        d_cowl = sd_torus_y(x / 1.04, y - 1.318, (z - 0.006) / 0.86, 0.196, 0.044)
+        d_cowl = sd_torus_y(x / 1.02, y - 1.310, (z - 0.004) / 0.88, 0.142, 0.025)
         d_hood_bk = big
         if has_back_hood:
             # Slightly prouder rounded folded hood pouch so it reads clearly in back & side views
@@ -857,10 +858,10 @@ def tool_preview_char(args: dict) -> dict:
 
         d_cord_l = d_cord_r = d_agl_l = d_agl_r = big
         if has_drawstrings:
-            d_cord_l = sd_cap(x, y, z, -0.066, 1.290, 0.190, -0.066, 1.084, 0.212, 0.0145)
-            d_cord_r = sd_cap(x, y, z, 0.066, 1.290, 0.190, 0.066, 1.092, 0.212, 0.0145)
-            d_agl_l = sd_cap(x, y, z, -0.066, 1.076, 0.212, -0.066, 1.050, 0.212, 0.019)
-            d_agl_r = sd_cap(x, y, z, 0.066, 1.084, 0.212, 0.066, 1.058, 0.212, 0.019)
+            d_cord_l = sd_cap(x, y, z, -0.056, 1.296, 0.172, -0.056, 1.088, 0.212, 0.0135)
+            d_cord_r = sd_cap(x, y, z, 0.056, 1.296, 0.172, 0.056, 1.096, 0.212, 0.0135)
+            d_agl_l = sd_cap(x, y, z, -0.056, 1.080, 0.212, -0.056, 1.054, 0.212, 0.0175)
+            d_agl_r = sd_cap(x, y, z, 0.056, 1.088, 0.212, 0.056, 1.062, 0.212, 0.0175)
 
         d_badge = big
         if has_badge:
@@ -1029,8 +1030,8 @@ def tool_preview_char(args: dict) -> dict:
         tl = tl * tl * (3.0 - 2.0 * tl)
         th_v = np.clip((tot_l - 0.48) / 0.34, 0.0, 1.0)
         th_v = th_v * th_v * (3.0 - 2.0 * th_v)
-        sheen = (ndoth ** 10.0) * 0.14 * csh * ao
-        rim = ((1.0 - ndotv) ** 3.0) * np.clip(0.35 + 0.65 * ny, 0.0, 1.0) * 0.24 * (0.4 + 0.6 * ao)
+        sheen = (ndoth ** 2.6) * 0.018 * csh * ao
+        rim = ((1.0 - ndotv) ** 3.2) * np.clip(0.35 + 0.65 * ny, 0.0, 1.0) * 0.065 * (0.4 + 0.6 * ao)
 
         col_out = np.zeros((len(px), 3), dtype=np.float32)
         for mid, (c_lit, c_mid, c_shd) in mat_pal.items():
@@ -1039,8 +1040,16 @@ def tool_preview_char(args: dict) -> dict:
                 c = c_shd * (1.0 - tl[m, None]) + c_mid * tl[m, None]
                 c = c * (1.0 - th_v[m, None]) + c_lit * th_v[m, None]
                 bnc = np.clip(-ny[m], 0.0, 1.0)[:, None] * 0.045
-                rt = np.array([0.92, 0.94, 1.0]) if mid in (MAT_HEAD, MAT_HAND_L, MAT_HAND_R, MAT_SHL, MAT_SHR, MAT_LEG_L, MAT_LEG_R) else np.array([1.0, 0.72, 0.78])
-                col_out[m] = np.clip(c + bnc * np.array([0.62, 0.88, 0.92]) + sheen[m, None] + rim[m, None] * rt, 0.0, 1.0)
+                rt = np.array([0.92, 0.94, 1.0]) if mid in (MAT_HEAD, MAT_HAND_L, MAT_HAND_R, MAT_LEG_L, MAT_LEG_R) else np.array([0.80, 0.72, 0.93])
+                is_cloth = mid in (MAT_TORSO, MAT_WAIST, MAT_COWL, MAT_HOOD_BK, MAT_POCKET, MAT_ARM_L, MAT_ARM_R, MAT_CUFF_L, MAT_CUFF_R, MAT_LEG_L, MAT_LEG_R, MAT_CPL, MAT_CPR, MAT_SHL, MAT_SHR)
+                if is_cloth:
+                    wv = ((np.sin(px[m] * 145.0 + pz[m] * 110.0) * np.cos(py[m] * 165.0) * 0.5) * 0.036)[:, None]
+                    gr = (np.sin(px[m] * 310.0 + py[m] * 290.0 + pz[m] * 270.0) * 0.012)[:, None]
+                    c = c * (1.0 + wv + gr)
+                    sh_m = sheen[m, None] * 0.65
+                else:
+                    sh_m = 0.0
+                col_out[m] = np.clip(c + bnc * np.array([0.75, 0.82, 0.90]) * 0.45 + sh_m + rim[m, None] * rt, 0.0, 1.0)
 
         is_sw = (mat_h == MAT_SHL) | (mat_h == MAT_SHR)
         if np.any(is_sw):
@@ -1053,7 +1062,9 @@ def tool_preview_char(args: dict) -> dict:
             in_lace = in_tng & ((np.abs(sz - 0.100) < 0.006) | (np.abs(sz - 0.126) < 0.006)) & (np.abs(sx) < 0.038)
             tm = in_str | in_tng
             sc[tm] = s_acc[is_sw][tm] * (0.48 + 0.52 * tot_l[is_sw][tm, None])
-            sc[in_lace] = np.array([1.0, 1.0, 1.0]) * (0.76 + 0.24 * tot_l[is_sw][in_lace, None])
+            sc[in_lace] = np.array([0.96, 0.95, 0.98]) * (0.78 + 0.22 * tot_l[is_sw][in_lace, None])
+            in_sole = sy < -0.040
+            sc[in_sole] = np.array([0.93, 0.92, 0.95]) * (0.70 + 0.30 * tot_l[is_sw][in_sole, None])
             sc[in_sline | in_trim] = ink_rgb
             col_out[is_sw] = sc
 

@@ -121,11 +121,12 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
     map = null,
     aoBottom = 0.0,
     aoTop = 0.0,
-    sheenAmt = 0.14,
-    rimAmt = 0.22,
-    rimHex = '#ffd0d8',
+    sheenAmt = 0.018,
+    rimAmt = 0.065,
+    rimHex = '#d4c4ef',
     lightDir = new THREE.Vector3(-0.52, 0.58, 0.62).normalize(),
     boost = 1.14,
+    clothWeave = 0.0,
   } = opts;
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -141,6 +142,7 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
       uSheen: { value: sheenAmt },
       uRim: { value: rimAmt },
       uBoost: { value: boost },
+      uClothWeave: { value: clothWeave },
     },
     vertexShader: `
       varying vec3 vWNorm;
@@ -178,6 +180,7 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
       uniform float uSheen;
       uniform float uRim;
       uniform float uBoost;
+      uniform float uClothWeave;
       varying vec3 vWNorm;
       varying vec3 vWPos;
       varying vec2 vUv;
@@ -207,12 +210,19 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
           baseCol = mix(baseCol, txLit, tx.a);
         }
 
-        vec3 H = normalize(L + V);
-        float sheen = pow(max(dot(N, H), 0.0), 10.0) * uSheen * totalL;
-        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.0) * clamp(0.35 + 0.65 * N.y, 0.0, 1.0) * uRim;
-        float bounce = clamp(-N.y, 0.0, 1.0) * 0.045;
+        // Subtle matte cotton-fleece micro-weave (eliminates sterile plastic toy glare)
+        if (uClothWeave > 0.001) {
+          float wv = (sin(vWPos.x * 145.0 + vWPos.z * 110.0) * cos(vWPos.y * 165.0) * 0.5) * uClothWeave;
+          float gr = sin(vWPos.x * 310.0 + vWPos.y * 290.0 + vWPos.z * 270.0) * (uClothWeave * 0.32);
+          baseCol *= (1.0 + wv + gr);
+        }
 
-        vec3 outRgb = baseCol + vec3(sheen) + uRimCol * rim + vec3(0.62, 0.88, 0.92) * bounce;
+        vec3 H = normalize(L + V);
+        float sheen = pow(max(dot(N, H), 0.0), 2.6) * uSheen * totalL;
+        float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * clamp(0.35 + 0.65 * N.y, 0.0, 1.0) * uRim;
+        float bounce = clamp(-N.y, 0.0, 1.0) * 0.022;
+
+        vec3 outRgb = baseCol + vec3(sheen) + uRimCol * rim + vec3(0.75, 0.82, 0.90) * bounce;
         gl_FragColor = vec4(toLin(clamp(outRgb, 0.0, 1.0)) * uBoost, 1.0);
       }
     `,
@@ -335,10 +345,11 @@ function buildCleanRoundedFist(whiteMat, inkHex, side = 1, isOpenPalm = false) {
  * Pure rounded puffy skate sneaker (ZERO BoxGeometry!).
  * Heel sphere + arch capsule + domed toe ellipsoid, flattened solely at y=0 sole.
  */
-function buildRoundedSkateSneaker(whiteMat, accentHex, inkHex) {
+function buildRoundedSkateSneaker(shoeBaseMat, accentHex, inkHex) {
   const shoe = new THREE.Group();
-  const accMat = createToon3ZoneMaterial(accentHex, accentHex, '#18142e', { sheenAmt: 0.08, rimAmt: 0.06, boost: 1.12 });
-  const laceMat = createToon3ZoneMaterial('#ffffff', '#eeeaf8', '#bdb4d4', { sheenAmt: 0.04, rimAmt: 0.04, boost: 1.14 });
+  const accMat = createToon3ZoneMaterial(accentHex, _deriveShadeHex(accentHex, 0.82), _deriveShadeHex(accentHex, 0.50), { sheenAmt: 0.015, rimAmt: 0.05, boost: 1.12, clothWeave: 0.025 });
+  const soleMat = createToon3ZoneMaterial('#f3f0f7', '#e4dfec', '#b8b1c7', { sheenAmt: 0.0, rimAmt: 0.04, boost: 1.12 });
+  const laceMat = createToon3ZoneMaterial('#f7f5fa', '#e6e2ee', '#bab3c9', { sheenAmt: 0.0, rimAmt: 0.03, boost: 1.12 });
 
   // Rounded heel + midfoot + bulbous toe domes sliced cleanly flat at sole y=0
   const clampSole = (g, oy) => {
@@ -352,15 +363,15 @@ function buildRoundedSkateSneaker(whiteMat, accentHex, inkHex) {
   const archG = clampSole(new THREE.CapsuleGeometry(0.076, 0.105, 8, 16).rotateX(Math.PI * 0.5).scale(1.04, 0.80, 1.0), 0.056);
   const toeG  = clampSole(new THREE.SphereGeometry(0.088, 18, 14).scale(1.02, 0.66, 1.0), 0.052);
 
-  addWithInk(shoe, heelG, whiteMat, inkHex, 0.010, [0, 0.060, -0.025]);
-  addWithInk(shoe, archG, whiteMat, inkHex, 0.010, [0, 0.056,  0.040]);
-  addWithInk(shoe, toeG,  whiteMat, inkHex, 0.010, [0, 0.052,  0.102]);
+  addWithInk(shoe, heelG, shoeBaseMat, inkHex, 0.010, [0, 0.060, -0.025]);
+  addWithInk(shoe, archG, shoeBaseMat, inkHex, 0.010, [0, 0.056,  0.040]);
+  addWithInk(shoe, toeG,  shoeBaseMat, inkHex, 0.010, [0, 0.052,  0.102]);
 
-  // Curved perimeter midsole stripe hugging shoe contour
+  // Crisp matte off-white perimeter midsole hugging shoe contour
   const bandG = new THREE.TorusGeometry(0.088, 0.014, 8, 28);
   bandG.rotateX(Math.PI * 0.5);
   bandG.scale(1.04, 0.95, 1.62);
-  addWithInk(shoe, bandG, accMat, inkHex, 0.004, [0, 0.024, 0.040]);
+  addWithInk(shoe, bandG, soleMat, inkHex, 0.004, [0, 0.024, 0.040]);
 
   // Rounded curved tongue patch + curved white lace tubes
   const tngG = new THREE.SphereGeometry(0.054, 14, 10);
@@ -521,10 +532,34 @@ function buildAdventureBoot(bootMat, soleMat, inkHex) {
  * Supports outfit: 'hoodie' | 'varsity_jacket', hairStyle: 'none' | 'short_fluffy',
  * eyewear/accessories (glasses, hasEars, hasScarf, hasBackpack, hasStrap), and footwear ('skate_sneaker' | 'boots').
  */
+export const MAIN_HERO_PRESET = {
+  name: 'Purple Hero v2',
+  outfit: 'hoodie',
+  headwear: 'none',
+  hasBadge: false,
+  inkColor: '#1a0e2e',
+  headLit: '#faf8fc',
+  headMid: '#ede8f5',
+  headShd: '#c4bbd6',
+  hoodieLit: '#7b42cc',
+  hoodieMid: '#5c2aa3',
+  hoodieShd: '#351466',
+  pantsLit: '#42405a',
+  pantsMid: '#2e2c42',
+  pantsShd: '#1c1a2b',
+  cuffColor: '#2e2c42',
+  shoeBaseLit: '#6f39b8',
+  shoeBaseMid: '#50258c',
+  shoeBaseShd: '#2c1252',
+  shoeRightAccent: '#c6b2ea',
+  shoeLeftAccent: '#c6b2ea',
+  ribTickHex: '#28104d',
+};
+
 export function createToon3DCharacter(config = {}) {
   const {
     scale = 0.96,
-    inkColor = '#160434',
+    inkColor = '#1a0e2e',
     outfit = 'hoodie',
     hairStyle = 'none',
     glasses = false,
@@ -533,31 +568,34 @@ export function createToon3DCharacter(config = {}) {
     hasBackpack = outfit === 'varsity_jacket',
     hasStrap = hasBackpack,
     footwear = outfit === 'varsity_jacket' ? 'boots' : 'skate_sneaker',
-    headLit = outfit === 'varsity_jacket' ? '#fff7ee' : '#ffffff',
-    headMid = outfit === 'varsity_jacket' ? '#f4e2d3' : '#f0ecf8',
-    headShd = outfit === 'varsity_jacket' ? '#cbb0a8' : '#b8add0',
+    headLit = outfit === 'varsity_jacket' ? '#fff7ee' : '#faf8fc',
+    headMid = outfit === 'varsity_jacket' ? '#f4e2d3' : '#ede8f5',
+    headShd = outfit === 'varsity_jacket' ? '#cbb0a8' : '#c4bbd6',
     hairLit = '#78422c', hairMid = '#4f271c', hairShd = '#29110d',
-    hoodieLit = outfit === 'varsity_jacket' ? '#2e8f6c' : '#e81432',
-    hoodieMid = outfit === 'varsity_jacket' ? '#1f684e' : '#c40c2a',
-    hoodieShd = outfit === 'varsity_jacket' ? '#0f3c2d' : '#6a042a',
+    hoodieLit = outfit === 'varsity_jacket' ? '#2e8f6c' : '#7b42cc',
+    hoodieMid = outfit === 'varsity_jacket' ? '#1f684e' : '#5c2aa3',
+    hoodieShd = outfit === 'varsity_jacket' ? '#0f3c2d' : '#351466',
     teeLit = '#fff8ea', teeMid = '#e8dcc4', teeShd = '#b9a690',
     sleeveLit = outfit === 'varsity_jacket' ? '#f4e5cb' : hoodieLit,
     sleeveMid = outfit === 'varsity_jacket' ? '#d6c2a0' : hoodieMid,
     sleeveShd = outfit === 'varsity_jacket' ? '#9d866b' : hoodieShd,
     scarfLit = '#f5a623', scarfMid = '#d47f12', scarfShd = '#884606',
     packLit = '#ba7238', packMid = '#8c4f20', packShd = '#4e280d',
-    headwear = outfit === 'varsity_jacket' ? 'none' : 'headband',
-    headwearLit = '#ec1636', headwearMid = '#c60c2c', headwearShd = '#6c042a',
-    pantsLit = outfit === 'varsity_jacket' ? '#4e78bf' : '#4a5070',
-    pantsMid = outfit === 'varsity_jacket' ? '#355691' : '#323650',
-    pantsShd = outfit === 'varsity_jacket' ? '#1c2e57' : '#1d1f34',
+    headwear = 'none',
+    headwearLit = '#7b42cc', headwearMid = '#5c2aa3', headwearShd = '#351466',
+    pantsLit = outfit === 'varsity_jacket' ? '#4e78bf' : '#42405a',
+    pantsMid = outfit === 'varsity_jacket' ? '#355691' : '#2e2c42',
+    pantsShd = outfit === 'varsity_jacket' ? '#1c2e57' : '#1c1a2b',
     cuffColor = outfit === 'varsity_jacket' ? '#d6e4f7' : pantsMid,
     bootLit = '#bd7036', bootMid = '#8e4f21', bootShd = '#52280f',
     badgeColor = '#ffe23d',
-    shoeRightAccent = '#245ce8', // viewer-left in Front view
-    shoeLeftAccent = '#df1828',  // viewer-right in Front view
-    ribTickHex = '#420622',
-    hasBadge = outfit === 'hoodie',
+    shoeBaseLit = '#6f39b8',
+    shoeBaseMid = '#50258c',
+    shoeBaseShd = '#2c1252',
+    shoeRightAccent = '#c6b2ea', // viewer-left in Front view
+    shoeLeftAccent = '#c6b2ea',  // viewer-right in Front view
+    ribTickHex = '#28104d',
+    hasBadge = false,
     hasPocket = outfit === 'hoodie',
     hasDrawstrings = outfit === 'hoodie',
     hasBackHood = outfit === 'hoodie',
@@ -568,25 +606,26 @@ export function createToon3DCharacter(config = {}) {
   const root = new THREE.Group();
   root.scale.setScalar(scale);
 
-  const matHead  = createToon3ZoneMaterial(headLit, headMid, headShd, { aoBottom: 0.16, sheenAmt: 0.10, rimAmt: 0.22, rimHex: '#eef2ff', lightDir, boost: 1.15 });
-  const matHair  = createToon3ZoneMaterial(hairLit, hairMid, hairShd, { sheenAmt: 0.18, rimAmt: 0.22, rimHex: '#ffeed8', lightDir, boost: 1.12 });
-  const matGlass = createToon3ZoneMaterial('#3a2844', '#24172b', '#140b18', { sheenAmt: 0.35, rimAmt: 0.12, lightDir, boost: 1.05 });
-  const matRed   = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { aoBottom: 0.20, aoTop: 0.24, sheenAmt: 0.14, rimAmt: 0.24, rimHex: '#ffb0bd', lightDir, boost: 1.15 });
-  const matTee   = createToon3ZoneMaterial(teeLit, teeMid, teeShd, { aoBottom: 0.14, sheenAmt: 0.08, rimAmt: 0.16, lightDir, boost: 1.14 });
-  const matSlv   = createToon3ZoneMaterial(sleeveLit, sleeveMid, sleeveShd, { aoBottom: 0.18, aoTop: 0.20, sheenAmt: 0.12, rimAmt: 0.20, lightDir, boost: 1.14 });
-  const matScarf = createToon3ZoneMaterial(scarfLit, scarfMid, scarfShd, { aoBottom: 0.18, sheenAmt: 0.12, rimAmt: 0.20, lightDir, boost: 1.15 });
-  const matPack  = createToon3ZoneMaterial(packLit, packMid, packShd, { aoBottom: 0.22, sheenAmt: 0.10, rimAmt: 0.18, lightDir, boost: 1.13 });
-  const matStrap = createToon3ZoneMaterial('#a8632e', '#7d441b', '#47220a', { sheenAmt: 0.10, rimAmt: 0.14, lightDir, boost: 1.12 });
-  const matCowl  = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { aoBottom: 0.24, aoTop: 0.24, sheenAmt: 0.12, rimAmt: 0.20, rimHex: '#ffb0bd', lightDir, boost: 1.14 });
-  const matRib   = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makeRibTicksTex(24, ribTickHex), aoTop: 0.18, sheenAmt: 0.10, rimAmt: 0.18, lightDir, boost: 1.14 });
-  const matCuffR = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makeRibTicksTex(10, ribTickHex), sheenAmt: 0.10, rimAmt: 0.18, lightDir, boost: 1.14 });
-  const matPk    = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makePocketTex(ribTickHex), aoTop: 0.14, sheenAmt: 0.12, rimAmt: 0.18, lightDir, boost: 1.14 });
-  const matBand  = createToon3ZoneMaterial(headwearLit, headwearMid, headwearShd, { sheenAmt: 0.14, rimAmt: 0.22, rimHex: '#ffb0bd', lightDir, boost: 1.16 });
-  const matWhite = createToon3ZoneMaterial('#ffffff', '#eeeaf6', '#b6aecb', { aoBottom: 0.14, sheenAmt: 0.10, rimAmt: 0.18, rimHex: '#eef2ff', lightDir, boost: 1.14 });
+  const matHead  = createToon3ZoneMaterial(headLit, headMid, headShd, { aoBottom: 0.16, sheenAmt: 0.0, rimAmt: 0.065, rimHex: '#eef2ff', lightDir, boost: 1.14, clothWeave: 0.0 });
+  const matHair  = createToon3ZoneMaterial(hairLit, hairMid, hairShd, { sheenAmt: 0.06, rimAmt: 0.08, rimHex: '#ffeed8', lightDir, boost: 1.12 });
+  const matGlass = createToon3ZoneMaterial('#3a2844', '#24172b', '#140b18', { sheenAmt: 0.25, rimAmt: 0.08, lightDir, boost: 1.05 });
+  const matRed   = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { aoBottom: 0.20, aoTop: 0.24, sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.036 });
+  const matTee   = createToon3ZoneMaterial(teeLit, teeMid, teeShd, { aoBottom: 0.14, sheenAmt: 0.010, rimAmt: 0.06, lightDir, boost: 1.14, clothWeave: 0.028 });
+  const matSlv   = createToon3ZoneMaterial(sleeveLit, sleeveMid, sleeveShd, { aoBottom: 0.18, aoTop: 0.20, sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.036 });
+  const matScarf = createToon3ZoneMaterial(scarfLit, scarfMid, scarfShd, { aoBottom: 0.18, sheenAmt: 0.012, rimAmt: 0.065, lightDir, boost: 1.14, clothWeave: 0.036 });
+  const matPack  = createToon3ZoneMaterial(packLit, packMid, packShd, { aoBottom: 0.22, sheenAmt: 0.015, rimAmt: 0.065, lightDir, boost: 1.13, clothWeave: 0.026 });
+  const matStrap = createToon3ZoneMaterial('#a8632e', '#7d441b', '#47220a', { sheenAmt: 0.02, rimAmt: 0.06, lightDir, boost: 1.12 });
+  const matCowl  = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { aoBottom: 0.24, aoTop: 0.24, sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.036 });
+  const matRib   = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makeRibTicksTex(24, ribTickHex), aoTop: 0.18, sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.032 });
+  const matCuffR = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makeRibTicksTex(10, ribTickHex), sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.032 });
+  const matPk    = createToon3ZoneMaterial(hoodieLit, hoodieMid, hoodieShd, { map: makePocketTex(ribTickHex), aoTop: 0.14, sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.036 });
+  const matBand  = createToon3ZoneMaterial(headwearLit, headwearMid, headwearShd, { sheenAmt: 0.012, rimAmt: 0.065, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.030 });
+  const matWhite = createToon3ZoneMaterial('#f7f5fa', '#e6e2ee', '#bab3c9', { aoBottom: 0.14, sheenAmt: 0.0, rimAmt: 0.06, rimHex: '#eef2ff', lightDir, boost: 1.14, clothWeave: 0.0 });
+  const matShoe  = createToon3ZoneMaterial(shoeBaseLit, shoeBaseMid, shoeBaseShd, { aoBottom: 0.16, sheenAmt: 0.012, rimAmt: 0.06, rimHex: '#cbb8ec', lightDir, boost: 1.14, clothWeave: 0.034 });
   const matHand  = outfit === 'varsity_jacket' ? matHead : matWhite;
-  const matBadge = createToon3ZoneMaterial(badgeColor, _deriveShadeHex(badgeColor, 0.84), _deriveShadeHex(badgeColor, 0.56), { sheenAmt: 0.14, rimAmt: 0.12, rimHex: '#fff5b0', lightDir, boost: 1.16 });
-  const matPants = createToon3ZoneMaterial(pantsLit, pantsMid, pantsShd, { aoTop: 0.34, sheenAmt: 0.08, rimAmt: 0.18, rimHex: '#94a2d8', lightDir, boost: 1.14 });
-  const matCuffP = createToon3ZoneMaterial(cuffColor, _deriveShadeHex(cuffColor, 0.78), _deriveShadeHex(cuffColor, 0.50), { sheenAmt: 0.06, rimAmt: 0.16, rimHex: '#94a2d8', lightDir, boost: 1.12 });
+  const matBadge = createToon3ZoneMaterial(badgeColor, _deriveShadeHex(badgeColor, 0.84), _deriveShadeHex(badgeColor, 0.56), { sheenAmt: 0.08, rimAmt: 0.08, rimHex: '#fff5b0', lightDir, boost: 1.14 });
+  const matPants = createToon3ZoneMaterial(pantsLit, pantsMid, pantsShd, { aoTop: 0.34, sheenAmt: 0.010, rimAmt: 0.06, rimHex: '#a4a0c4', lightDir, boost: 1.14, clothWeave: 0.038 });
+  const matCuffP = createToon3ZoneMaterial(cuffColor, _deriveShadeHex(cuffColor, 0.78), _deriveShadeHex(cuffColor, 0.50), { sheenAmt: 0.010, rimAmt: 0.06, rimHex: '#a4a0c4', lightDir, boost: 1.12, clothWeave: 0.034 });
   const matBoot  = createToon3ZoneMaterial(bootLit, bootMid, bootShd, { sheenAmt: 0.10, rimAmt: 0.16, lightDir, boost: 1.13 });
   const matSole  = createToon3ZoneMaterial('#453d4a', '#2e2833', '#19151d', { sheenAmt: 0.06, rimAmt: 0.10, lightDir, boost: 1.10 });
 
@@ -634,8 +673,8 @@ export function createToon3DCharacter(config = {}) {
     addWithInk(torsoGrp, makeRoundedEggTorsoGeo(0.58, 18, 32), matRed, inkColor, 0.015, [0, 0.30, 0]);
     const waistG = new THREE.TorusGeometry(0.256, 0.050, 14, 38).rotateX(Math.PI * 0.5).scale(1.06, 1.0, 0.68);
     addWithInk(torsoGrp, waistG, matRib, inkColor, 0.014, [0, 0.018, 0]);
-    const cowlG = new THREE.TorusGeometry(0.196, 0.044, 14, 34).rotateX(Math.PI * 0.5).scale(1.04, 1.0, 0.86);
-    addWithInk(torsoGrp, cowlG, matCowl, inkColor, 0.013, [0, 0.598, 0.006]);
+    const cowlG = new THREE.TorusGeometry(0.142, 0.025, 14, 34).rotateX(Math.PI * 0.5).scale(1.02, 1.0, 0.88);
+    addWithInk(torsoGrp, cowlG, matCowl, inkColor, 0.011, [0, 0.592, 0.004]);
   }
 
   // Organic rounded teardrop folded back hood (pushed gently proud so it reads in side & back shots!)
@@ -706,16 +745,16 @@ export function createToon3DCharacter(config = {}) {
     addWithInk(torsoGrp, pkGeo, matPk, inkColor, 0.009, [0, 0.182, 0.162]);
   }
 
-  // Curved white drawstrings + rounded pill aglet tips
+  // White drawstrings anchored cleanly inside the snug v2 collar + rounded pill aglet tips
   if (hasDrawstrings) {
     for (const sx of [-1, 1]) {
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sx * 0.066, 0.570, 0.188),
-        new THREE.Vector3(sx * 0.066, 0.460, 0.206),
-        new THREE.Vector3(sx * 0.066, sx < 0 ? 0.365 : 0.373, 0.212),
+        new THREE.Vector3(sx * 0.056, 0.576, 0.172),
+        new THREE.Vector3(sx * 0.056, 0.464, 0.204),
+        new THREE.Vector3(sx * 0.056, sx < 0 ? 0.368 : 0.376, 0.212),
       ]);
-      addWithInk(torsoGrp, new THREE.TubeGeometry(curve, 12, 0.014, 10, false), matWhite, inkColor, 0.006);
-      addWithInk(torsoGrp, new THREE.CapsuleGeometry(0.018, 0.024, 6, 10), matWhite, inkColor, 0.006, [sx * 0.066, sx < 0 ? 0.348 : 0.356, 0.212]);
+      addWithInk(torsoGrp, new THREE.TubeGeometry(curve, 12, 0.013, 10, false), matWhite, inkColor, 0.005);
+      addWithInk(torsoGrp, new THREE.CapsuleGeometry(0.0165, 0.022, 6, 10), matWhite, inkColor, 0.005, [sx * 0.056, sx < 0 ? 0.352 : 0.360, 0.212]);
     }
   }
 
@@ -796,7 +835,7 @@ export function createToon3DCharacter(config = {}) {
     const ankle = new THREE.Group();
     ankle.position.set(0, -0.38, 0);
     knee.add(ankle);
-    ankle.add(footwear === 'boots' ? buildAdventureBoot(matBoot, matSole, inkColor) : buildRoundedSkateSneaker(matWhite, accentHex, inkColor));
+    ankle.add(footwear === 'boots' ? buildAdventureBoot(matBoot, matSole, inkColor) : buildRoundedSkateSneaker(matShoe, accentHex, inkColor));
     return { hip, knee, ankle };
   }
   const legR = makeLeg(-1, shoeRightAccent);
