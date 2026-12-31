@@ -173,7 +173,7 @@ function buildPopcornCart(THREE) {
     kDummy.updateMatrix();
     kIM.setMatrixAt(i, kDummy.matrix);
   }
-  kIM.instanceMatrix.needsUpdate = true; g.add(kIM);
+  kIM.instanceMatrix.needsUpdate = true; if (kIM.computeBoundingSphere) kIM.computeBoundingSphere(); g.add(kIM);
   // Two striped popcorn paper cups sitting on counter corner
   for (const cx of [-0.46, -0.22]) {
     const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.060, 0.18, 12), makePropMat(THREE, '#e64c58', 'fabric'));
@@ -345,6 +345,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
     tktMesh.setMatrixAt(i, dummy.matrix);
   }
   tktMesh.instanceMatrix.needsUpdate = true;
+  if (tktMesh.computeBoundingSphere) tktMesh.computeBoundingSphere();
   group.add(tktMesh);
 
   // Waving GPU Wind Flagpoles flanking the plaza!
@@ -450,6 +451,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
     grassIM.setMatrixAt(i, dummy.matrix);
   });
   grassIM.instanceMatrix.needsUpdate = true;
+  if (grassIM.computeBoundingSphere) grassIM.computeBoundingSphere();
   group.add(grassIM);
 
   // Wildflower clusters (Poisson!)
@@ -466,6 +468,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
     cTmp.set(flCols[i % flCols.length]); flIM.setColorAt(i, cTmp);
   });
   flIM.instanceMatrix.needsUpdate = true;
+  if (flIM.computeBoundingSphere) flIM.computeBoundingSphere();
   if (flIM.instanceColor) flIM.instanceColor.needsUpdate = true;
   group.add(flIM);
 
@@ -481,6 +484,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
     pebIM.setMatrixAt(i, dummy.matrix);
   });
   pebIM.instanceMatrix.needsUpdate = true;
+  if (pebIM.computeBoundingSphere) pebIM.computeBoundingSphere();
   group.add(pebIM);
 
   // --- 4. SWIRLING FALLING LEAVES (Ambient life loop!) ---
@@ -497,6 +501,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
     cTmp.set(leafCols[i % leafCols.length]); leafIM.setColorAt(i, cTmp);
   }
   if (leafIM.instanceColor) leafIM.instanceColor.needsUpdate = true;
+  leafIM.frustumCulled = false;
   group.add(leafIM);
 
   // --- 5. OUTER PERIMETER SERVICE ROAD (`roadR = 54.0m` — 100% OUTSIDE closed coaster circuit, zero crossing! #19, #69) ---
@@ -519,7 +524,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
     dummy.rotation.set(0, -a, 0); dummy.scale.setScalar(1); dummy.updateMatrix();
     dashIM.setMatrixAt(d, dummy.matrix);
   }
-  dashIM.instanceMatrix.needsUpdate = true; group.add(dashIM);
+  dashIM.instanceMatrix.needsUpdate = true; if (dashIM.computeBoundingSphere) dashIM.computeBoundingSphere(); group.add(dashIM);
   const vehicles = [
     { vObj: createProceduralVehicle(THREE, { bodyType: 'sedan', paintColor: '#e04f5f', roughness: 0.36, metalness: 0.14 }), laneR: roadR - 1.4, dir: 1, spd: 0.16, ph: 0.3 },
     { vObj: createProceduralVehicle(THREE, { bodyType: 'suv',   paintColor: '#4890d6', roughness: 0.36, metalness: 0.14 }), laneR: roadR + 1.4, dir: -1, spd: 0.13, ph: 3.1 },
@@ -542,6 +547,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
   for (let i = 0; i < nBirds; i++) {
     birdSeeds.push({ r: 8 + rng() * 14, y: 18 + rng() * 12, ph: rng() * Math.PI * 2, rate: 0.24 + rng() * 0.22 });
   }
+  birdsIM.frustumCulled = false;
   group.add(birdsIM);
 
   // --- 7. 16 ARTICULATED HERO-FAMILY BACKGROUND NPCs (ZERO capsule bots! Exact Purple Hero v2 ink/toon DNA!) ---

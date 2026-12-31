@@ -672,6 +672,18 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
         warnings.append("[CD-27] Hand diversity & smoothness gate: assert frozenStallWindows==0, handCurlRange>=0.40, handEntropy>=1.2, lrAsymmetryMean>0 in window.__validateScene().")
         warnings.append("[CD-28] Multi-angle & cross-shot QA gate: inspect renderHandShowcaseCanvas() + 6-frame cross-shot timestamps strip (zero sliced heads at frame edges, zero ceiling-stare close-ups!).")
 
+    # --- v6.3.0 World Density & 9:16 Composition Gates ([CD-29]..[CD-31]) ---
+    if total_dur >= 10.0:
+        has_repoussoir = bool(re.search(r"\b(?:repoussoir|dirty\s*frame|arch(?:way)?|doorway|branch|foreground\s+frame|overhang|lantern)\b", all_text, re.IGNORECASE))
+        if not has_repoussoir:
+            warnings.append("[CD-29] 9:16 depth bracketing advisory: add subtle foreground repoussoir / dirty-frame edge anchors (arch, branch, post — zero 2D stickers!).")
+        has_sky_fill = bool(re.search(r"\b(?:cloud|kite|balloon|festoon|bunting|wire|bird|spire|tower|dome|skyline|canopy)\b", all_text, re.IGNORECASE))
+        if not has_sky_fill:
+            warnings.append("[CD-30] Tall 9:16 empty-sky risk: name physical upper-third sky fillers (parallax clouds, kites, hot-air balloons, festoon webs, skyline spires/domes).")
+        has_odds = bool(re.search(r"\b(?:cluster|group|triad|odd|3-5-7|big.?medium.?small|vignette|kiosk|shrub|understory|berm|reeds|decal)\b", all_text, re.IGNORECASE))
+        if not has_odds:
+            warnings.append("[CD-31] Density clustering advisory: organize midground/moat props into rule-of-odds (3-5-7) & Big-Medium-Small (60-30-10) storytelling clusters via vendor/density_kit.js.")
+
     score = sum(v["score"] for v in breakdown.values())
     grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))
     ok = (score >= 80) and (len(hard_failures) == 0)

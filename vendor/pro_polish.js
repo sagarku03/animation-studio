@@ -15,6 +15,7 @@
 import { createRoundedBox, enforceDielectricMatte } from './arch_kit.js';
 import { addPropInkOutline, createContactShadow, createToonRampTexture } from './fx_pro.js';
 import { createSkyAndCloudShadows } from './sky_weather.js';
+import { buildClimbingVines, buildDecalScatterPool, finalizeInstancedBounds } from './density_kit.js';
 
 function seededRng(seed = 9090) {
   let s = seed >>> 0;
@@ -295,6 +296,29 @@ export function createProPolishLayer(THREE, opts = {}) {
   ffSign.position.set(0, 6.2, 0.2); arch.add(ffSign);
   group.add(arch);
 
+  // v6.3.0: Climbing Ivy/Vines wrapping FUN FAIR arch pillars & Lottery booth side posts (#58)
+  const vines = buildClimbingVines(THREE, {
+    anchors: [
+      { start: [-4.45, 0.15, 14.3], end: [-4.15, 4.95, 14.3], sway: 0.24, leaves: 16 },
+      { start: [ 4.45, 0.15, 14.3], end: [ 4.15, 4.95, 14.3], sway: 0.24, leaves: 16 },
+      { start: [-2.68, 0.15, -3.12], end: [-2.62, 3.30, -3.12], sway: 0.14, leaves: 11 },
+      { start: [ 2.68, 0.15, -3.12], end: [ 2.62, 3.30, -3.12], sway: 0.14, leaves: 11 },
+    ],
+    seed: 5809,
+  });
+  group.add(vines.group);
+
+  // v6.3.0: Single-draw-call Plaza Decal Atlas (fallen petals, cracks, subtle puddles, confetti — #8, #31, #85)
+  const decals = buildDecalScatterPool(THREE, {
+    count: 150,
+    innerRadius: 2.2,
+    outerRadius: 22.8,
+    yLevel: 0.046,
+    exclusions: [{ kind: 'rect', minX: -2.9, maxX: 2.9, minZ: -5.8, maxZ: -2.4 }],
+    seed: 8510,
+  });
+  group.add(decals.group);
+
   // Diagonal Overhead Festoon Webs connecting lamp posts (fills upper 40% of frame!)
   const fColors = ['#fff2a6', '#ff6b8b', '#56d1ff', '#ffd43b'];
   const fBulbGeo = new THREE.SphereGeometry(0.068, 8, 6);
@@ -340,9 +364,8 @@ export function createProPolishLayer(THREE, opts = {}) {
     hCrown.setMatrixAt(i, dummy.matrix);
     cTmp.set(treePalette[i % treePalette.length]); hCrown.setColorAt(i, cTmp);
   }
-  hTrunk.instanceMatrix.needsUpdate = true;
-  hCrown.instanceMatrix.needsUpdate = true;
-  if (hCrown.instanceColor) hCrown.instanceColor.needsUpdate = true;
+  finalizeInstancedBounds(hTrunk, 0.2);
+  finalizeInstancedBounds(hCrown, 0.3);
   group.add(hTrunk, hCrown);
 
   // Split-rail timber park fence enclosing outer plaza ring (36 posts + rails)
@@ -362,8 +385,8 @@ export function createProPolishLayer(THREE, opts = {}) {
       railIM.setMatrixAt(rIdx++, dummy.matrix);
     }
   }
-  postIM.instanceMatrix.needsUpdate = true;
-  railIM.instanceMatrix.needsUpdate = true;
+  finalizeInstancedBounds(postIM, 0.1);
+  finalizeInstancedBounds(railIM, 0.1);
   group.add(postIM, railIM);
 
   // =========================================================================

@@ -59,6 +59,7 @@ CORE_3D_KIT_MODULES = (
     "sky_weather.js",
     "fx_pro.js",
     "vista_world.js",
+    "density_kit.js",
     "pro_polish.js",
     "world_life.js",
     "natural_motion.js",

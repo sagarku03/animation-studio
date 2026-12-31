@@ -65,7 +65,7 @@ def main():
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "6.2.0"
+        assert init["result"]["serverInfo"]["version"] == "6.3.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")

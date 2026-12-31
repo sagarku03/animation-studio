@@ -20,6 +20,14 @@ try:
     from PIL import Image as _PILImage
 except Exception:
     _PILImage = None
+try:
+    import numpy as _np
+except Exception:
+    _np = None
+try:
+    import cv2 as _cv2
+except Exception:
+    _cv2 = None
 
 
 def _find_chromium() -> str | None:
@@ -178,6 +186,71 @@ def _find_lavapipe_icd() -> str | None:
                 if os.path.isfile(cand):
                     return cand
     return None
+
+
+def _analyze_frame_density(path: str) -> dict:
+    """World Density QA (#94 entropy, #95 Sobel edge density, #96 sky-to-ground & 16x16 flat-sky ratio)."""
+    out = {
+        "top3_sky_flat_pct": -1.0,
+        "empty_region_ratio": -1.0,
+        "sky_to_ground_ratio": -1.0,
+        "sobel_edge_density": -1.0,
+        "quadrant_entropy_min": -1.0,
+        "empty_sky_risk": False,
+    }
+    if _cv2 is not None and _np is not None:
+        img = _cv2.imread(path)
+        if img is None:
+            return out
+        small = _cv2.resize(img, (360, 640))
+        gray = _cv2.cvtColor(small, _cv2.COLOR_BGR2GRAY)
+        h, w = gray.shape
+        # #96: Row-wise horizon luminance + 16x16 flat variance blocks
+        sky_rows = _np.where(_np.mean(gray, axis=1) > 150)[0]
+        hy = int(sky_rows[-1]) if len(sky_rows) else h // 2
+        sky_ground = (hy * w) / max((h - hy) * w, 1)
+        bs = 16
+        total_blocks = 0
+        empty_blocks = 0
+        top3_total = 0
+        top3_empty = 0
+        top3_lim = h // 3
+        for y in range(0, h - bs + 1, bs):
+            for x in range(0, w - bs + 1, bs):
+                total_blocks += 1
+                is_flat = float(_np.var(gray[y:y + bs, x:x + bs])) < 1.8
+                if is_flat:
+                    empty_blocks += 1
+                if y < top3_lim:
+                    top3_total += 1
+                    if is_flat:
+                        top3_empty += 1
+        top3_pct = round(top3_empty / max(1, top3_total) * 100.0, 1)
+        empty_ratio = round(empty_blocks / max(1, total_blocks), 3)
+        # #95: Sobel edge density (normalized 360x640, thresh=50)
+        gx = _cv2.Sobel(gray, _cv2.CV_64F, 1, 0, ksize=3)
+        gy = _cv2.Sobel(gray, _cv2.CV_64F, 0, 1, ksize=3)
+        mag = _cv2.normalize(_np.sqrt(gx * gx + gy * gy), None, 0, 255, _cv2.NORM_MINMAX).astype(_np.uint8)
+        edge_density = round(float(_np.count_nonzero(mag > 50) / mag.size), 4)
+        # #94: Quadrant Shannon entropy (zero skimage dependency!)
+        q_ents = []
+        for r in range(2):
+            for c in range(2):
+                q = gray[r * h // 2:(r + 1) * h // 2, c * w // 2:(c + 1) * w // 2]
+                hist = _np.bincount(q.ravel(), minlength=256).astype(_np.float64)
+                p = hist / max(1.0, hist.sum())
+                p = p[p > 0]
+                q_ents.append(float(-_np.sum(p * _np.log2(p))))
+        out.update({
+            "top3_sky_flat_pct": top3_pct,
+            "empty_region_ratio": empty_ratio,
+            "sky_to_ground_ratio": round(float(sky_ground), 2),
+            "sobel_edge_density": edge_density,
+            "quadrant_entropy_min": round(min(q_ents), 2),
+            "empty_sky_risk": bool(top3_pct >= 35.0),
+        })
+        return out
+    return out
 
 
 def _analyze_frame_luma(path: str) -> dict:
@@ -356,6 +429,7 @@ def tool_verify_keyframes(args: dict) -> dict:
             detail = (" | " + "; ".join(early_errs[:5])) if early_errs else " (no console errors captured)"
             raise RuntimeError(f"Timed out waiting for window.__toonforgeReady === true.{detail}")
 
+        ws.call("Runtime.evaluate", {"expression": "window.__TOONFORGE_ACTIVE__ = true; true;", "returnByValue": True})
         val_eval = ws.call("Runtime.evaluate", {
             "expression": "typeof window.__validateScene === 'function' ? JSON.stringify(window.__validateScene()) : null",
             "returnByValue": True,
@@ -376,8 +450,22 @@ def tool_verify_keyframes(args: dict) -> dict:
             with open(out_png, "wb") as f:
                 f.write(base64.b64decode(shot["data"]))
             stats = _analyze_frame_luma(out_png)
+            density = _analyze_frame_density(out_png)
+            render_stats = None
+            try:
+                rs_raw = ws.call("Runtime.evaluate", {
+                    "expression": "typeof window.__getRenderStats === 'function' ? JSON.stringify(window.__getRenderStats()) : null",
+                    "returnByValue": True,
+                }).get("result", {}).get("value")
+                if rs_raw:
+                    render_stats = json.loads(rs_raw)
+            except Exception:
+                pass
             png_paths.append(out_png)
-            frames_info.append({"index": idx, "t_sec": t_sec, **stats})
+            f_entry = {"index": idx, "t_sec": t_sec, **stats, **density}
+            if render_stats:
+                f_entry["render_stats"] = render_stats
+            frames_info.append(f_entry)
 
         console_errors = []
         for ev in ws.events:
@@ -424,17 +512,35 @@ def tool_verify_keyframes(args: dict) -> dict:
             try:
                 has_ortho = ws.call("Runtime.evaluate", {"expression": "typeof window.__renderOrthoTopDown === 'function'", "returnByValue": True}).get("result", {}).get("value")
                 if has_ortho:
-                    ws.call("Runtime.evaluate", {"expression": "window.__renderOrthoTopDown(960, 960); true;", "returnByValue": True})
-                    shot_o = ws.call("Page.captureScreenshot", {"format": "png"})
+                    du_o = ws.call("Runtime.evaluate", {"expression": "window.__renderOrthoTopDown(960, 960)", "returnByValue": True}).get("result", {}).get("value")
                     out_o = os.path.join(qa_dir, "qa_topdown_ortho.png")
-                    with open(out_o, "wb") as f:
-                        f.write(base64.b64decode(shot_o["data"]))
+                    if isinstance(du_o, str) and du_o.startswith("data:image/"):
+                        with open(out_o, "wb") as f:
+                            f.write(base64.b64decode(du_o.split(",", 1)[1]))
+                    else:
+                        shot_o = ws.call("Page.captureScreenshot", {"format": "png"})
+                        with open(out_o, "wb") as f:
+                            f.write(base64.b64decode(shot_o["data"]))
                     qa_sheets["topdown_ortho"] = out_o
             except Exception:
                 pass
 
         blank_count = sum(1 for fi in frames_info if fi["blank"])
         dark_count = sum(1 for fi in frames_info if fi.get("underexposed"))
+        empty_sky_frames = sum(1 for fi in frames_info if fi.get("empty_sky_risk"))
+        valid_sky = [fi["top3_sky_flat_pct"] for fi in frames_info if fi.get("top3_sky_flat_pct", -1) >= 0]
+        valid_edge = [fi["sobel_edge_density"] for fi in frames_info if fi.get("sobel_edge_density", -1) >= 0]
+        valid_ent = [fi["quadrant_entropy_min"] for fi in frames_info if fi.get("quadrant_entropy_min", -1) >= 0]
+        max_calls = max((fi.get("render_stats", {}).get("calls", 0) for fi in frames_info), default=0)
+        density_summary = {
+            "empty_sky_frames": empty_sky_frames,
+            "avg_top3_sky_flat_pct": round(sum(valid_sky) / len(valid_sky), 1) if valid_sky else -1.0,
+            "max_top3_sky_flat_pct": max(valid_sky) if valid_sky else -1.0,
+            "avg_sobel_edge_density": round(sum(valid_edge) / len(valid_edge), 4) if valid_edge else -1.0,
+            "min_quadrant_entropy": min(valid_ent) if valid_ent else -1.0,
+            "max_draw_calls": max_calls,
+            "draw_call_warning": max_calls > 900,
+        }
         val_ok = True if scene_validation is None else bool(scene_validation.get("ok", True))
         out = {
             "ok": len(console_errors) == 0 and blank_count == 0 and dark_count == 0 and val_ok and not gpu_crash,
@@ -444,6 +550,7 @@ def tool_verify_keyframes(args: dict) -> dict:
             "underexposed_frames": dark_count,
             "scene_validation_ok": val_ok,
             "gpu_process_crashed": gpu_crash,
+            "density_summary": density_summary,
             "frames": frames_info,
             "console_errors": console_errors,
             "scene_validation": scene_validation,

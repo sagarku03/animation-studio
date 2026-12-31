@@ -11,6 +11,15 @@ import { createRoundedBox, enforceDielectricMatte } from './arch_kit.js';
 import { createProceduralVehicle } from './vehicles3d.js';
 import { createToonRampTexture, addPropInkOutline } from './fx_pro.js';
 import { buildFacetedRockGeo, buildGoldenFlower } from './procedural_pbr.js';
+import {
+  buildUnderstoryRing,
+  buildTerrainBerms,
+  buildWaterEdgeReedsAndLilies,
+  buildSecondaryMidwayKiosks,
+  buildSkylineSilhouettes,
+  buildOverheadSkyFill,
+  finalizeInstancedBounds,
+} from './density_kit.js';
 
 function seededRng(seed = 1200) {
   let s = seed >>> 0;
@@ -116,7 +125,7 @@ function buildRidgedMountainRing(THREE, radius, baseY, maxHeight, colorHex, snow
 }
 
 export function createVistaWorld(THREE, opts = {}) {
-  const { includeRingRoad = true, roadRadius = 54.0 } = opts || {};
+  const { includeRingRoad = true, roadRadius = 54.0, richMoat = true, extraExclusions = [] } = opts || {};
   const rng = seededRng(202612);
   const group = new THREE.Group();
   group.name = 'vista_360_world';
@@ -147,6 +156,7 @@ export function createVistaWorld(THREE, opts = {}) {
       dashIM.setMatrixAt(i, dObj.matrix);
     }
     dashIM.instanceMatrix.needsUpdate = true;
+    finalizeInstancedBounds(dashIM, 0.05);
     group.add(dashIM);
     // Radial paved walkways linking central plaza (r~21m) outward cleanly to ring road, avoiding lagoon & pirate ship!
     const walkM = matte('#cfc3b0', 'stone');
@@ -354,8 +364,9 @@ export function createVistaWorld(THREE, opts = {}) {
     cTmp.set(leafPal[(i + 1) % leafPal.length]); bCrown2.setColorAt(i, cTmp);
     cTmp.set(leafPal[(i + 2) % leafPal.length]); bCrown3.setColorAt(i, cTmp);
   }
-  for (const im of [pTrunk, pCone1, pCone2, bTrunk, bCrown, bCrown2, bCrown3]) im.instanceMatrix.needsUpdate = true;
-  for (const im of [bCrown, bCrown2, bCrown3]) if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  for (const im of [pTrunk, pCone1, pCone2, bTrunk, bCrown, bCrown2, bCrown3]) {
+    finalizeInstancedBounds(im, 0.25);
+  }
   group.add(pTrunk, pCone1, pCone2, bTrunk, bCrown, bCrown2, bCrown3);
 
   // 24 Detailed Pastel Town Houses encircling the park forest!
@@ -420,7 +431,98 @@ export function createVistaWorld(THREE, opts = {}) {
     ridgeCap.position.set(0, h + 2.3 + (i % 2) * 0.8, 0); hg.add(ridgeCap);
     hg.position.set(Math.cos(a) * rad, 0.0, Math.sin(a) * rad);
     hg.rotation.y = Math.atan2(-Math.cos(a), -Math.sin(a));
-    group.add(hg);
+    // THREE.LOD (#83): detailed facade up close, lightweight massing shell at >= 68m w/ hysteresis!
+    if (typeof THREE.LOD === 'function') {
+      const lod = new THREE.LOD();
+      lod.position.copy(hg.position);
+      lod.rotation.copy(hg.rotation);
+      hg.position.set(0, 0, 0);
+      hg.rotation.set(0, 0, 0);
+      const lowShell = new THREE.Group();
+      const lb = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), toon(houseCols[i % houseCols.length]));
+      lb.position.y = h * 0.5;
+      const lr = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, 2.4 + (i % 2) * 0.8, 4), toon(roofCols[i % roofCols.length]));
+      lr.position.y = h + 1.1; lr.rotation.y = Math.PI * 0.25;
+      lowShell.add(lb, lr);
+      lod.addLevel(hg, 0, 0.05);
+      lod.addLevel(lowShell, 68, 0.1);
+      group.add(lod);
+    } else {
+      group.add(hg);
+    }
+  }
+
+  // =========================================================================
+  // TIER 1.5 (v6.3.0): RICH MOAT FILL, REEDS/LILIES, BERMS, SKYLINE & 9:16 SKY FILL
+  // =========================================================================
+  let moatUnderstory = null;
+  let moatReeds = null;
+  let skyFill = null;
+  if (richMoat) {
+    const moatExcl = [
+      { kind: 'circle', x: 0, z: 0, r: 24.4 },             // Central plaza inside fence
+      { kind: 'circle', x: -28.0, z: -2.5, r: 12.6 },      // Boating lagoon + boulders + pier
+      { kind: 'circle', x: -19.5, z: -35.5, r: 11.2 },     // Pirate ship swing clearance
+      { kind: 'circle', x: -15.5, z: -15.5, r: 10.5 },     // Ferris wheel footprint
+      { kind: 'circle', x: 64.5, z: 12.0, r: 13.5 },       // Parking lot
+      { kind: 'rect', minX: 46, maxX: 64, minZ: 4, maxZ: 20 }, // Driveway apron
+      ...extraExclusions,
+    ];
+    // Radial walkways exclusion (approximate straight corridors)
+    moatUnderstory = buildUnderstoryRing(THREE, {
+      innerRadius: 25.0,
+      outerRadius: 48.0,
+      shrubClusters: 82,
+      saplingCount: 44,
+      flowerCount: 110,
+      exclusions: moatExcl,
+      seed: 6301,
+    });
+    group.add(moatUnderstory.group);
+
+    const kiosks = buildSecondaryMidwayKiosks(THREE, {
+      radius: 36.5,
+      count: 7,
+      exclusions: moatExcl,
+      seed: 6303,
+    });
+    group.add(kiosks.group);
+    // Keep terrain berms clear of secondary kiosk gravel pads (zero buried patios!)
+    const bermExcl = [...moatExcl];
+    kiosks.group.children.forEach((kg) => {
+      bermExcl.push({ kind: 'circle', x: kg.position.x, z: kg.position.z, r: 9.2 });
+    });
+
+    const berms = buildTerrainBerms(THREE, {
+      bermCount: 11,
+      innerRadius: 31.0,
+      outerRadius: 46.0,
+      exclusions: bermExcl,
+      seed: 6302,
+    });
+    group.add(berms.group);
+
+    moatReeds = buildWaterEdgeReedsAndLilies(THREE, {
+      radius: 9.25,
+      center: [-28.0, 0.04, -2.5],
+      reedCount: 48,
+      lilyCount: 18,
+      skipAngles: [[0, 0.42], [Math.PI * 1.88, Math.PI * 2.0]], // keep wooden pier clear!
+      seed: 6304,
+    });
+    group.add(moatReeds.group);
+
+    const skyline = buildSkylineSilhouettes(THREE, { radius: 88.0, seed: 6305 });
+    group.add(skyline.group);
+
+    skyFill = buildOverheadSkyFill(THREE, {
+      balloonCount: 8,
+      kiteCount: 7,
+      cloudCount: 18,
+      radius: 54.0,
+      seed: 6306,
+    });
+    group.add(skyFill.group);
   }
 
   // =========================================================================
@@ -438,6 +540,9 @@ export function createVistaWorld(THREE, opts = {}) {
     // Continuously swinging Pirate Ship!
     shipPivot.rotation.x = Math.sin(tSec * 1.15) * 0.72;
     lagWaterMat.uniforms.uTime.value = tSec;
+    if (moatUnderstory) moatUnderstory.update(tSec);
+    if (moatReeds) moatReeds.update(tSec);
+    if (skyFill) skyFill.update(tSec);
     // Archimedes multi-point bow/stern buoyancy pitch & roll (#383) + live wake positions!
     for (let i = 0; i < boats.length; i++) {
       const b = boats[i];

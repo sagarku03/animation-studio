@@ -620,6 +620,48 @@ def tool_audit_scene(args: dict) -> dict:
             "[RULE-049] API mismatch: createScratchedMetalMaps() returns `{ bumpMap, roughnessMap, normalMap }` (NO `.map` property — produces undefined texture warning!)."
         )
 
+    # --- v6.3.0 World Density, Batching, Anti-Tiling & 9:16 Empty-Sky QA Gates ([RULE-050]..[RULE-053]) ---
+    # [RULE-050] Outdoor moat/ground density (understory shrubs, terrain berms, decals, reeds/lilies)
+    if is_outdoor and dur_val >= 10.0 and "createVistaWorld" in js and not any(
+        k in js for k in ("density_kit", "buildUnderstoryRing", "buildTerrainBerms", "richMoat")
+    ):
+        warnings.append(
+            "[RULE-050] Empty moat/perimeter risk: outdoor vista lacks vendor/density_kit.js layers "
+            "(understory shrubs, terrain berms, secondary kiosks, reeds/lilies, ground decals)."
+        )
+
+    # [RULE-051] InstancedMesh frustum-culling bounding sphere safety (#89)
+    if "new THREE.InstancedMesh" in js and not any(
+        k in js for k in ("computeBoundingSphere", "finalizeInstancedBounds", "frustumCulled")
+    ):
+        warnings.append(
+            "[RULE-051] InstancedMesh culling bug risk: call `computeBoundingSphere()` (or `finalizeInstancedBounds()`) "
+            "after `setMatrixAt()`, or set `frustumCulled = false` for dynamically animated flocks/particles."
+        )
+
+    # [RULE-052] Anti-tiling & renderer.info.autoReset draw-call telemetry (#81, #88, #98)
+    if is_outdoor and dur_val >= 10.0 and not any(
+        k in js for k in ("applyMikkelsenHexTiling", "applyMacroMicroDetail", "macro_lawn_variation", "createMacroLawnPatchLayer")
+    ):
+        warnings.append(
+            "[RULE-052] Flat ground/tiling risk: apply macro/micro or stochastic hex anti-tiling "
+            "(`vendor/density_kit.js`: `applyMikkelsenHexTiling` / `applyMacroMicroDetail`)."
+        )
+    if "EffectComposer" in js and "autoReset" not in js and "measureSceneDensityStats" not in js:
+        warnings.append(
+            "[RULE-052] Draw-call telemetry trap: multi-pass EffectComposer resets `renderer.info` unless "
+            "`renderer.info.autoReset = false` (or use `measureSceneDensityStats()`)."
+        )
+
+    # [RULE-053] Tall 9:16 sky-fill & foreground repoussoir advisory (#26, #29, #30, #34)
+    if is_outdoor and dur_val >= 10.0 and not any(
+        k in js for k in ("buildOverheadSkyFill", "sky_weather", "createSkyAndCloudShadows", "buildRepoussoirFrame", "richMoat")
+    ):
+        warnings.append(
+            "[RULE-053] Tall 9:16 empty-sky risk: add physical 3D sky dressing (`buildOverheadSkyFill`: "
+            "kites/balloons/cloud ring) and optional `buildRepoussoirFrame()` corner framing (zero comic stickers!)."
+        )
+
     if strict_vram:
         for w in list(warnings):
             if w.startswith("[RULE-027] VRAM context-loss risk"):
