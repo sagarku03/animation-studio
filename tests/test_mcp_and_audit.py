@@ -832,7 +832,9 @@ const atStart = sampleBeatPose(1.01, tl);
 const settled = sampleBeatPose(1.9, tl);
 assert.ok(preAnt.squashY < 1.0, 'Expected anticipation squash dip before shock');
 assert.ok(atStart.pelvisY < settled.pelvisY + 0.15, 'Expected smooth blend at beat boundary (no hard snap)');
-assert.equal(sampleBeatPose(1.55, tl).expr, 'blink', 'Expected scheduled blink');
+const blinkBeat = sampleBeatPose(1.55, tl);
+assert.equal(blinkBeat.blinking, true, 'Expected scheduled blink flag');
+assert.equal(blinkBeat.expr, 'shock', 'Expected active expression preserved during non-destructive blink');
 const fakeChar = {
   pelvis: { position: { set(x,y,z){ this.x=x;this.y=y;this.z=z; } }, rotation: { set(){} } },
   torsoGrp: { rotation: { set(){} }, scale: { set(x,y,z){ this.x=x;this.y=y;this.z=z; } } },

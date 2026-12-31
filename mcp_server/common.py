@@ -44,6 +44,7 @@ CORE_3D_KIT_MODULES = (
     "char3d_interact.js",
     "char3d_mocap.js",
     "char3d_events.js",
+    "char3d_face_pack.js",
     "char3d_rig.js",
     "motion_fx.js",
     "scene_validator.js",

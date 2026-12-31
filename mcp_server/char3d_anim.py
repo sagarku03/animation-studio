@@ -14,8 +14,32 @@ import os
 import random
 
 VALID_POSES = {"idle", "proud", "walk", "run", "pickup", "shock", "hold_prop", "wave", "think"}
-VALID_EXPRS = {"proud", "skeptical", "deadpan", "happy", "shock", "angry", "teeth", "blink"}
-EXPR_ALIASES = {"focused": "deadpan", "surprised": "shock", "loving": "proud", "neutral": "deadpan"}
+VALID_EXPRS = {
+    "neutral", "proud", "happy", "laugh", "smug", "shy", "sad", "cry",
+    "angry", "furious", "shock", "scared", "worried", "skeptical", "deadpan",
+    "sleepy", "thinking", "loving", "teeth", "dizzy", "wink", "blink",
+}
+EXPR_ALIASES = {
+    "focused": "deadpan",
+    "calm": "neutral",
+    "surprised": "shock",
+    "excited": "happy",
+    "blush": "shy",
+    "embarrassed": "shy",
+    "love": "loving",
+    "crush": "loving",
+    "ko": "dizzy",
+    "confused": "thinking",
+    "grit": "teeth",
+    "panic": "scared",
+    "mad": "angry",
+    "rage": "furious",
+    "sob": "cry",
+    "giggle": "laugh",
+    "friendly": "neutral",
+    "curious": "skeptical",
+    "stride": "deadpan",
+}
 HIGH_ENERGY_POSES = {"shock", "pickup", "run", "wave"}
 
 

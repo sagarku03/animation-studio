@@ -464,7 +464,9 @@ export function sampleBeatPose(tSec, timeline, opts = {}) {
   const baseExpr = opts.expr || cur.expr || 'proud';
   return {
     ...state,
-    expr: blinking ? 'blink' : baseExpr,
+    expr: baseExpr,
+    blinking,
+    tSec,
     prop: cur.prop ?? opts.prop ?? null,
     beatId: cur.id || cur.pose,
   };
@@ -515,7 +517,23 @@ export function applyCharacterMotion(char, st) {
   if (char.tailR) char.tailR.rotation.x = st.tailXR ?? 0.08;
   if (char.scarfRearTail) char.scarfRearTail.rotation.x = -(st.tailX ?? 0.05);
 
-  if (st.expr && typeof char.setExpression === 'function') {
-    char.setExpression(st.expr);
+  if (char.face && typeof char.face.update === 'function') {
+    char.face.update(st.tSec ?? st.time ?? 0, {
+      expr: st.expr,
+      viseme: st.viseme,
+      visemeWeight: st.visemeWeight,
+      visemeTrack: st.visemeTrack,
+      faceTimeline: st.faceTimeline,
+      gaze: st.gaze,
+      gazeX: st.gazeX ?? undefined,
+      gazeY: st.gazeY ?? undefined,
+      blink: st.blinking ? 1.0 : (st.blink ?? undefined),
+      autoBlink: st.autoBlink,
+      fx: st.faceFx ?? st.fx,
+      duration: st.faceDuration,
+      overshoot: st.faceOvershoot,
+    });
+  } else if (st.expr && typeof char.setExpression === 'function') {
+    char.setExpression(st.blinking ? 'blink' : st.expr);
   }
 }

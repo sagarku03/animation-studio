@@ -1,5 +1,6 @@
 import * as THREE from './three.module.js';
 import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './char3d_anim.js';
+import { createFaceAnimator3D } from './char3d_face_pack.js';
 
 /**
  * Modular Zero-Box 3D Anime-Ink Toon Character Rig (`vendor/char3d_rig.js`)
@@ -11,7 +12,7 @@ import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './char3d_anim.
  *  - 3-zone velvet toon shading + baked inner AO + cool Fresnel rim + sheen
  *  - Sphere-hugging tilted headband (never clips forehead/brows!) + knot & tails
  *  - Graduated tightly-nested 4-finger curled plush fists + neat thumb
- *  - Curved 3D spherical UV vector face overlay (8 moods + natural auto-blink)
+ *  - Curved 3D spherical UV vector face overlay (22 animated expressions, smooth transitions, visemes, gaze, VFX)
  *  - Anti-skate walking biomechanics + idle + wave/proud/skeptical poses
  *
  * Safe defaults for Android WebView / ToonForge VRAM budgets:
@@ -285,128 +286,6 @@ function makePocketTex(tickHex = '#420622') {
   ctx.moveTo(58, 24); ctx.quadraticCurveTo(34, 118, 22, 206);
   ctx.moveTo(198, 24); ctx.quadraticCurveTo(222, 118, 234, 206);
   ctx.stroke();
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.needsUpdate = true;
-  return t;
-}
-
-function makeFaceTexture(expr = 'proud', inkHex = '#160434') {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.clearRect(0, 0, 512, 512);
-  ctx.strokeStyle = inkHex; ctx.fillStyle = inkHex;
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  const cx = 256, cy = 266;
-
-  const halfLid = (ex, ey, rx, ry, tilt = 0) => {
-    ctx.save(); ctx.translate(ex, ey); ctx.rotate(tilt);
-    ctx.beginPath(); ctx.moveTo(-rx, 0);
-    ctx.bezierCurveTo(-rx, ry * 1.18, rx, ry * 1.18, rx, 0);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 18;
-    ctx.beginPath(); ctx.moveTo(-rx * 1.12, 0); ctx.lineTo(rx * 1.12, 0); ctx.stroke();
-    ctx.restore();
-  };
-
-  if (expr === 'proud') {
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(cx - 122, cy - 66); ctx.quadraticCurveTo(cx - 76, cy - 98, cx - 26, cy - 72);
-    ctx.moveTo(cx + 26, cy - 72);  ctx.quadraticCurveTo(cx + 76, cy - 98, cx + 122, cy - 66);
-    ctx.stroke();
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.moveTo(cx - 124, cy - 10); ctx.quadraticCurveTo(cx - 76, cy + 18, cx - 24, cy - 12);
-    ctx.moveTo(cx + 24, cy - 12);  ctx.quadraticCurveTo(cx + 76, cy + 18, cx + 124, cy - 10);
-    ctx.stroke();
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.moveTo(cx - 54, cy + 56); ctx.quadraticCurveTo(cx, cy + 112, cx + 54, cy + 54);
-    ctx.stroke();
-  } else if (expr === 'skeptical') {
-    ctx.lineWidth = 20;
-    ctx.beginPath();
-    ctx.moveTo(cx - 120, cy - 52); ctx.lineTo(cx - 32, cy - 48);
-    ctx.moveTo(cx + 22, cy - 70);  ctx.quadraticCurveTo(cx + 76, cy - 116, cx + 122, cy - 60);
-    ctx.stroke();
-    halfLid(cx - 78, cy - 6, 44, 34, 0.06);
-    halfLid(cx + 74, cy - 4, 46, 34, -0.06);
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(cx - 34, cy + 78); ctx.quadraticCurveTo(cx - 2, cy + 62, cx + 32, cy + 80);
-    ctx.stroke();
-  } else if (expr === 'happy') {
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(cx - 120, cy - 74); ctx.quadraticCurveTo(cx - 76, cy - 104, cx - 28, cy - 76);
-    ctx.moveTo(cx + 28, cy - 76);  ctx.quadraticCurveTo(cx + 76, cy - 104, cx + 120, cy - 74);
-    ctx.stroke();
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.arc(cx - 74, cy + 10, 38, Math.PI * 1.12, Math.PI * 1.88);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx + 74, cy + 10, 38, Math.PI * 1.12, Math.PI * 1.88);
-    ctx.stroke();
-    ctx.fillStyle = '#4e1240'; ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.arc(cx, cy + 44, 52, 0.08, Math.PI - 0.08); ctx.closePath(); ctx.fill(); ctx.stroke();
-  } else if (expr === 'shock') {
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(cx - 120, cy - 92); ctx.quadraticCurveTo(cx - 74, cy - 122, cx - 28, cy - 92);
-    ctx.moveTo(cx + 28, cy - 92);  ctx.quadraticCurveTo(cx + 74, cy - 122, cx + 120, cy - 92);
-    ctx.stroke();
-    for (const ex of [cx - 74, cx + 74]) {
-      ctx.fillStyle = '#ffffff'; ctx.lineWidth = 14;
-      ctx.beginPath(); ctx.ellipse(ex, cy - 4, 42, 52, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = inkHex; ctx.beginPath(); ctx.arc(ex, cy - 2, 18, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.fillStyle = '#4e1240'; ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.ellipse(cx, cy + 84, 34, 44, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  } else if (expr === 'angry') {
-    ctx.lineWidth = 22;
-    ctx.beginPath();
-    ctx.moveTo(cx - 122, cy - 72); ctx.lineTo(cx - 32, cy - 38);
-    ctx.moveTo(cx + 32, cy - 38);  ctx.lineTo(cx + 122, cy - 72);
-    ctx.stroke();
-    halfLid(cx - 76, cy - 12, 42, 34, 0.22);
-    halfLid(cx + 76, cy - 12, 42, 34, -0.22);
-    ctx.lineWidth = 20;
-    ctx.beginPath(); ctx.moveTo(cx - 48, cy + 86); ctx.quadraticCurveTo(cx, cy + 52, cx + 48, cy + 86); ctx.stroke();
-  } else if (expr === 'teeth') {
-    ctx.lineWidth = 20;
-    ctx.beginPath();
-    ctx.moveTo(cx - 120, cy - 66); ctx.quadraticCurveTo(cx - 74, cy - 86, cx - 28, cy - 68);
-    ctx.moveTo(cx + 28, cy - 68);  ctx.quadraticCurveTo(cx + 74, cy - 86, cx + 120, cy - 68);
-    ctx.stroke();
-    halfLid(cx - 76, cy - 12, 44, 32, 0.05);
-    halfLid(cx + 76, cy - 12, 44, 32, -0.05);
-    ctx.fillStyle = '#ffffff'; ctx.lineWidth = 11;
-    ctx.beginPath(); ctx.roundRect(cx - 82, cy + 46, 164, 68, 28); ctx.fill(); ctx.stroke();
-    ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(cx - 80, cy + 80); ctx.lineTo(cx + 80, cy + 80);
-    for (const gx of [-52, -26, 0, 26, 52]) { ctx.moveTo(cx + gx, cy + 48); ctx.lineTo(cx + gx, cy + 112); }
-    ctx.stroke();
-  } else if (expr === 'blink') {
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(cx - 118, cy - 66); ctx.quadraticCurveTo(cx - 74, cy - 88, cx - 28, cy - 70);
-    ctx.moveTo(cx + 28, cy - 70);  ctx.quadraticCurveTo(cx + 74, cy - 88, cx + 118, cy - 66);
-    ctx.moveTo(cx - 118, cy - 8); ctx.lineTo(cx - 30, cy - 8);
-    ctx.moveTo(cx + 30, cy - 8);  ctx.lineTo(cx + 118, cy - 8);
-    ctx.moveTo(cx - 44, cy + 56); ctx.quadraticCurveTo(cx, cy + 86, cx + 44, cy + 54);
-    ctx.stroke();
-  } else {
-    ctx.lineWidth = 18;
-    ctx.beginPath();
-    ctx.moveTo(cx - 118, cy - 66); ctx.quadraticCurveTo(cx - 74, cy - 86, cx - 28, cy - 68);
-    ctx.moveTo(cx + 28, cy - 68);  ctx.quadraticCurveTo(cx + 74, cy - 86, cx + 118, cy - 68);
-    ctx.stroke();
-    halfLid(cx - 76, cy - 10, 42, 32, 0.02);
-    halfLid(cx + 76, cy - 10, 42, 32, -0.02);
-    ctx.lineWidth = 18;
-    ctx.beginPath(); ctx.moveTo(cx - 34, cy + 68); ctx.quadraticCurveTo(cx, cy + 84, cx + 34, cy + 66); ctx.stroke();
-  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.needsUpdate = true;
@@ -877,14 +756,20 @@ export function createToon3DCharacter(config = {}) {
   headGeo.scale(1.02, 0.97, 0.96);
   addWithInk(headCenter, headGeo, matHead, inkColor, 0.016);
 
-  const faceTexMap = {};
-  for (const mood of ['proud', 'skeptical', 'deadpan', 'happy', 'shock', 'angry', 'teeth', 'blink']) {
-    faceTexMap[mood] = makeFaceTexture(mood, inkColor);
-  }
+  // Single reusable 512x512 animated CanvasTexture (VRAM-safe on Android WebView / ToonForge)
+  const faceAnim = createFaceAnimator3D(THREE, {
+    initialExpr: expression,
+    inkHex: inkColor,
+    size: 512,
+    seed: config.faceSeed ?? config.seed ?? 1,
+    transitionDur: config.faceTransitionDur ?? 0.22,
+    overshoot: config.faceOvershoot ?? 0.28,
+    blinkPeriod: config.blinkPeriod ?? 3.25,
+  });
   // phi = PI/2 faces +Z straight forward in Three.js SphereGeometry (NO rotateY!)
   const fpGeo = new THREE.SphereGeometry(0.341, 28, 22, Math.PI * 0.24, Math.PI * 0.52, Math.PI * 0.28, Math.PI * 0.46);
   fpGeo.scale(1.02, 0.97, 0.96);
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceTexMap[expression] || faceTexMap.proud, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceAnim.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
   headCenter.add(new THREE.Mesh(fpGeo, faceMat));
 
   if (hasEars) buildRoundedEars(headCenter, matHead, inkColor);
@@ -919,22 +804,36 @@ export function createToon3DCharacter(config = {}) {
   const legR = makeLeg(-1, shoeRightAccent);
   const legL = makeLeg( 1, shoeLeftAccent);
 
-  let activeExpr = expression;
-  function setExpression(expr) {
-    const target = faceTexMap[expr] ? expr : 'proud';
-    if (target !== activeExpr) {
-      activeExpr = target;
-      faceMat.map = faceTexMap[target];
-      faceMat.needsUpdate = true;
-    }
+  function setExpression(expr, opts = {}) {
+    return faceAnim.setExpression(expr, opts);
   }
 
-  const rig = { root, pelvis, torsoGrp, headPivot, armL, armR, legL, legR, tailL, tailR, scarfRearTail, setExpression, update };
+  function setFaceState(tSec, opts = {}) {
+    return faceAnim.update(tSec, opts);
+  }
+
+  const rig = { root, pelvis, torsoGrp, headPivot, armL, armR, legL, legR, tailL, tailR, scarfRearTail, face: faceAnim, setExpression, setFaceState, update };
 
   function update(t, opts = {}) {
-    const { speed = 0.62, dist = null, expr = expression, mode = 'walk' } = typeof opts === 'number'
-      ? { speed: opts, dist: null, expr: expression, mode: 'walk' }
-      : opts;
+    const isNum = typeof opts === 'number';
+    const {
+      speed = 0.62,
+      dist = null,
+      expr = expression,
+      mode = 'walk',
+      viseme = null,
+      visemeWeight = 1.0,
+      visemeTrack = null,
+      faceTimeline = null,
+      gaze = null,
+      gazeX = null,
+      gazeY = null,
+      blink = null,
+      autoBlink = true,
+      fx = null,
+      faceDuration = undefined,
+      faceOvershoot = undefined,
+    } = isNum ? { speed: opts, dist: null, expr: expression, mode: 'walk' } : opts;
     let state;
     if ((mode === 'walk' || mode === 'run') && (speed > 0.01 || (dist !== null && dist !== undefined))) {
       state = evaluateGait(t, { dist, speed, isRun: mode === 'run' || speed > 1.15 });
@@ -952,8 +851,20 @@ export function createToon3DCharacter(config = {}) {
         squashY: 1.0 + br * 0.008,
       };
     }
-    const bt = ((t % 3.4) + 3.4) % 3.4;
-    state.expr = (bt > 3.22 && bt < 3.35) ? 'blink' : expr;
+    state.expr = expr;
+    state.tSec = t;
+    state.viseme = viseme;
+    state.visemeWeight = visemeWeight;
+    state.visemeTrack = visemeTrack;
+    state.faceTimeline = faceTimeline;
+    state.gaze = gaze;
+    state.gazeX = gazeX;
+    state.gazeY = gazeY;
+    state.blink = blink;
+    state.autoBlink = autoBlink;
+    state.faceFx = fx;
+    state.faceDuration = faceDuration;
+    state.faceOvershoot = faceOvershoot;
     applyCharacterMotion(rig, state);
   }
 
