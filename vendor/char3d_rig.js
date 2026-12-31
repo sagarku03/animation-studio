@@ -85,8 +85,7 @@ export function getSharedInkMaterial(inkHex = '#160434', thickness = 0.014) {
     fragmentShader: `
       uniform vec3 uInkColor;
       void main() {
-        // Three.js r170 Color already converts hex -> linear; never double-gamma pow(..., 2.2)!
-        gl_FragColor = vec4(max(uInkColor, vec3(0.0)) * 0.72, 1.0);
+        gl_FragColor = vec4(pow(max(uInkColor, vec3(0.0)), vec3(2.2)) * 0.45, 1.0);
       }
     `,
   });
@@ -184,8 +183,7 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
       varying vec2 vUv;
       varying float vLocalY;
 
-      // Three.js r170 uniforms (uLit/uMid/uShd/uRimCol) are ALREADY linear — skip double-gamma pow(..., 2.2)!
-      vec3 toLin(vec3 c) { return max(c, vec3(0.0)); }
+      vec3 toLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 
       void main() {
         vec3 N = normalize(vWNorm);

@@ -1015,19 +1015,18 @@ const dStreaks = createSpeedStreaks(THREE, { count: 4, dir: [0, 1, 0] });
 dStreaks.update(0.2, false);
 assert.equal(dStreaks.group.visible, false);
 
-// 5. cinema_post.js & world_enclosure.js: AgX night presets & no peach fog on cool moods
-assert.ok(COLOR_SCRIPTS.night_noir && COLOR_SCRIPTS.blue_hour && COLOR_SCRIPTS.night_noir.toneMapping === 'agx');
+// 5. cinema_post.js & world_enclosure.js: locked v3.8.0 ACESFilmic look & rich presets (user-approved restore)
+assert.ok(COLOR_SCRIPTS.warm_morning && COLOR_SCRIPTS.golden_hour && COLOR_SCRIPTS.cool_mystery);
 const postSrc = fs.readFileSync('./vendor/cinema_post.js', 'utf8');
-assert.ok(postSrc.includes('AgXInsetMatrix') && !postSrc.includes('uShadowTint / max(0.25'), 'cinema_post.js must use AgX and remove legacy shadow divide bug');
-assert.ok(LIGHT_RIG_PRESETS.night && LIGHT_RIG_PRESETS.night_noir && SKY_MOODS.night && SKY_MOODS.cool_dusk);
-assert.ok(LIGHT_RIG_PRESETS.cool_mystery.skyMood === 'cool_dusk' && LIGHT_RIG_PRESETS.blue_hour.skyMood === 'cool_dusk');
+assert.ok(postSrc.includes('acesFilm') && postSrc.includes('splitTone'), 'cinema_post.js must keep v3.8.0 ACESFilmic splitTone look');
+assert.ok(LIGHT_RIG_PRESETS.warm_morning && LIGHT_RIG_PRESETS.golden_hour && SKY_MOODS.morning && SKY_MOODS.golden && SKY_MOODS.night);
 assert.ok(SKY_MOODS[LIGHT_RIG_PRESETS.cool_mystery.skyMood].horizon !== SKY_MOODS[LIGHT_RIG_PRESETS.golden_hour.skyMood].horizon);
 
 // 6. vehicles3d.js, char3d_rig.js, char3d_anim.js (clap!), char3d_interact.js (table!), world_prefabs.js gable pediment
 const suv = createProceduralVehicle(THREE, { bodyType: 'suv', paintColor: '#335577' });
 assert.ok(suv.group.children.length >= 4 && suv.wheels.length === 4, 'Expected SUV procedural build with 4 wheels');
 assert.ok(suv.group.getObjectByName('brake_caliper') || fs.readFileSync('./vendor/vehicles3d.js', 'utf8').includes('caliper'), 'Expected detached brake calipers');
-assert.ok(!rigSrc.includes('pow(max(col, vec3(0.0)), vec3(2.2))') && !rigSrc.includes('pow(col, vec3(2.2))'), 'char3d_rig.js must not double-gamma pow(..., 2.2)');
+assert.ok(rigSrc.includes('pow(max(c, vec3(0.0)), vec3(2.2))') && rigSrc.includes('* 0.45'), 'char3d_rig.js must keep rich v3.8.0 toon contrast & deep ink');
 const clap0 = computeRigEffectors(sampleBeatPose(0.0, [{ id: 'c', t_start: 0, t_end: 2, pose: 'clap' }]), [0, 0, 0], 0, 1.0);
 const clapPeak = computeRigEffectors(sampleBeatPose((Math.PI * 0.5) / 10.5, [{ id: 'c', t_start: 0, t_end: 2, pose: 'clap' }]), [0, 0, 0], 0, 1.0);
 const d0 = Math.hypot(clap0.handL[0] - clap0.handR[0], clap0.handL[1] - clap0.handR[1], clap0.handL[2] - clap0.handR[2]);

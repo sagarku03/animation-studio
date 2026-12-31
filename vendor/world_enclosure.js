@@ -1,18 +1,17 @@
-// Animation Studio — Zero-Void 3-Ring World Enclosure & Horizon System (v2.0)
+// Animation Studio — Zero-Void 3-Ring World Enclosure & Horizon System
 // Pure zero-dependency ES module (story-agnostic).
-// Upgraded from 2,947-source audit:
-//   - Added true 'night' / 'night_noir' / 'cool_dusk' presets (fixes peach fog bug & warm_morning fallback!)
-//   - Added sky.followCameraXZ(cam), sky.setTime(tSec), and optional PMREMGenerator scene.environment IBL
-//   - Periodic seamless horizon silhouettes (fixes vertical wrap seam on mountains/hills/rooftops)
-//   - Texel-snapped updateShadowFollow() preventing shadow-edge crawl on moving cameras
+// Eliminates empty digital voids behind houses, streets, or characters from every camera angle:
+//   1. Atmospheric gradient Sky Dome shader with sun glow & drift-free soft clouds
+//   2. Horizon-matched Exponential Distance Fog (FogExp2)
+//   3. Camera-XZ-tracking 360° Perimeter Silhouette Ring (city skyline / rooftops / hills / trees)
+//   4. Single-draw-call InstancedMesh annular scatter ring with corridor clearances
 
 export const SKY_MOODS = {
-  morning:   { zenith: '#3f7ec8', mid: '#88bde8', horizon: '#fce0b5', sun: '#fff4cc' },
-  noon:      { zenith: '#2c6fc4', mid: '#78b4eb', horizon: '#dcebf7', sun: '#ffffff' },
-  golden:    { zenith: '#355c99', mid: '#e08b67', horizon: '#ffd08f', sun: '#fff0be' },
-  dusk:      { zenith: '#1b2852', mid: '#6e4e7e', horizon: '#e6936f', sun: '#ffc280' },
-  cool_dusk: { zenith: '#12203d', mid: '#29436b', horizon: '#52739c', sun: '#d4e6ff' },
-  night:     { zenith: '#0a142b', mid: '#182b52', horizon: '#334d7a', sun: '#dbe8ff' },
+  morning: { zenith: '#3f7ec8', mid: '#88bde8', horizon: '#fce0b5', sun: '#fff4cc' },
+  noon:    { zenith: '#2c6fc4', mid: '#78b4eb', horizon: '#dcebf7', sun: '#ffffff' },
+  golden:  { zenith: '#355c99', mid: '#e08b67', horizon: '#ffd08f', sun: '#fff0be' },
+  dusk:    { zenith: '#1b2852', mid: '#6e4e7e', horizon: '#e6936f', sun: '#ffc280' },
+  night:   { zenith: '#090e21', mid: '#142042', horizon: '#2a3d66', sun: '#d4e2ff' },
 };
 
 function makeSeededRng(seed = 1337) {
@@ -25,7 +24,7 @@ function makeSeededRng(seed = 1337) {
 
 export function createAtmosphericSkyDome(THREE, opts = {}) {
   const {
-    radius = 215,
+    radius = 210,
     mood = 'morning',
     sunDir = [0.55, 0.28, -0.78],
     rayMarchedClouds = true,
@@ -45,7 +44,6 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
       uSunDir: { value: dir },
       uTime: { value: 0 },
       uVolumetric: { value: rayMarchedClouds ? 1.0 : 0.0 },
-      uApplySrgbFallback: { value: opts.directCanvas ? 1.0 : 0.0 },
     },
     vertexShader: `
       varying vec3 vWorldDir;
@@ -63,7 +61,6 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
       uniform vec3 uSunDir;
       uniform float uTime;
       uniform float uVolumetric;
-      uniform float uApplySrgbFallback;
       varying vec3 vWorldDir;
 
       float hash31(vec3 p) {
@@ -117,9 +114,10 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
         col += uSunColor * pow(mu, 22.0) * 0.36;
         col += uSunColor * pow(mu, 320.0) * 0.95;
 
+        // Jittered 8-step 3D Volumetric Ray-Marched Cloud Slab (y = 20..68) with Beer-Lambert sun self-shadowing
         if (uVolumetric > 0.5 && d.y > 0.04) {
-          float tMin = 20.0 / max(d.y, 0.055);
-          float tMax = 68.0 / max(d.y, 0.055);
+          float tMin = 20.0 / max(d.y, 0.045);
+          float tMax = 68.0 / max(d.y, 0.045);
           float stepLen = (tMax - tMin) / 8.0;
           float jitter = hash31(d * 191.3) * 0.65;
           float trans = 1.0;
@@ -141,11 +139,8 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
               if (trans < 0.03) break;
             }
           }
-          float horizonFade = smoothstep(0.05, 0.20, d.y) * (1.0 - smoothstep(0.84, 0.99, d.y));
+          float horizonFade = smoothstep(0.04, 0.18, d.y) * (1.0 - smoothstep(0.84, 0.99, d.y));
           col = mix(col, cloudAcc + col * trans, horizonFade);
-        }
-        if (uApplySrgbFallback > 0.5) {
-          col = mix(col * 12.92, 1.055 * pow(max(col, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), col));
         }
         gl_FragColor = vec4(col, 1.0);
       }
@@ -164,17 +159,7 @@ export function createAtmosphericSkyDome(THREE, opts = {}) {
     return p.horizon;
   }
 
-  function setTime(tSec) {
-    mat.uniforms.uTime.value = Number(tSec) || 0;
-  }
-
-  function followCameraXZ(camera) {
-    if (!camera) return;
-    mesh.position.x = camera.position.x;
-    mesh.position.z = camera.position.z;
-  }
-
-  return { mesh, material: mat, horizonColor: pal.horizon, setMood, setTime, followCameraXZ };
+  return { mesh, material: mat, horizonColor: pal.horizon, setMood };
 }
 
 export const LIGHT_RIG_PRESETS = {
@@ -187,8 +172,6 @@ export const LIGHT_RIG_PRESETS = {
     sunIntensity: 2.35,
     sunDir: [-0.46, 0.62, 0.64],
     fogDensity: 0.0072,
-    rimColor: '#c9e0ff',
-    rimIntensity: 0.35,
   },
   daylight: {
     skyMood: 'noon',
@@ -199,8 +182,6 @@ export const LIGHT_RIG_PRESETS = {
     sunIntensity: 2.55,
     sunDir: [-0.36, 0.78, 0.51],
     fogDensity: 0.0058,
-    rimColor: '#d9ecff',
-    rimIntensity: 0.25,
   },
   golden_hour: {
     skyMood: 'golden',
@@ -211,56 +192,26 @@ export const LIGHT_RIG_PRESETS = {
     sunIntensity: 2.65,
     sunDir: [-0.72, 0.34, 0.60],
     fogDensity: 0.0078,
-    rimColor: '#ffcb8c',
-    rimIntensity: 0.45,
   },
   cool_mystery: {
-    skyMood: 'cool_dusk',
-    skyColor: '#8fb0db',
-    groundColor: '#4f5a70',
-    hemiIntensity: 0.88,
-    sunColor: '#d9e7ff',
+    skyMood: 'dusk',
+    skyColor: '#9db4d8',
+    groundColor: '#4c5263',
+    hemiIntensity: 0.72,
+    sunColor: '#d9e4ff',
     sunIntensity: 1.95,
     sunDir: [-0.48, 0.56, 0.67],
-    fogDensity: 0.0082,
-    rimColor: '#99c4ff',
-    rimIntensity: 0.65,
+    fogDensity: 0.0085,
   },
   blue_hour: {
-    skyMood: 'cool_dusk',
-    skyColor: '#7898cf',
-    groundColor: '#424d66',
-    hemiIntensity: 0.82,
-    sunColor: '#c2d7ff',
-    sunIntensity: 1.65,
+    skyMood: 'dusk',
+    skyColor: '#6d8ac2',
+    groundColor: '#363d52',
+    hemiIntensity: 0.65,
+    sunColor: '#b9ceff',
+    sunIntensity: 1.45,
     sunDir: [-0.55, 0.42, 0.72],
-    fogDensity: 0.0086,
-    rimColor: '#ffd194', // Warm practical bounce contrast vs cyan blue hour
-    rimIntensity: 0.70,
-  },
-  night: {
-    skyMood: 'night',
-    skyColor: '#6f92cc',
-    groundColor: '#3a4661',
-    hemiIntensity: 0.78,
-    sunColor: '#c4d9ff',
-    sunIntensity: 1.55,
-    sunDir: [-0.42, 0.58, 0.69],
-    fogDensity: 0.0090,
-    rimColor: '#ffd294', // 2700K streetlamp separation rim (fixes night darkness!)
-    rimIntensity: 0.85,
-  },
-  night_noir: {
-    skyMood: 'night',
-    skyColor: '#7c9ed4',
-    groundColor: '#424d66',
-    hemiIntensity: 0.86,
-    sunColor: '#d6e5ff',
-    sunIntensity: 1.75,
-    sunDir: [-0.50, 0.52, 0.69],
-    fogDensity: 0.0088,
-    rimColor: '#ffcf88',
-    rimIntensity: 0.95,
+    fogDensity: 0.0092,
   },
   sunset_warm: {
     skyMood: 'golden',
@@ -271,8 +222,6 @@ export const LIGHT_RIG_PRESETS = {
     sunIntensity: 2.55,
     sunDir: [-0.78, 0.26, 0.57],
     fogDensity: 0.0082,
-    rimColor: '#ffd9b0',
-    rimIntensity: 0.50,
   },
 };
 
@@ -282,8 +231,8 @@ export function applyMatchedHorizonFog(THREE, scene, horizonHex, density = 0.008
 }
 
 /**
- * Shared locked lighting + sky + horizon-fog + optional PMREM IBL rig across ALL locations in the same time-of-day.
- * Eliminates cut-to-cut brightness/tint jumps and gives metallic PBR surfaces real sky reflections.
+ * Shared locked lighting + sky + horizon-fog rig across ALL locations in the same time-of-day.
+ * Eliminates cut-to-cut brightness/tint jumps between rooms and outdoor worlds.
  */
 export function createUnifiedLightRig(THREE, scene, mood = 'warm_morning', opts = {}) {
   const p = LIGHT_RIG_PRESETS[mood] || LIGHT_RIG_PRESETS.warm_morning;
@@ -295,8 +244,6 @@ export function createUnifiedLightRig(THREE, scene, mood = 'warm_morning', opts 
     rayMarchedClouds = true,
     fogDensity = p.fogDensity,
     shadowMapSize = 2048,
-    renderer = null, // Pass renderer to auto-bake PMREM sky environment IBL!
-    includeRim = mood === 'night' || mood === 'night_noir' || mood === 'blue_hour' || mood === 'cool_mystery',
   } = opts;
   const sDir = new THREE.Vector3(...(opts.sunDir || p.sunDir)).normalize();
   let sky = null;
@@ -324,61 +271,13 @@ export function createUnifiedLightRig(THREE, scene, mood = 'warm_morning', opts 
   sun.shadow.camera.near = 1.0;
   sun.shadow.camera.far = Math.max(70, sunDist * 2.6);
   scene.add(sun);
-  scene.add(sun.target);
-
-  let rim = null;
-  if (includeRim) {
-    rim = new THREE.DirectionalLight(p.rimColor || '#ffd9a8', p.rimIntensity || 0.65);
-    rim.position.copy(sDir).multiplyScalar(-sunDist * 0.85);
-    rim.position.y = Math.max(6, sunDist * 0.42);
-    scene.add(rim);
-  }
-
-  let envRT = null;
-  if (renderer && THREE.PMREMGenerator) {
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const envScene = new THREE.Scene();
-      const envSky = createAtmosphericSkyDome(THREE, { mood: p.skyMood, sunDir: [sDir.x, sDir.y, sDir.z], rayMarchedClouds: false });
-      envScene.add(envSky.mesh);
-      // Warm ground bounce disc inside PMREM prevents dark metallic undersides
-      const bounceDisc = new THREE.Mesh(
-        new THREE.CircleGeometry(180, 24),
-        new THREE.MeshBasicMaterial({ color: p.groundColor })
-      );
-      bounceDisc.rotation.x = -Math.PI * 0.5;
-      bounceDisc.position.y = -4;
-      envScene.add(bounceDisc);
-      envRT = pmrem.fromScene(envScene, 0.04, 0.1, 300);
-      scene.environment = envRT.texture;
-      envSky.mesh.geometry.dispose();
-      envSky.material.dispose();
-      bounceDisc.geometry.dispose();
-      bounceDisc.material.dispose();
-      pmrem.dispose();
-    } catch (_) {
-      // Optional IBL fallback if WebGL environment lacks PMREM support
-    }
-  }
-
-  // Texel-snapped dynamic shadow frustum follow (eliminates shadow edge shimmer as camera moves!)
-  function updateShadowFollow(targetPos) {
-    const tx = targetPos.isVector3 ? targetPos.x : targetPos[0];
-    const ty = targetPos.isVector3 ? targetPos.y : targetPos[1];
-    const tz = targetPos.isVector3 ? targetPos.z : targetPos[2];
-    const texelWorld = (span * 2.0) / Math.max(64, shadowMapSize);
-    const sx = Math.round(tx / texelWorld) * texelWorld;
-    const sz = Math.round(tz / texelWorld) * texelWorld;
-    sun.target.position.set(sx, ty, sz);
-    sun.position.set(sx + sDir.x * sunDist, ty + sDir.y * sunDist, sz + sDir.z * sunDist);
-    sun.target.updateMatrixWorld();
-  }
-
-  return { hemi, sun, rim, sky, horizonColor, preset: p, envRT, updateShadowFollow };
+  return { hemi, sun, sky, horizonColor, preset: p };
 }
 
 /**
- * Generates a seamless 360° panoramic multi-depth silhouette ring with periodic harmonics (zero wrap seam!).
+ * Generates a seamless 360° panoramic multi-depth silhouette ring that prevents exposed flat horizon voids.
+ * Preset types: 'city_skyline' | 'suburban_rooftops' | 'hills_trees' | 'mountains'
+ * Draws 2 atmospheric depth bands + rooftop water tanks/spires/windows so silhouettes never read as flat rectangles.
  */
 export function createHorizonSilhouetteRing(THREE, opts = {}) {
   const {
@@ -400,24 +299,24 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
   const farColHex = farTintColor || '#' + baseCol.clone().lerp(new THREE.Color('#dce6f2'), 0.42).getHexString();
   const trimColHex = '#' + baseCol.clone().multiplyScalar(0.84).getHexString();
   const winHex = windowGlowColor || '#' + baseCol.clone().lerp(new THREE.Color('#ffe9bc'), 0.65).getHexString();
-  const TWO_PI_OVER_W = (Math.PI * 2) / 1024;
 
   function drawCityLayer(col, minH, maxH, drawDetails) {
     ctx.fillStyle = col;
     let x = 0;
     while (x < 1024) {
-      const bw = Math.min(1024 - x, 22 + Math.floor(rng() * 44));
-      if (bw < 10) break;
+      const bw = 22 + Math.floor(rng() * 44);
       const bh = minH + Math.floor(rng() * (maxH - minH));
       const top = 256 - bh;
-      ctx.fillRect(x, top, Math.max(4, bw - 2), bh);
+      ctx.fillRect(x, top, bw - 2, bh);
+      // Varied stepped setbacks, sloped penthouses, antennas & rooftop water tanks
       const roofRoll = rng();
-      if (roofRoll > 0.72 && bw > 20) {
+      if (roofRoll > 0.72) {
         ctx.fillRect(x + bw * 0.18, top - 14, bw * 0.64, 14);
         ctx.fillRect(x + bw * 0.47, top - 34, 2, 20);
-      } else if (roofRoll > 0.46 && bw > 18) {
+      } else if (roofRoll > 0.46) {
+        // Rooftop water tank / AC bulkhead silhouette
         ctx.fillRect(x + bw * 0.25, top - 10, bw * 0.32, 10);
-      } else if (roofRoll > 0.26 && bw > 16) {
+      } else if (roofRoll > 0.26) {
         ctx.beginPath();
         ctx.moveTo(x, top);
         ctx.lineTo(x + bw * 0.5, top - 12);
@@ -441,16 +340,17 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
   }
 
   if (preset === 'city_skyline') {
+    // Far hazy skyline plane
     drawCityLayer(farColHex, 78, 178, false);
+    // Closer darker detailed mid-skyline with subtle tiny window grid
     drawCityLayer(tintColor, 42, 128, true);
   } else if (preset === 'suburban_rooftops') {
-    // Integer-multiple periodic frequencies guarantee x=0 matches x=1024 seamlessly!
+    // Distant rolling hills band behind rooftops
     ctx.fillStyle = farColHex;
     ctx.beginPath();
     ctx.moveTo(0, 256);
-    for (let x = 0; x <= 1024; x += 16) {
-      const a = x * TWO_PI_OVER_W;
-      ctx.lineTo(x, 152 - Math.sin(a * 2) * 24 - Math.cos(a * 5) * 14);
+    for (let x = 0; x <= 1024; x += 24) {
+      ctx.lineTo(x, 152 - Math.sin(x * 0.015) * 24 - Math.cos(x * 0.041) * 14);
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
 
@@ -458,23 +358,25 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
     while (x < 1024) {
       ctx.fillStyle = tintColor;
       if (rng() > 0.38) {
-        const bw = Math.min(1024 - x, 34 + Math.floor(rng() * 34));
-        if (bw < 18) break;
+        const bw = 34 + Math.floor(rng() * 34);
         const bh = 40 + Math.floor(rng() * 36);
         const top = 256 - bh;
         ctx.fillRect(x, top, bw, bh);
-        if (rng() > 0.5 && bw > 26) ctx.fillRect(x + bw * 0.7, top - 24, 6, 20);
+        // Chimney + pitched roof overhang
+        if (rng() > 0.5) ctx.fillRect(x + bw * 0.7, top - 24, 6, 20);
         ctx.fillStyle = trimColHex;
         ctx.beginPath();
-        ctx.moveTo(x - 3, top);
+        ctx.moveTo(x - 4, top);
         ctx.lineTo(x + bw * 0.5, top - 16 - rng() * 14);
-        ctx.lineTo(x + bw + 3, top);
+        ctx.lineTo(x + bw + 4, top);
         ctx.closePath(); ctx.fill();
+        // Distant sunlit/warm tiny windows
         ctx.fillStyle = winHex;
         ctx.fillRect(x + 8, top + 12, 6, 8);
         if (bw > 44) ctx.fillRect(x + bw - 16, top + 12, 6, 8);
-        x += bw + 6 + Math.floor(rng() * 12);
+        x += bw + 6 + Math.floor(rng() * 14);
       } else {
+        // Multi-puff rounded tree cluster (never one lonely circle)
         const base = 256 - 26;
         for (let p = 0; p < 3; p++) {
           const r = 16 + rng() * 18;
@@ -487,33 +389,31 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
       }
     }
   } else if (preset === 'mountains') {
-    const p1 = rng() * Math.PI * 2, p2 = rng() * Math.PI * 2;
+    // Far ridge
     ctx.fillStyle = farColHex;
     ctx.beginPath();
     ctx.moveTo(0, 256);
-    for (let x = 0; x <= 1024; x += 16) {
-      const a = x * TWO_PI_OVER_W;
-      const n = Math.sin(a * 2 + p1) * 58 + Math.sin(a * 5 + 0.7) * 26 + Math.cos(a * 11) * 9;
+    for (let x = 0; x <= 1024; x += 24) {
+      const n = Math.sin(x * 0.011 + 0.8) * 62 + Math.sin(x * 0.029) * 28 + (rng() - 0.5) * 10;
       ctx.lineTo(x, 128 - Math.abs(n));
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
-
+    // Near darker ridge
     ctx.fillStyle = tintColor;
     ctx.beginPath();
     ctx.moveTo(0, 256);
-    for (let x = 0; x <= 1024; x += 16) {
-      const a = x * TWO_PI_OVER_W;
-      const n = Math.sin(a * 3 + p2) * 42 + Math.sin(a * 7 + 1.4) * 20 + Math.sin(a * 13) * 8;
+    for (let x = 0; x <= 1024; x += 24) {
+      const n = Math.sin(x * 0.016) * 44 + Math.sin(x * 0.037 + 1.4) * 22 + (rng() - 0.5) * 12;
       ctx.lineTo(x, 174 - Math.abs(n));
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
   } else {
+    // 'hills_trees' multi-layer rolling hills + tree crown tufts
     ctx.fillStyle = farColHex;
     ctx.beginPath();
     ctx.moveTo(0, 256);
     for (let x = 0; x <= 1024; x += 16) {
-      const a = x * TWO_PI_OVER_W;
-      ctx.lineTo(x, 148 - Math.sin(a * 2 + 1.2) * 32 - Math.abs(Math.sin(a * 8)) * 14);
+      ctx.lineTo(x, 148 - Math.sin(x * 0.014 + 1.2) * 32 - Math.abs(Math.sin(x * 0.05)) * 14);
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
 
@@ -521,8 +421,7 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
     ctx.beginPath();
     ctx.moveTo(0, 256);
     for (let x = 0; x <= 1024; x += 16) {
-      const a = x * TWO_PI_OVER_W;
-      ctx.lineTo(x, 186 - Math.sin(a * 3) * 26 - Math.abs(Math.sin(a * 11 + 0.5)) * 22);
+      ctx.lineTo(x, 186 - Math.sin(x * 0.018) * 26 - Math.abs(Math.sin(x * 0.07 + 0.5)) * 22);
     }
     ctx.lineTo(1024, 256); ctx.closePath(); ctx.fill();
   }
@@ -553,6 +452,10 @@ export function createHorizonSilhouetteRing(THREE, opts = {}) {
   return { mesh, material: mat, followCameraXZ };
 }
 
+/**
+ * Single-draw-call GPU InstancedMesh annular scatter ring around the hero action zone.
+ * Keeps background rich with zero draw-call bloat on mobile WebViews.
+ */
 export function scatterInstancedRing(THREE, opts = {}) {
   const {
     geometry,
@@ -563,7 +466,7 @@ export function scatterInstancedRing(THREE, opts = {}) {
     baseY = 0,
     scaleRange = [0.85, 1.35],
     seed = 9001,
-    skipFn = null,
+    skipFn = null, // optional (x, z) => boolean to leave roads/portals clear
   } = opts;
 
   const rng = makeSeededRng(seed);
