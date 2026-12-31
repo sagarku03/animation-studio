@@ -524,10 +524,14 @@ def tool_audit_scene(args: dict) -> dict:
             "[RULE-036] Hollow-seating check: seated actor detected without explicit seat/cockpit geometry separation — never bury thighs/knees/shoes inside a closed primitive hull!"
         )
 
-    # [RULE-037] 360° 3-tier aerial vista horizon density
+    # [RULE-037] 360° 3-tier aerial vista horizon density + overhead canopy/living life
     if is_outdoor and re.search(r"camera\.position\.y\s*=\s*(?:[8-9]|[1-9]\d)", js) and not any(k in js for k in ("vista_world", "createVistaWorld", "sky_weather", "createSkyDome")):
         warnings.append(
             "[RULE-037] 360° vista gap: high outdoor camera (y >= 8m) without vendor/vista_world.js / vendor/sky_weather.js 3-tier horizon enclosure."
+        )
+    if is_outdoor and "createVistaWorld" in js and not any(k in js for k in ("pro_polish", "world_life", "festoon", "bunting", "soaringBirds", "includeRingRoad")):
+        warnings.append(
+            "[RULE-037] Sparse outdoor plaza risk: createVistaWorld() used without overhead canopy / living world props (vendor/pro_polish.js or vendor/world_life.js) — sky & plaza may read empty!"
         )
 
     # [RULE-038] PERMANENT HARD BAN on floating 2D comic overlays/stickers in 3D ToonForge scenes!
@@ -537,13 +541,17 @@ def tool_audit_scene(args: dict) -> dict:
             "Communicate every story beat purely through 3D geometry, sculpted props, contact grounding, lighting, camera & acting!"
         )
 
-    # [RULE-039] Crushed-shadow albedo floor on dark pants/shoes (prevents black silhouette legs inside vehicles!)
+    # [RULE-039] Crushed-shadow albedo floor on dark pants/shoes + un-compensated #7b42cc blue-shift guard!
     if re.search(r"\b(?:pantsShd|shoeBaseShd|shoeShd)\s*[:=]\s*['\"]#(?:0[0-9a-f]{5}|1[0-9a-f]{5}|000|111|121212|1a1a1a)['\"]", js, re.IGNORECASE):
         warnings.append(
             "[RULE-039] Crushed-shadow albedo on pants/shoes (< #222): lift deepest cel shadows to chromatic plum/indigo/navy (e.g., pantsShd '#2f2945', shoeBaseShd '#5e2b8c') so legs stay readable!"
         )
+    if uses_toon3d and re.search(r"hoodieLit\s*[:=]\s*['\"]#7b42cc['\"]", js, re.IGNORECASE):
+        warnings.append(
+            "[RULE-039] Blue-shift Hero palette detected (#7b42cc crushes green under toLin pow(2.2)): use TRUE_PURPLE_OVERRIDE / updated MAIN_HERO_PRESET (#a864e0 / #8642bf / #52227a)!"
+        )
 
-    # [RULE-040] Enlarged bold face pack (72 expressions, R_cov >= 0.20) & bob hair-bang clearance
+    # [RULE-040] Enlarged bold face pack (72 expressions, R_cov >= 0.20), blank_white guard & bob hair-bang clearance
     if uses_toon3d and dur_val >= 8.0 and not any(k in js for k in ("face_pack_v2", "upgradeActorFace", "scene_face_pack")):
         warnings.append(
             "[RULE-040] Legacy tiny face risk: char3d_rig reel >= 8s without vendor/face_pack_v2.js `upgradeActorFace()` (bold #09090b, 72 expressions, 28 mouths, R_cov=0.417)."
@@ -551,6 +559,10 @@ def tool_audit_scene(args: dict) -> dict:
     if re.search(r"hair\s*:\s*['\"]bob['\"]", js) and "upgradeActorFace" in js and "liftHairBangs" not in js:
         warnings.append(
             "[RULE-040] Bob hair-bang clipping risk: pass `liftHairBangs: true` to `upgradeActorFace()` so enlarged eyebrows never clip bob hair bangs."
+        )
+    if re.search(r"eyeStyle[LR]?\s*:\s*['\"]blank_white['\"]", js):
+        warnings.append(
+            "[RULE-040] Dead blank eyeball detected (`eyeStyle: 'blank_white'`): causes unfinished zero-pupil close-ups — use `pinpoint_panic` w/ glint instead!"
         )
 
     # [RULE-041] Lip-sync presence gate when audio dialogue tracks exist
@@ -594,6 +606,12 @@ def tool_audit_scene(args: dict) -> dict:
     if uses_toon3d and dur_val >= 10.0 and not any(k in js for k in ("__renderHandShowcase", "__renderOrthoTopDown", "__renderExpressionShowcase")):
         warnings.append(
             "[RULE-048] QA showcase hook advisory: expose __renderHandShowcase(), __renderExpressionShowcase(), __renderMouthPackShowcase(), and __renderOrthoTopDown() for visual verification before packaging."
+        )
+
+    # [RULE-049] Procedural PBR return-key & bare-sphere prize check (caught in v6.1.0 post-mortem of b4dec75e!)
+    if re.search(r"createScratchedMetalMaps\([^)]*\)\s*\.map\b", js) or re.search(r"\b(\w+)\s*=\s*createScratchedMetalMaps\b[\s\S]{0,220}?\b\1\.map\b", js):
+        warnings.append(
+            "[RULE-049] API mismatch: createScratchedMetalMaps() returns `{ bumpMap, roughnessMap, normalMap }` (NO `.map` property — produces undefined texture warning!)."
         )
 
     if strict_vram:

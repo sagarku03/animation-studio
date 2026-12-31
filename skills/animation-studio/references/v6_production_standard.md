@@ -73,17 +73,37 @@
 | `vendor/procedural_pbr.js` | `mulberry32`, 3×3 Sobel normal/roughness/bump maps (metal, leather, thread, cobble), Fermat flowers, Voronoi rocks |
 | `vendor/sky_weather.js` | GLSL Ghibli cumulus sky dome + scrolling ground cloud-shadow sweep |
 | `vendor/fx_pro.js` | 3-band toon ramp, welded prop ink outlines, contact shadows, GLSL pond, aerial mist, sun shafts |
-| `vendor/vista_world.js` | 3-tier 360° open-world enclosure (macro lawn, forest, detailed houses, ridged mountains, lagoon+boats) |
+| `vendor/vista_world.js` | 3-tier 360° open-world enclosure (organic lagoon caustics, outer ring road + curbs + dashes + 6 radial walkways, forest, detailed houses, ridged mountains) |
+| `vendor/pro_polish.js` | Canopy layering (festoon string lights, bunting pennants, red-gold carpet leading lines, corner grounding AO strips, split-rail fence, ornate lampposts) |
+| `vendor/world_life.js` | Living park/plaza life (GPU wind grass/flags, soaring birds, falling leaves, popcorn/balloon clutter, bench visitor, booth attendant, `dance_fatigue` crowd) |
+| `vendor/natural_motion.js` | Coaster jolt spring, `evaluateMayaWalk`, `evaluateKineticWinJump`, `applyBeltGrabIK`, bench/attendant prop interaction helpers |
 | `vendor/hero_npc.js` | Hero-family crowd NPC factory matching Purple Hero v2 DNA + bold faces + fatigue FSM |
 | `vendor/multicam.js` | Multi-Cam spline sequencer (`ASL 2.0s`, `24–85mm`, whip-pan, vertigo dolly zoom, Dutch, speed ramp, 180° lock) |
 
 ---
 
-## 5. Mandatory Multi-Angle QA Before Every ZIP (`[RULE-048]`, `[CD-19]`)
+## 5. Mandatory Multi-Angle QA Before Every ZIP (`[RULE-048]`, `[RULE-049]`, `[CD-19]`)
 
 Always pass `capture_qa_sheets: true` to `studio_verify_keyframes` (Lavapipe Vulkan WebGL2 on Termux/Android) and visually inspect:
-1. **`qa_face_pack_p1.jpg` & `qa_face_pack_p2.jpg`** (`72` bold faces, `> <` eyes, zero square mood-tint corners)
+1. **`qa_face_pack_p1.jpg` & `qa_face_pack_p2.jpg`** (`72` bold faces, `> <` eyes, zero `blank_white` dead eyeballs, zero square mood-tint corners)
 2. **`qa_mouth_pack.jpg`** (`28` bold mouths) + **`qa_lipsync_demo.jpg`** (live fusion!)
 3. **`qa_hand_showcase.jpg`** (`12` real 3D articulated finger poses, zero zig-zag seams, centered `THUMBS UP`)
-4. **`qa_topdown_ortho.png`** (overhead layout blueprint: zero road-track cuts, zero floating props, closed loop!)
-5. **Cross-shot consecutive `6`-frame motion strip** via `timestamps: [...]` verifying smooth velocity, clean air gaps between co-stars, unobstructed sculpted props (belts/wheels/controls), and `0` console/JS errors!
+4. **`qa_topdown_ortho.png`** (overhead layout blueprint: outer ring road + curbs + 6 walkways, organic non-polka-dot water caustics, zero road-track cuts, zero floating props, closed loop!)
+5. **Cross-shot consecutive `6`-frame motion strip** via `timestamps: [...]` verifying:
+   - Smooth velocity & clean air gaps between co-stars
+   - **Zero sliced/cropped heads** at frame edges (`S19` post-mortem!)
+   - **Zero ceiling-stare / pupil-less close-ups** (`S17` post-mortem — keep `gazeY` bounded & `horrified` = `pinpoint_panic`!)
+   - **Belts & legs 100% readable** (`seatPelvisY` matched to car `seatTop`, lap bar placed BELOW chest/belt height!)
+   - **Real mechanical silhouettes** (twin clevis ears + hex bolt + red stress washer — never a stick clipping a yellow hoop!)
+   - **`createScratchedMetalMaps()` API:** returns `{ bumpMap, roughnessMap, normalMap }` (NO `.map`!).
+   - **`0` console/JS errors!**
+
+---
+
+## 6. `v6.1.0` Post-Mortem Fixes (Caught From Real `b4dec75e` Production Build!)
+- `vendor/char3d_rig.js`: Updated `MAIN_HERO_PRESET` & defaults to `TRUE_PURPLE_OVERRIDE` (`#a864e0/#8642bf/#52227a`, lifted `pantsShd: '#2f2945'`, `shoeBaseShd: '#5e2b8c'`, clearing `[RULE-039]`!), and replaced 5 lumpy `short_fluffy` capsule beads with a smooth curved hair cap + forehead fringe skirt!
+- `vendor/face_pack_v2.js`: Replaced `horrified` `blank_white` dead eyes with `pinpoint_panic` (`glint: 0.85`, `pupilScale: 0.32`).
+- `vendor/vista_world.js`: Fixed Cartesian `sin*sin` polka-dot lagoon caustics → 3-direction harmonic waves, and added built-in outer ring road (`roadR=54m`) + raised curbs + 48 lane dashes + 6 radial walkways.
+- `vendor/smooth_motion.js`: Parameterized `seatPelvisY` in `bakeActorTimeline()` / `bakeCustomActorTimeline()`.
+- `vendor/pro_polish.js`, `vendor/world_life.js`, `vendor/natural_motion.js`: Ported into repo `vendor/` & `CORE_3D_KIT_MODULES` so every future scaffold includes overhead canopy, festoons, carpet leading lines, birds, wind grass, bench/booth actors & crowd life automatically!
+- `mcp_server/audit.py`: Closed blindspots for `blank_white`, `#7b42cc` blue-shift, sparse `createVistaWorld` without `pro_polish`/`world_life`, and `createScratchedMetalMaps().map` (`[RULE-049]`).

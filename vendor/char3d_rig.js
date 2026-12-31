@@ -443,45 +443,34 @@ function buildRoundedEars(headCenter, earMat, inkHex) {
 }
 
 /**
- * Zero-box sculpted 3D anime hair (crown dome, parted sweeping bangs clear of brows/glasses,
- * feathered nape locks, ear-safe side tufts, single ahoge curl — zero horn lumps!).
+ * Zero-box sculpted 3D anime hair (sleek crown dome, smooth curved forehead fringe skirt clear of
+ * brows/glasses, feathered nape shell, slim side tufts, single ahoge curl — ZERO lumpy capsule beads!).
  */
 function buildSculptedHairShortFluffy(headCenter, hairMat, inkHex) {
   const hg = new THREE.Group();
   headCenter.add(hg);
-  // Main crown dome hugging upper/back skull (kept sleek at rear)
-  const capG = new THREE.SphereGeometry(0.352, 26, 20, 0, Math.PI * 2, 0, Math.PI * 0.58);
+  // Main crown dome hugging upper/back skull smoothly
+  const capG = new THREE.SphereGeometry(0.352, 28, 22, 0, Math.PI * 2, 0, Math.PI * 0.52);
   capG.scale(1.03, 0.99, 1.01);
-  addWithInk(hg, capG, hairMat, inkHex, 0.014, [0, 0.032, -0.022], [-0.22, 0, 0]);
-  // Back volume shell + 5 tapered curved nape locks
-  addWithInk(hg, new THREE.SphereGeometry(0.326, 22, 16), hairMat, inkHex, 0.013, [0, -0.012, -0.088], null, [0.99, 0.88, 0.82]);
-  for (const [lx, tx, ty] of [[-0.19, -0.21, -0.23], [-0.10, -0.10, -0.26], [0, 0, -0.27], [0.10, 0.10, -0.26], [0.19, 0.21, -0.23]]) {
-    const lockG = new THREE.CapsuleGeometry(0.044, 0.17, 6, 12);
-    addWithInk(hg, lockG, hairMat, inkHex, 0.008, [(lx + tx) * 0.5, (0.0 + ty) * 0.5 - 0.02, -0.215], [0.22, 0, (tx - lx) * 1.4], [1.1, 1.0, 0.8]);
-  }
-  // Sweeping parted front bangs curving cleanly above eyebrows & glasses
-  const bangs = [
-    [-0.19, 0.20, 0.235, 0.42, 0.25, 0.55],
-    [-0.08, 0.225, 0.275, 0.36, 0.15, 0.28],
-    [ 0.03, 0.228, 0.285, 0.34, -0.06, -0.08],
-    [ 0.14, 0.220, 0.268, 0.38, -0.18, -0.34],
-    [ 0.23, 0.195, 0.212, 0.42, -0.28, -0.58],
-  ];
-  for (const [bx, by, bz, rx, ry, rz] of bangs) {
-    addWithInk(hg, new THREE.CapsuleGeometry(0.046, 0.11, 6, 12), hairMat, inkHex, 0.007, [bx, by, bz], [rx, ry, rz], [0.95, 1.0, 0.72]);
-  }
-  // Ear-safe cheek-framing sideburn locks
+  addWithInk(hg, capG, hairMat, inkHex, 0.013, [0, 0.042, -0.026], [-0.26, 0, 0]);
+  // Smooth continuous curved front fringe skirt hugging upper forehead cleanly ABOVE brows & glasses
+  const fringeG = new THREE.SphereGeometry(0.348, 24, 10, Math.PI * 0.16, Math.PI * 0.68, Math.PI * 0.14, Math.PI * 0.11);
+  fringeG.scale(1.02, 0.98, 1.00);
+  addWithInk(hg, fringeG, hairMat, inkHex, 0.007, [0, 0.056, 0.010], [-0.04, 0, 0]);
+  // Back volume shell seamlessly rounding rear skull (no chunky bead seams)
+  addWithInk(hg, new THREE.SphereGeometry(0.332, 24, 18), hairMat, inkHex, 0.012, [0, -0.014, -0.072], null, [1.01, 0.90, 0.86]);
+  // Subtle ear-safe cheek-framing sideburn sweeps
   for (const s of [-1, 1]) {
-    addWithInk(hg, new THREE.CapsuleGeometry(0.038, 0.15, 6, 12), hairMat, inkHex, 0.007, [s * 0.302, 0.065, 0.125], [0.16, 0, -s * 0.18], [0.85, 1.0, 0.72]);
-    addWithInk(hg, new THREE.CapsuleGeometry(0.042, 0.16, 6, 12), hairMat, inkHex, 0.007, [s * 0.308, -0.015, -0.105], [-0.14, 0, -s * 0.12], [0.85, 1.0, 0.78]);
+    addWithInk(hg, new THREE.CapsuleGeometry(0.032, 0.13, 6, 10), hairMat, inkHex, 0.006, [s * 0.304, 0.048, 0.112], [0.14, 0, -s * 0.16], [0.78, 1.0, 0.66]);
+    addWithInk(hg, new THREE.CapsuleGeometry(0.036, 0.14, 6, 10), hairMat, inkHex, 0.006, [s * 0.308, -0.022, -0.095], [-0.14, 0, -s * 0.12], [0.78, 1.0, 0.72]);
   }
   // Single playful sweeping crown ahoge curl (no cat-horn twin spikes!)
   const ahCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.342, 0.01),
-    new THREE.Vector3(0.065, 0.425, 0.035),
-    new THREE.Vector3(0.145, 0.408, 0.048),
+    new THREE.Vector3(0, 0.346, 0.01),
+    new THREE.Vector3(0.058, 0.418, 0.032),
+    new THREE.Vector3(0.132, 0.402, 0.044),
   ]);
-  addWithInk(hg, new THREE.TubeGeometry(ahCurve, 12, 0.026, 10, false), hairMat, inkHex, 0.008);
+  addWithInk(hg, new THREE.TubeGeometry(ahCurve, 12, 0.022, 10, false), hairMat, inkHex, 0.006);
   return hg;
 }
 
@@ -541,19 +530,20 @@ export const MAIN_HERO_PRESET = {
   headLit: '#faf8fc',
   headMid: '#ede8f5',
   headShd: '#c4bbd6',
-  hoodieLit: '#7b42cc',
-  hoodieMid: '#5c2aa3',
-  hoodieShd: '#351466',
-  pantsLit: '#42405a',
-  pantsMid: '#2e2c42',
-  pantsShd: '#1c1a2b',
-  cuffColor: '#2e2c42',
-  shoeBaseLit: '#6f39b8',
-  shoeBaseMid: '#50258c',
-  shoeBaseShd: '#2c1252',
-  shoeRightAccent: '#c6b2ea',
-  shoeLeftAccent: '#c6b2ea',
-  ribTickHex: '#28104d',
+  // TRUE_PURPLE_OVERRIDE ([RULE-039]): compensates for toLin() pow(2.2) so Hero reads unmistakably matte purple w/ lifted shadows!
+  hoodieLit: '#a864e0',
+  hoodieMid: '#8642bf',
+  hoodieShd: '#52227a',
+  pantsLit: '#6b6385',
+  pantsMid: '#4c4566',
+  pantsShd: '#2f2945',
+  cuffColor: '#4c4566',
+  shoeBaseLit: '#bd7eef',
+  shoeBaseMid: '#9452cc',
+  shoeBaseShd: '#5e2b8c',
+  shoeRightAccent: '#efe4ff',
+  shoeLeftAccent: '#efe4ff',
+  ribTickHex: '#3f1b61',
 };
 
 export function createToon3DCharacter(config = {}) {
@@ -572,9 +562,9 @@ export function createToon3DCharacter(config = {}) {
     headMid = outfit === 'varsity_jacket' ? '#f4e2d3' : '#ede8f5',
     headShd = outfit === 'varsity_jacket' ? '#cbb0a8' : '#c4bbd6',
     hairLit = '#78422c', hairMid = '#4f271c', hairShd = '#29110d',
-    hoodieLit = outfit === 'varsity_jacket' ? '#2e8f6c' : '#7b42cc',
-    hoodieMid = outfit === 'varsity_jacket' ? '#1f684e' : '#5c2aa3',
-    hoodieShd = outfit === 'varsity_jacket' ? '#0f3c2d' : '#351466',
+    hoodieLit = outfit === 'varsity_jacket' ? '#2e8f6c' : '#a864e0',
+    hoodieMid = outfit === 'varsity_jacket' ? '#1f684e' : '#8642bf',
+    hoodieShd = outfit === 'varsity_jacket' ? '#0f3c2d' : '#52227a',
     teeLit = '#fff8ea', teeMid = '#e8dcc4', teeShd = '#b9a690',
     sleeveLit = outfit === 'varsity_jacket' ? '#f4e5cb' : hoodieLit,
     sleeveMid = outfit === 'varsity_jacket' ? '#d6c2a0' : hoodieMid,
@@ -582,19 +572,19 @@ export function createToon3DCharacter(config = {}) {
     scarfLit = '#f5a623', scarfMid = '#d47f12', scarfShd = '#884606',
     packLit = '#ba7238', packMid = '#8c4f20', packShd = '#4e280d',
     headwear = 'none',
-    headwearLit = '#7b42cc', headwearMid = '#5c2aa3', headwearShd = '#351466',
-    pantsLit = outfit === 'varsity_jacket' ? '#4e78bf' : '#42405a',
-    pantsMid = outfit === 'varsity_jacket' ? '#355691' : '#2e2c42',
-    pantsShd = outfit === 'varsity_jacket' ? '#1c2e57' : '#1c1a2b',
+    headwearLit = '#a864e0', headwearMid = '#8642bf', headwearShd = '#52227a',
+    pantsLit = outfit === 'varsity_jacket' ? '#4e78bf' : '#6b6385',
+    pantsMid = outfit === 'varsity_jacket' ? '#355691' : '#4c4566',
+    pantsShd = outfit === 'varsity_jacket' ? '#243a69' : '#2f2945',
     cuffColor = outfit === 'varsity_jacket' ? '#d6e4f7' : pantsMid,
     bootLit = '#bd7036', bootMid = '#8e4f21', bootShd = '#52280f',
     badgeColor = '#ffe23d',
-    shoeBaseLit = '#6f39b8',
-    shoeBaseMid = '#50258c',
-    shoeBaseShd = '#2c1252',
-    shoeRightAccent = '#c6b2ea', // viewer-left in Front view
-    shoeLeftAccent = '#c6b2ea',  // viewer-right in Front view
-    ribTickHex = '#28104d',
+    shoeBaseLit = '#bd7eef',
+    shoeBaseMid = '#9452cc',
+    shoeBaseShd = '#5e2b8c',
+    shoeRightAccent = '#efe4ff', // viewer-left in Front view
+    shoeLeftAccent = '#efe4ff',  // viewer-right in Front view
+    ribTickHex = '#3f1b61',
     hasBadge = false,
     hasPocket = outfit === 'hoodie',
     hasDrawstrings = outfit === 'hoodie',

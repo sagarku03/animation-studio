@@ -144,7 +144,7 @@ function buildChannelFilters(initVec) {
 const _tmpHL = { ...HAND_PRESETS.relax };
 const _tmpHR = { ...HAND_PRESETS.relax };
 
-function evalSeatedTarget(out, actorKey, t) {
+function evalSeatedTarget(out, actorKey, t, seatPelvisY = 0.28) {
   const isKid = actorKey === 'kid';
   const seed = isKid ? 7.0 : 1.0;
   const lip = sampleActorLipSync(actorKey, t);
@@ -265,7 +265,7 @@ function evalSeatedTarget(out, actorKey, t) {
   // Pelvis & Seated Sympathy Motion (#70: knees subtly soften/part on exhale w/ L/R offset!)
   const brPelvisY = breath * lerp(0.009, 0.022, fear);
   out[CH.pelvisX] = lx;
-  out[CH.pelvisY] = 0.28 + brPelvisY + (isKid ? 0.01 : 0) + ly * 0.6;
+  out[CH.pelvisY] = seatPelvisY + brPelvisY + (isKid ? 0.01 : 0) + ly * 0.6;
   out[CH.pelvisZ] = -0.02 + Math.sin(t * 0.7 + seed) * 0.005;
 
   // Alive Seated Legs: nervous heel bounce when calm -> wide braced panic legs (#61/#66/#70)
@@ -419,12 +419,13 @@ export function bakeCustomActorTimeline(actorKey, evalTargetFn, opts = {}) {
   const raw = new Float32Array(NUM_CH);
   const dt = 1.0 / hz;
 
-  evalTargetFn(raw, actorKey, 0.0);
+  const seatPelvisY = typeof opts.seatPelvisY === 'number' ? opts.seatPelvisY : 0.28;
+  evalTargetFn(raw, actorKey, 0.0, seatPelvisY);
   const filters = buildChannelFilters(raw);
 
   for (let f = 0; f < frameCount; f++) {
     const t = f * dt;
-    evalTargetFn(raw, actorKey, t);
+    evalTargetFn(raw, actorKey, t, seatPelvisY);
     const base = f * NUM_CH;
     for (let c = 0; c < NUM_CH; c++) {
       buf[base + c] = filters[c].step(dt, raw[c]);

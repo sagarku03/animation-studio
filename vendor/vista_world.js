@@ -115,13 +115,55 @@ function buildRidgedMountainRing(THREE, radius, baseY, maxHeight, colorHex, snow
   return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
 }
 
-export function createVistaWorld(THREE) {
+export function createVistaWorld(THREE, opts = {}) {
+  const { includeRingRoad = true, roadRadius = 54.0 } = opts || {};
   const rng = seededRng(202612);
   const group = new THREE.Group();
   group.name = 'vista_360_world';
   const ramp = createToonRampTexture(THREE, [108, 188, 255]);
   const toon = (col) => new THREE.MeshToonMaterial({ color: col, gradientMap: ramp });
   const matte = (col, kind = 'concrete') => enforceDielectricMatte(new THREE.MeshStandardMaterial({ color: col }), kind);
+
+  // Outer Ring Road w/ raised curbs, lane dashes & 6 radial walkways connecting plaza to Tier-1 districts!
+  if (includeRingRoad) {
+    const roadM = matte('#454b56', 'asphalt');
+    const curbM = matte('#d4cbbd', 'concrete');
+    const dashM = new THREE.MeshBasicMaterial({ color: '#f5e193' });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(roadRadius - 3.6, roadRadius + 3.6, 84).rotateX(-Math.PI * 0.5), roadM);
+    ring.position.y = 0.025; ring.receiveShadow = true; group.add(ring);
+    for (const cr of [roadRadius - 3.7, roadRadius + 3.7]) {
+      const curb = new THREE.Mesh(new THREE.TorusGeometry(cr, 0.16, 6, 84).rotateX(Math.PI * 0.5), curbM);
+      curb.scale.set(1, 0.65, 1); curb.position.y = 0.08; group.add(curb);
+    }
+    const dashGeo = new THREE.PlaneGeometry(2.8, 0.22).rotateX(-Math.PI * 0.5);
+    const dashCount = 48;
+    const dashIM = new THREE.InstancedMesh(dashGeo, dashM, dashCount);
+    const dObj = new THREE.Object3D();
+    for (let i = 0; i < dashCount; i++) {
+      const a = (i / dashCount) * Math.PI * 2;
+      dObj.position.set(Math.cos(a) * roadRadius, 0.038, Math.sin(a) * roadRadius);
+      dObj.rotation.set(0, -a + Math.PI * 0.5, 0);
+      dObj.updateMatrix();
+      dashIM.setMatrixAt(i, dObj.matrix);
+    }
+    dashIM.instanceMatrix.needsUpdate = true;
+    group.add(dashIM);
+    // Radial paved walkways linking central plaza (r~21m) outward cleanly to ring road, avoiding lagoon & pirate ship!
+    const walkM = matte('#cfc3b0', 'stone');
+    for (let i = 0; i < 6; i++) {
+      const a = i * (Math.PI / 3) + 0.45;
+      // Skip angles passing straight over lagoon (-28, -2.5) or pirate ship (-19.5, -35.5)
+      const mx = Math.cos(a) * 32, mz = Math.sin(a) * 32;
+      if (Math.hypot(mx + 28, mz + 2.5) < 11.5 || Math.hypot(mx + 19.5, mz + 35.5) < 10.5) continue;
+      const wLen = roadRadius - 22.0;
+      const wm = new THREE.Mesh(new THREE.PlaneGeometry(3.2, wLen).rotateX(-Math.PI * 0.5), walkM);
+      const mr = 20.5 + wLen * 0.5;
+      wm.position.set(Math.cos(a) * mr, 0.022, Math.sin(a) * mr);
+      wm.rotation.y = -a + Math.PI * 0.5;
+      wm.receiveShadow = true;
+      group.add(wm);
+    }
+  }
 
   // Macro anti-tiling ground patches
   group.add(createMacroLawnPatchLayer(THREE));
@@ -169,9 +211,12 @@ export function createVistaWorld(THREE) {
         float r = length(vLocal);
         float depthU = clamp(1.0 - smoothstep(6.2, 9.5, r), 0.0, 1.0);
         vec3 col = mix(uShallow, uDeep, depthU * 0.85);
-        // Subtle animated caustics shimmer
-        float caust = sin(vLocal.x * 2.4 + uTime * 1.6) * sin(vLocal.y * 2.4 - uTime * 1.3);
-        col += vec3(0.08, 0.14, 0.18) * smoothstep(0.35, 0.95, caust);
+        // Organic multi-directional wave caustics (kills Cartesian sin*sin polka-dot grid artifact!)
+        float w1 = sin(dot(vLocal, vec2(0.84, 0.54)) * 1.65 + uTime * 1.25);
+        float w2 = sin(dot(vLocal, vec2(-0.46, 0.89)) * 1.92 - uTime * 1.05 + w1 * 0.65);
+        float w3 = cos(dot(vLocal, vec2(0.28, -0.96)) * 1.38 + uTime * 0.88 - w2 * 0.55);
+        float caust = pow(max(0.0, 1.0 - abs(w1 * 0.45 + w2 * 0.35 + w3 * 0.20)), 3.2);
+        col += vec3(0.11, 0.19, 0.23) * caust * 0.65;
         // Crisp shoreline foam ring (strict GLSL ES: lowEdge < highEdge!)
         float shoreFoam = smoothstep(8.75, 9.40, r) + (1.0 - smoothstep(0.0, 0.18, abs(r - 8.45 + sin(atan(vLocal.y, vLocal.x) * 8.0 + uTime * 1.8) * 0.12))) * 0.45;
         // Boat ring wakes (#407)
