@@ -345,6 +345,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uDofFocusRange: { value: dofFocusRange },
       uDofAperture: { value: dofAperture },
       uDofMaxBlurPx: { value: dofMaxBlurPx },
+      uWhipVel: { value: new THREE.Vector2(0, 0) },
+      uWhipStrength: { value: 0.0 },
+      uWhipRgbSplit: { value: 0.0 },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: `
@@ -371,6 +374,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uniform float uDofFocusRange;
       uniform float uDofAperture;
       uniform float uDofMaxBlurPx;
+      uniform vec2 uWhipVel;
+      uniform float uWhipStrength;
+      uniform float uWhipRgbSplit;
       varying vec2 vUv;
 
       float readLinearZ(vec2 uv) {
@@ -448,8 +454,36 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
         return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
       }
 
+      vec3 sampleWhipMotionBlur(vec2 uv, vec3 baseCol) {
+        if (uWhipStrength < 0.01) return baseCol;
+        float vLen = length(uWhipVel);
+        if (vLen < 1e-4) return baseCol;
+        // v6.5.0 (#46): Clean pure optical blur capped <= 0.028 UV, ZERO muddy RGB smear unless opted in!
+        vec2 vel = (uWhipVel / vLen) * min(vLen, 0.028) * clamp(uWhipStrength, 0.0, 1.0);
+        vec3 acc = baseCol * 1.6;
+        float wSum = 1.6;
+        for (int i = 1; i <= 4; i++) {
+          float fi = float(i) / 4.0;
+          float w = 1.0 - fi * 0.55;
+          vec2 off = vel * fi;
+          acc += texture2D(tScene, clamp(uv + off, vec2(0.0), vec2(1.0))).rgb * w;
+          acc += texture2D(tScene, clamp(uv - off, vec2(0.0), vec2(1.0))).rgb * w;
+          wSum += 2.0 * w;
+        }
+        vec3 blurred = acc / max(1e-4, wSum);
+        if (uWhipRgbSplit > 0.01 && uWhipStrength > 0.45) {
+          vec2 ca = vel * 0.08 * clamp(uWhipRgbSplit, 0.0, 1.0);
+          float r = texture2D(tScene, clamp(uv + ca, vec2(0.0), vec2(1.0))).r;
+          float b = texture2D(tScene, clamp(uv - ca, vec2(0.0), vec2(1.0))).b;
+          blurred.r = mix(blurred.r, r, 0.22);
+          blurred.b = mix(blurred.b, b, 0.22);
+        }
+        return blurred;
+      }
+
       void main() {
         vec3 col = sampleFxaa(vUv);
+        col = sampleWhipMotionBlur(vUv, col);
         col = sampleBokehDof(vUv, col);
         if (uUseDepthFx > 0.5) {
           vec4 dfx = texture2D(tDepthFx, vUv);
@@ -604,11 +638,23 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     renderer.toneMapping = prevTone;
   }
 
+  function setWhipBlur(vx = 0, vy = 0, strength = 0, rgbSplit = 0.0) {
+    const s = Math.max(0.0, Math.min(1.0, Number(strength) || 0));
+    gradeMat.uniforms.uWhipVel.value.set(Number(vx) || 0, Number(vy) || 0);
+    gradeMat.uniforms.uWhipStrength.value = s;
+    gradeMat.uniforms.uWhipRgbSplit.value = Math.max(0.0, Math.min(1.0, Number(rgbSplit) || 0));
+    return { vx: gradeMat.uniforms.uWhipVel.value.x, vy: gradeMat.uniforms.uWhipVel.value.y, strength: s, rgbSplit: gradeMat.uniforms.uWhipRgbSplit.value };
+  }
+
   function dispose() {
     sceneRT.depthTexture?.dispose();
     sceneRT.dispose(); depthFxRT.dispose(); bloomA.dispose(); bloomB.dispose();
     quadGeo.dispose(); depthFxMat.dispose(); brightMat.dispose(); blurMat.dispose(); gradeMat.dispose();
   }
 
-  return { render, setColorScript, setSunWorldPosition, setDof, dispose, COLOR_SCRIPTS, DOF_PRESETS, quality, isFloatRT: canFloatRT };
+  return {
+    render, setColorScript, setSunWorldPosition, setDof,
+    setWhipBlur, setMotionBlur: setWhipBlur,
+    dispose, COLOR_SCRIPTS, DOF_PRESETS, quality, isFloatRT: canFloatRT,
+  };
 }

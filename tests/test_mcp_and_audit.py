@@ -65,7 +65,7 @@ def main():
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "6.3.0"
+        assert init["result"]["serverInfo"]["version"] == "6.9.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -1233,6 +1233,265 @@ console.log('NODE_UNIT_OK');
         }
         cq_ban = json.loads(rpc(proc, "tools/call", {"name": "studio_critique_storyboard", "arguments": {"blueprint": bp_ban}}, req_id=103)["result"]["content"][0]["text"])
         assert cq_ban["ok"] is False and any("[CD-17]" in h for h in cq_ban["hard_failures"]), f"Expected [CD-17] hard failure: {cq_ban}"
+
+        # --- v6.4.0 Camera Mastery Tests: multicam_sequencer.js, camera_rig.js math, [RULE-054..057], [CD-32..35] ---
+        assert os.path.isfile(os.path.join(proj, "vendor", "multicam_sequencer.js")), "Missing vendor/multicam_sequencer.js in scaffold"
+        if shutil.which("node"):
+            cam_js_test = r"""
+import {
+  smootherstep, computeBishopFrameRoll, computeTraumaShake, createTraumaController,
+  enforceDepthPrecision, clampCameraBounds, mapSpeedRampTime, createTimeWarpClock,
+  verifyEyelineMatch, SAFE_ZONE_NDC
+} from './vendor/camera_rig.js';
+import {
+  createMultiCamSequencer, snapCutsToBeatMarkers, computeShannonEntropyNorm
+} from './vendor/multicam_sequencer.js';
+
+if (Math.abs(smootherstep(0) - 0) > 1e-9 || Math.abs(smootherstep(0.5) - 0.5) > 1e-9 || Math.abs(smootherstep(1) - 1) > 1e-9) {
+  throw new Error('smootherstep endpoints failed');
+}
+const bRoll = computeBishopFrameRoll([[0,0,0],[2,0,3],[5,0,4],[8,0,2],[10,0,-2]], 0.5, { maxRollDeg: 12 });
+if (!Number.isFinite(bRoll) || Math.abs(bRoll) > 12.01) throw new Error('Bishop roll invalid: ' + bRoll);
+const tr0 = computeTraumaShake(10.0, [{ t: 10.0, trauma: 0.9, decay: 1.5 }]);
+const tr1 = computeTraumaShake(10.4, [{ t: 10.0, trauma: 0.9, decay: 1.5 }]);
+if (!(tr0.shake > tr1.shake && tr0.shake > 0.7 && tr1.shake > 0)) throw new Error('trauma decay failed');
+const tc = createTraumaController({ decayPerSec: 1.5 });
+tc.addTrauma(0.8);
+if (!(tc.update(0.1).shake > 0 && tc.getTrauma() < 0.8)) throw new Error('TraumaController failed');
+const fakeCam = { near: 0.001, far: 10000, updateProjectionMatrix() {} };
+const dp = enforceDepthPrecision(fakeCam, { maxRatio: 3000, minNear: 0.15 });
+if (!(dp.clamped && fakeCam.far / fakeCam.near <= 3000.1)) throw new Error('enforceDepthPrecision failed');
+const cb = clampCameraBounds([100, -5, 0], { getTerrainHeight: () => 2.0, minClearance: 0.35, maxRadius: 50 });
+if (!(cb[1] >= 2.35 && Math.hypot(cb[0], cb[2]) <= 50.01)) throw new Error('clampCameraBounds failed: ' + cb);
+const sr = mapSpeedRampTime(10.0, [{ c: 10.0, half: 0.5, slow: 0.4 }], 40.0);
+if (Math.abs(sr - 10.0) > 1e-6 || Math.abs(mapSpeedRampTime(10.5, [{ c: 10.0, half: 0.5, slow: 0.4 }], 40.0) - 10.5) > 1e-6) {
+  throw new Error('mapSpeedRampTime boundary mismatch');
+}
+const twc = createTimeWarpClock();
+twc.setTargetScale(0.5);
+const st = twc.step(0.1, () => {});
+if (!(st.simDelta > 0 && st.physicsTicks >= 1)) throw new Error('TimeWarpClock failed');
+const eye = verifyEyelineMatch([0, 1.6, 0], [2, 1.1, 0], [2, 1.1, 0], [0, 1.6, 0]);
+if (!eye.ok) throw new Error('verifyEyelineMatch failed: ' + JSON.stringify(eye));
+if (computeShannonEntropyNorm(['ws', 'ws', 'ws']) !== 0) throw new Error('entropy zero check failed');
+const snapped = snapCutsToBeatMarkers([{ id:'a', t0:0, t1:2 }, { id:'b', t0:2, t1:4 }], [2.08], { maxShiftSec: 0.14 });
+if (Math.abs(snapped[0].t1 - 2.08) > 1e-6) throw new Error('beat snap failed');
+const seq = createMultiCamSequencer({
+  durationSec: 12,
+  shots: [
+    { id: 'S1', t0: 0, t1: 2, kind: 'ews', move: 'crane_jib', startPos: [0,4,10], startLook: [0,1,0], lensMm: 24 },
+    { id: 'S2', t0: 2, t1: 4, kind: 'ms',  move: 'push_in',   startPos: [3,1.6,5], startLook: [0,1.2,0], lensMm: 35 },
+    { id: 'S3', t0: 4, t1: 6, kind: 'cu',  move: 'arc_orbit', startPos: [-2,1.6,3], startLook: [0,1.4,0], lensMm: 85, sweepDeg: 180 },
+    { id: 'S4', t0: 6, t1: 8, kind: 'pov', move: 'pov',       startPos: [0,1.5,1], startLook: [0,1.5,6], lensMm: 24 },
+    { id: 'S5', t0: 8, t1: 10, kind: 'ots', move: 'whip_pan', transition: 'whip_pan', startPos: [1,1.6,2], startLook: [0,1.4,0], lensMm: 50 },
+    { id: 'S6', t0: 10, t1: 12, kind: 'bird_eye', move: 'pull_back', startPos: [0,10,2], startLook: [0,0,0], lensMm: 24, dutchRollDeg: 25 },
+  ],
+  traumaHits: [{ t: 8.1, trauma: 0.85 }],
+});
+const seqAud = seq.audit();
+if (seqAud.ok !== false || !seqAud.hardFailures.some(h => h.includes('DUTCH_LIMIT_EXCEEDED'))) {
+  throw new Error('Expected Dutch hard failure: ' + JSON.stringify(seqAud));
+}
+if (!seqAud.warnings.some(w => w.includes('PAN_SPEED_WARN'))) {
+  throw new Error('Expected PAN_SPEED_WARN: ' + JSON.stringify(seqAud));
+}
+if (SAFE_ZONE_NDC.top !== 0.55) throw new Error('SAFE_ZONE_NDC mismatch');
+import * as THREE from './vendor/three.module.js';
+import { slerpCameraLookAt } from './vendor/camera_rig.js';
+const testCam = new THREE.PerspectiveCamera(45, 9 / 16, 0.15, 320);
+testCam.position.set(4, 3, 6);
+slerpCameraLookAt(THREE, testCam, [0, 1, 0], 1.0);
+const lookDir = new THREE.Vector3();
+testCam.getWorldDirection(lookDir);
+const wantDir = new THREE.Vector3(-4, -2, -6).normalize();
+if (lookDir.dot(wantDir) < 0.9999) {
+  throw new Error('slerpCameraLookAt backwards flip! dot=' + lookDir.dot(wantDir));
+}
+console.log('V640_CAM_JS_OK');
+"""
+            res_cam = subprocess.run(["node", "--input-type=module", "-e", cam_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_cam.returncode == 0 and "V640_CAM_JS_OK" in res_cam.stdout, f"v6.4.0 camera JS test failed: {res_cam.stderr} {res_cam.stdout}"
+
+        # [RULE-054..057] fire on bad camera precision / missing texel-snap / legacy shake / missing safe-zone hook
+        cam_bad = os.path.join(tmp, "cam_bad_reel")
+        shutil.copytree(proj, cam_bad)
+        with open(os.path.join(cam_bad, "index.html"), "w", encoding="utf-8") as f:
+            f.write('<meta name="duration" content="20.0"/>')
+        with open(os.path.join(cam_bad, "app.js"), "w", encoding="utf-8") as f:
+            f.write(
+                "import * as THREE from './vendor/three.module.js';\n"
+                "import { createToon3DCharacter } from './vendor/char3d_rig.js';\n"
+                "const c = new THREE.PerspectiveCamera(45, 0.56, 0.01, 5000);\n"
+                "const s = new THREE.DirectionalLight('#fff', 2); s.castShadow = true;\n"
+                "function computeImpactShake(){ return 0; }\n"
+                "const h = createToon3DCharacter();\n"
+            )
+        cb_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": cam_bad}}, req_id=104)["result"]["content"][0]["text"])
+        cb_w = " ".join(cb_aud["warnings"])
+        for tag in ("[RULE-054]", "[RULE-055]", "[RULE-056]", "[RULE-057]"):
+            assert tag in cb_w, f"Expected {tag} in warnings: {cb_w}"
+
+        # [CD-32..36] fire on extreme pan speed, >22deg Dutch roll, <18mm lens, far/near > 3000, missing eye_line/trauma & same-side/POV
+        bp_cam_bad = {
+            "title": "Camera Comfort Violations",
+            "style_preset": "comedy_punch",
+            "camera_near": 0.01,
+            "camera_far": 5000,
+            "shots": [
+                {"id": "c1", "shot_type": "ots", "location_id": "p", "t_start": 0.0, "t_end": 2.0, "lens_mm": 14, "camera_yaw_deg": -35, "camera_move": "arc_orbit", "sweep_deg": 120, "dutch_deg": 28, "motivated_by": "test", "fg_layer": "arch frame", "mg_layer": "hero looks left", "bg_layer": "balloons sky", "action": "hero slams table hard", "tension_score": 9, "emotion_state": "shock", "sfx_cue": "boom"},
+                {"id": "c2", "shot_type": "clean_single", "location_id": "p", "t_start": 2.0, "t_end": 4.0, "lens_mm": 85, "camera_yaw_deg": -32, "camera_move": "push_in", "transition": "srs_cut", "motivated_by": "react", "fg_layer": "shoulder blur", "mg_layer": "kid stares back", "bg_layer": "kites sky", "action": "kid gasps loudly", "tension_score": 6, "emotion_state": "fear", "sfx_cue": "gasp"},
+                {"id": "c3", "shot_type": "ms", "location_id": "p", "t_start": 4.0, "t_end": 6.0, "lens_mm": 35, "camera_yaw_deg": -28, "camera_move": "dolly", "motivated_by": "look", "fg_layer": "rail", "mg_layer": "hero looking down at sister below", "bg_layer": "plaza", "action": "hero stares down", "tension_score": 7, "emotion_state": "fear", "sfx_cue": "wind"},
+                {"id": "c4", "shot_type": "pov", "location_id": "p", "t_start": 6.0, "t_end": 8.0, "lens_mm": 28, "camera_yaw_deg": -30, "camera_move": "pov", "motivated_by": "pov", "fg_layer": "hands bar", "mg_layer": "sister below", "bg_layer": "booth", "action": "looks down at sister", "tension_score": 8, "emotion_state": "panic", "sfx_cue": "whoosh"},
+            ],
+        }
+        # [RULE-058] flags hardcoded prebakeShotCamera60Hz(..., 9/16) without dynamic aspect cache
+        with open(os.path.join(cam_bad, "app.js"), "a", encoding="utf-8") as f:
+            f.write("\nprebakeShotCamera60Hz(THREE, fn, 9 / 16);\n")
+        cb_aud2 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": cam_bad}}, req_id=106)["result"]["content"][0]["text"])
+        assert any("[RULE-058]" in w for w in cb_aud2["warnings"]), f"Expected [RULE-058] in warnings: {cb_aud2}"
+
+        # [CD-37] also fires automatically on tilted opening shot c1 (dutch_deg=28 > 1.0)
+        cq_cam = json.loads(rpc(proc, "tools/call", {"name": "studio_critique_storyboard", "arguments": {"blueprint": bp_cam_bad}}, req_id=105)["result"]["content"][0]["text"])
+        cq_w = " ".join(cq_cam["warnings"])
+        assert cq_cam["ok"] is False and any("[CD-33]" in h for h in cq_cam["hard_failures"]), f"Expected [CD-33] hard failure: {cq_cam}"
+        for tag in ("[CD-32]", "[CD-34]", "[CD-35]", "[CD-36]", "[CD-37]"):
+            assert tag in cq_w, f"Expected {tag} in warnings: {cq_w}"
+
+        # --- v6.5.0 Smooth-Glide, Savitzky-Golay 60Hz Bake, OneEuro & Char-to-Char POV Tests ---
+        if shutil.which("node"):
+            glide_js_test = r"""
+import * as THREE from './vendor/three.module.js';
+import {
+  createOneEuroFilter, savitzkyGolaySmooth1D,
+  bakeSmoothCameraTrack60Hz, computeCharToCharPOV, verifyCameraSmoothnessQA,
+} from './vendor/camera_rig.js';
+
+// 1. OneEuro filter kills jitter while tracking ramp with low lag
+const f1 = createOneEuroFilter({ minCutoff: 1.0, beta: 0.45 });
+let vals = [];
+for (let i = 0; i < 60; i++) vals.push(f1.filter(i * 0.1 + (i % 2 === 0 ? 0.04 : -0.04), 1 / 60));
+const lastDiff = Math.abs(vals[59] - 5.9);
+if (!(lastDiff < 0.28)) throw new Error('OneEuro drift too large: ' + lastDiff);
+
+// 2. Savitzky-Golay cubic exactness + jerk reduction
+const rawJerkSignal = [];
+for (let i = 0; i < 120; i++) rawJerkSignal.push(Math.sin(i * 0.08) + (i % 2 === 0 ? 0.03 : -0.03));
+const smSignal = savitzkyGolaySmooth1D(rawJerkSignal, 11);
+if (smSignal.length !== 120) throw new Error('SG length mismatch');
+
+// 3. 60Hz Float32Array pre-bake + hard-cut isolation + >=50% jerk reduction!
+const evalNoisy = (t) => {
+  const jitter = Math.sin(t * 97.0) * 0.015;
+  if (t < 2.0) return { pos: [t * 1.2 + jitter, 2.0, 6.0], look: [0, 1.0, 0], fov: 42 };
+  return { pos: [-4.0, 5.0 + (t - 2.0) * 0.8 + jitter, 2.0], look: [0, 1.2, 0], fov: 28 };
+};
+const bakedRaw = bakeSmoothCameraTrack60Hz(THREE, evalNoisy, 4.0, { hz: 60, cutTimes: [2.0], applySmooth: false });
+const bakedSm  = bakeSmoothCameraTrack60Hz(THREE, evalNoisy, 4.0, { hz: 60, cutTimes: [2.0], sgWindow: 11, applySmooth: true });
+const qaRaw = verifyCameraSmoothnessQA(bakedRaw);
+const qaSm  = verifyCameraSmoothnessQA(bakedSm);
+if (!(qaSm.rmsJerk < qaRaw.rmsJerk * 0.40)) {
+  throw new Error(`Expected >=60% RMS jerk drop: raw=${qaRaw.rmsJerk}, sm=${qaSm.rmsJerk}`);
+}
+if (!qaSm.ok) throw new Error('Smoothed track QA failed: ' + JSON.stringify(qaSm));
+if (qaSm.cutDots.length !== 1 || qaSm.cutDots[0].angleDeg < 30) {
+  throw new Error('Expected crisp non-smeared cut dot: ' + JSON.stringify(qaSm.cutDots));
+}
+// Hard-cut boundary isolation check
+const pBefore = bakedSm.sample(1.999).pos[0];
+const pAfter  = bakedSm.sample(2.001).pos[0];
+if (!(pBefore > 1.8 && pAfter < -3.5)) throw new Error(`Hard cut smeared! ${pBefore} -> ${pAfter}`);
+
+// 4. computeCharToCharPOV + Raycaster LoS occlusion check!
+const blocker = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.5), new THREE.MeshBasicMaterial());
+blocker.name = 'steel_pillar';
+blocker.position.set(0, 10, 0);
+blocker.updateMatrixWorld(true);
+const povClear = computeCharToCharPOV(THREE, [3, 22, 1], [3, 1.2, -2], { occluders: [blocker] });
+const povBlocked = computeCharToCharPOV(THREE, [0, 22, 0], [0, 1.2, 0], { occluders: [blocker] });
+if (!povClear.losOk || povClear.visiblePoints !== 3) throw new Error('Expected clear POV: ' + JSON.stringify(povClear));
+if (povBlocked.losOk || !povBlocked.blockedBy.includes('steel_pillar')) throw new Error('Expected blocked POV: ' + JSON.stringify(povBlocked));
+console.log('V650_GLIDE_POV_OK rms_raw=' + qaRaw.rmsJerk + ' rms_sm=' + qaSm.rmsJerk);
+
+// 5. v6.6.0: Bishop roll ZERO sign-flip regression & enforceHorizonLock()!
+import { computeBishopFrameRoll, enforceHorizonLock } from './vendor/camera_rig.js';
+const s03Curve = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(10.6, 28.2, -5.6),
+  new THREE.Vector3(7.2, 25.3, -0.2),
+  new THREE.Vector3(4.6, 23.95, 4.0),
+], false, 'centripetal');
+const s03Pts = s03Curve.getPoints(28).map((v) => [v.x, v.y, v.z]);
+let bPrevSign = 0, bFlips = 0;
+for (let i = 0; i <= 40; i++) {
+  const r = computeBishopFrameRoll(s03Pts, i / 40, { rollScale: 4, maxRollDeg: 6.0 });
+  const sg = Math.abs(r) > 0.35 ? Math.sign(r) : 0;
+  if (sg && bPrevSign && sg !== bPrevSign) bFlips++;
+  if (sg) bPrevSign = sg;
+}
+if (bFlips !== 0) throw new Error('computeBishopFrameRoll flipped sign! flips=' + bFlips);
+const hCam = new THREE.PerspectiveCamera(45, 9 / 16, 0.15, 320);
+hCam.position.set(0, 2, 6);
+hCam.lookAt(0, 1.5, 0);
+hCam.rotateZ(0.22); // tilt badly
+const hl = enforceHorizonLock(THREE, hCam);
+if (!hl.ok || Math.abs(hl.rollDeg) > 0.05) throw new Error('enforceHorizonLock failed: ' + JSON.stringify(hl));
+console.log('V660_HORIZON_LOCK_OK flips=' + bFlips + ' rollDeg=' + hl.rollDeg);
+
+// 6. v6.7.0 Dual-Aspect Safe Zone check (16:9 vs 9:16)
+import { SAFE_ZONE_16X9_NDC, SAFE_ZONE_NDC, getSafeZoneNdcForAspect } from './vendor/camera_rig.js';
+import { SAFE_ZONE_16X9, getSafeZoneForAspect } from './vendor/cinema_camera.js';
+if (getSafeZoneNdcForAspect(16 / 9) !== SAFE_ZONE_16X9_NDC) throw new Error('Expected 16:9 NDC safe zone');
+if (getSafeZoneNdcForAspect(9 / 16) !== SAFE_ZONE_NDC) throw new Error('Expected 9:16 NDC safe zone');
+if (getSafeZoneForAspect(16 / 9) !== SAFE_ZONE_16X9) throw new Error('Expected 16:9 safe zone');
+console.log('V670_DUAL_ASPECT_OK');
+
+// 7. v6.9.0 Unified camera/ hub + C1 Hermite spline + W=19 SG + Auto Whip Blur
+import {
+  evaluateTimeSplineC1,
+  buildHorizonLockedQuat,
+  bakeUltraSmoothCameraTrack60Hz,
+  computeAutoWhipBlurFromVelocity,
+  matchVoiceoverCameraBeat,
+} from './camera/index.js';
+const c1Keys = [
+  { t: 0.0, p: [0, 2, 10], l: [0, 1, 0], fov: 42 },
+  { t: 1.8, p: [2, 2.2, 6], l: [0, 1.2, 0], fov: 44 },
+  { t: 2.5, p: [6, 12, 2], l: [0, 16, 0], fov: 56 },
+  { t: 4.0, p: [3, 22, -2], l: [0, 22, 0], fov: 46, holdSettle: true },
+];
+const vBefore = evaluateTimeSplineC1(THREE, c1Keys, 1.799).velMag;
+const vAfter = evaluateTimeSplineC1(THREE, c1Keys, 1.801).velMag;
+if (Math.abs(vAfter - vBefore) / Math.max(1e-3, vBefore) > 0.05) {
+  throw new Error('C1 velocity jump across unequal dt segments: ' + vBefore + ' vs ' + vAfter);
+}
+const uTrack = bakeUltraSmoothCameraTrack60Hz(THREE, (t) => evaluateTimeSplineC1(THREE, c1Keys, t), 4.0, { hz: 60, sgWindow: 19 });
+const blurFast = computeAutoWhipBlurFromVelocity(THREE, uTrack, 2.15);
+const blurCalm = computeAutoWhipBlurFromVelocity(THREE, uTrack, 0.35);
+if (blurFast.strength <= 0.1) throw new Error('Expected auto whip blur on fast launch sweep: ' + JSON.stringify(blurFast));
+if (blurCalm.strength >= blurFast.strength) throw new Error('Expected calmer blur on slow segment');
+const voHit = matchVoiceoverCameraBeat('He looks down at the ticket and bolt as the car drops');
+if (!voHit.some((h) => h.id === 'concrete_noun_macro') || !voHit.some((h) => h.id === 'gaze_line_tilt_pov')) {
+  throw new Error('Expected VO grammar matches: ' + JSON.stringify(voHit));
+}
+const hq = buildHorizonLockedQuat(THREE, [0, 2, 5], [0, 1.5, 0], { rollDeg: 0 });
+const he = new THREE.Euler().setFromQuaternion(hq, 'YXZ');
+if (Math.abs(he.z) > 1e-3) throw new Error('Direct quaternion horizon lock drifted: ' + he.z);
+console.log('V690_CAMERA_HUB_OK blurFast=' + blurFast.strength.toFixed(2) + ' sg=19');
+"""
+            res_glide = subprocess.run(["node", "--input-type=module", "-e", glide_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_glide.returncode == 0 and "V650_GLIDE_POV_OK" in res_glide.stdout and "V690_CAMERA_HUB_OK" in res_glide.stdout, f"v6.5-v6.9 camera JS test failed: {res_glide.stderr} {res_glide.stdout}"
+
+            # v6.9.0 static audit checks for [RULE-059] and [RULE-060] + camera/ folder integrity
+            for rel_cam in ("camera/README.md", "camera/CAMERA_FORMULA.md", "camera/RULES_AND_GATES.md", "camera/camera_presets.json", "camera/index.js"):
+                assert os.path.isfile(os.path.join(REPO, rel_cam)), f"Missing unified camera hub file: {rel_cam}"
+            bad_spline_dir = os.path.join(tmp, "bad_v69_spline")
+            os.makedirs(bad_spline_dir, exist_ok=True)
+            with open(os.path.join(bad_spline_dir, "index.html"), "w") as f:
+                f.write('<meta name="duration" content="40.0"/><script type="module" src="./app.js"></script>')
+            with open(os.path.join(bad_spline_dir, "app.js"), "w") as f:
+                f.write("const u = lerp(rawU, smootherstep(rawU), 0.45); const mv = 'drone_spline';\nconst tTrunks = new THREE.InstancedMesh(g, m, 180); tTrunks.castShadow = true;\n")
+            aud_v69 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_spline_dir}}, req_id=109)["result"]["content"][0]["text"])
+            assert any("[RULE-059]" in w for w in aud_v69["warnings"]), f"Expected [RULE-059]: {aud_v69}"
+            assert any("[RULE-060]" in w for w in aud_v69["warnings"]), f"Expected [RULE-060]: {aud_v69}"
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

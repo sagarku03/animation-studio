@@ -333,15 +333,34 @@ def tool_verify_keyframes(args: dict) -> dict:
     else:
         num_frames = max(1, min(24, int(args.get("num_frames", 6))))
         timestamps = None
-    width = max(160, min(1280, int(args.get("width", 480))))
-    height = max(160, min(1280, int(args.get("height", 854))))
-    output_sheet = os.path.abspath(args["output_sheet"]) if args.get("output_sheet") else None
-    timeout_sec = float(args.get("timeout_sec", 45.0))
-    cols = max(1, min(6, int(args.get("cols", min(3, num_frames)))))
-
     html = open(os.path.join(project_dir, "index.html"), "r", encoding="utf-8", errors="ignore").read()
     dm = re.search(r'name=["\']duration["\']\s+content=["\']([0-9.]+)["\']', html)
     duration = float(args.get("duration_sec") or (dm.group(1) if dm else 5.0))
+
+    # v6.7.0 Dual-Aspect Auto-Detection: never force 9:16 onto 16:9 projects (or vice versa)!
+    aspect_meta = re.search(r'name=["\']aspect["\']\s+content=["\'](16:9|9:16|auto)["\']', html, re.IGNORECASE)
+    bp_aspect = None
+    bp_path = os.path.join(project_dir, "director_blueprint.json")
+    if os.path.isfile(bp_path):
+        try:
+            bp_aspect = json.load(open(bp_path, "r", encoding="utf-8")).get("aspect")
+        except Exception:
+            bp_aspect = None
+    req_aspect = str(args.get("aspect") or "").strip()
+    if req_aspect in ("16:9", "9:16"):
+        aspect_detected = req_aspect
+    elif aspect_meta and aspect_meta.group(1).lower() in ("16:9", "9:16"):
+        aspect_detected = aspect_meta.group(1)
+    elif bp_aspect in ("16:9", "9:16"):
+        aspect_detected = bp_aspect
+    else:
+        aspect_detected = "16:9" if (int(args.get("width", 0) or 0) > int(args.get("height", 0) or 0)) else "9:16"
+    def_w, def_h = (854, 480) if aspect_detected == "16:9" else (480, 854)
+    width = max(160, min(1280, int(args.get("width") or def_w)))
+    height = max(160, min(1280, int(args.get("height") or def_h)))
+    output_sheet = os.path.abspath(args["output_sheet"]) if args.get("output_sheet") else None
+    timeout_sec = float(args.get("timeout_sec", 45.0))
+    cols = max(1, min(6, int(args.get("cols", min(3, num_frames)))))
 
     handler = functools.partial(_SilentHandler, directory=project_dir)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -461,10 +480,22 @@ def tool_verify_keyframes(args: dict) -> dict:
                     render_stats = json.loads(rs_raw)
             except Exception:
                 pass
+            safe_zone_ndc = None
+            try:
+                sz_raw = ws.call("Runtime.evaluate", {
+                    "expression": "typeof window.__checkSafeZoneNDC === 'function' ? JSON.stringify(window.__checkSafeZoneNDC()) : null",
+                    "returnByValue": True,
+                }).get("result", {}).get("value")
+                if sz_raw:
+                    safe_zone_ndc = json.loads(sz_raw)
+            except Exception:
+                pass
             png_paths.append(out_png)
             f_entry = {"index": idx, "t_sec": t_sec, **stats, **density}
             if render_stats:
                 f_entry["render_stats"] = render_stats
+            if safe_zone_ndc:
+                f_entry["safe_zone_ndc"] = safe_zone_ndc
             frames_info.append(f_entry)
 
         console_errors = []
@@ -532,6 +563,11 @@ def tool_verify_keyframes(args: dict) -> dict:
         valid_edge = [fi["sobel_edge_density"] for fi in frames_info if fi.get("sobel_edge_density", -1) >= 0]
         valid_ent = [fi["quadrant_entropy_min"] for fi in frames_info if fi.get("quadrant_entropy_min", -1) >= 0]
         max_calls = max((fi.get("render_stats", {}).get("calls", 0) for fi in frames_info), default=0)
+        safe_zone_violations = sum(
+            len((fi.get("safe_zone_ndc") or {}).get("violations") or [])
+            for fi in frames_info
+            if isinstance(fi.get("safe_zone_ndc"), dict)
+        )
         density_summary = {
             "empty_sky_frames": empty_sky_frames,
             "avg_top3_sky_flat_pct": round(sum(valid_sky) / len(valid_sky), 1) if valid_sky else -1.0,
@@ -540,11 +576,14 @@ def tool_verify_keyframes(args: dict) -> dict:
             "min_quadrant_entropy": min(valid_ent) if valid_ent else -1.0,
             "max_draw_calls": max_calls,
             "draw_call_warning": max_calls > 900,
+            "safe_zone_violations": safe_zone_violations,
         }
         val_ok = True if scene_validation is None else bool(scene_validation.get("ok", True))
         out = {
             "ok": len(console_errors) == 0 and blank_count == 0 and dark_count == 0 and val_ok and not gpu_crash,
             "backend": gl_backend,
+            "aspect_detected": aspect_detected,
+            "frame_size": [width, height],
             "frames_rendered": len(frames_info),
             "blank_frames": blank_count,
             "underexposed_frames": dark_count,

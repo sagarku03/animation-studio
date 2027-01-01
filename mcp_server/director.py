@@ -152,7 +152,7 @@ def tool_direct_storyboard(args: dict) -> dict:
         {"id": "loc_main", "kind": "interior", "portals": [{"id": "main_door", "leads_to": "loc_exterior"}]},
     ])
     cast = list(args.get("cast") or [
-        {"id": "red_hero", "name": "Red Hero", "hair": "headband", "outfit": "hoodie", "accent": "#e81432", "gear": ["badge", "pocket"]},
+        {"id": "purple_hero", "name": "Purple Hero v2", "headwear": "none", "outfit": "hoodie", "accent": "#7b42cc", "hasBadge": False, "gear": ["cowl", "drawstrings"]},
     ])
     props = list(args.get("props") or [])
     style_bible = dict(args.get("style_bible") or {
@@ -178,35 +178,74 @@ def tool_direct_storyboard(args: dict) -> dict:
         else:
             raise ValueError("Provide shots[], vtt_path, or script_lines[].")
 
-        # Synthesize tension-aware shot progression scaffold (draft: enrich metaphors/blocking before final lock!)
+        # v6.5.0 12-Beat Bold Zero-Repetition Creative Director Matrix (camera_glide_pov_research_100.md)
+        # Breaks the same-side 3/4 trap, defaults crisp deep focus on stylized comedy (#61/#64/#67),
+        # and pairs true Character-to-Character POV sandwiches (pov_down <-> pov_up)!
+        # (shot_type, lens_mm, angle_psych, comp, move, dof, thirds_side, thirds_amt, dutch_deg, fov_boost, macro, bishop_bank)
         loc_ids = [loc["id"] for loc in locations]
         n = len(raw_beats)
         total_dur = max(duration_sec, raw_beats[-1]["t_end"] if raw_beats else 3.0)
-        prog_cycle = [
-            ("insert_ecu", 50, "low_angle", "rule_of_thirds_left", "push_in"),
-            ("action_ms", 35, "eye_level", "rule_of_thirds_right", "tracking"),
-            ("ots", 28, "eye_level", "over_shoulder", "push_in"),
-            ("establishing_ws", 22, "high_angle", "leading_lines", "dolly_lateral"),
-            ("reaction_cu", 75, "eye_level", "rule_of_thirds_left", "micro_push"),
-            ("climax_low", 24, "low_angle", "center_hero_symmetry", "whip_push"),
-            ("resolution_ws", 26, "eye_level", "rule_of_thirds_left", "pull_back"),
+        matrix_cycle = [
+            # 0: Hook Vertical/Crane Glide (9:16 native, DEAD-LEVEL 0.0° horizon! #5/#12)
+            ("ews",          20, "high_vulnerable", "leading_lines",        "crane_jib",    "ws",  "center", 0.00,  0.0,  0, False, False),
+            # 1: Crisp Dead-On Frontal Setup (0.0° level, zero muddy blur!)
+            ("ms",           35, "eye_level",       "center_hero_symmetry", "push_in",      "ws",  "center", 0.00,  0.0,  0, False, False),
+            # 2: Left Rear "French Over" OTS (0.0° level)
+            ("ots",          44, "shoulder",        "over_shoulder",        "arc_orbit",    "ws",  "right",  0.14,  0.0,  0, False, False),
+            # 3: Diagonal 3/4 Profile Silhouette (0.0° level)
+            ("clean_single", 50, "eye_level",       "rule_of_thirds_left",  "dolly_lateral","ws",  "left",   0.14,  0.0,  0, False, False),
+            # 4: Macro Prop Clue Insert (0.0° level)
+            ("insert",       60, "shoulder",        "center_hero_symmetry", "push_in",      "ws",  "center", 0.00,  0.0,  0, True,  False),
+            # 5: Opposite-Flank Smooth Drone Arc (0.0° level — zero roll oscillation!)
+            ("ws",           22, "low_hero",        "leading_lines",        "drone_spline", "ws",  "center", 0.00,  0.0,  6, False, False),
+            # 6: Clean Worm's-Eye Hero Triumph (0.0° level!)
+            ("cowboy",       24, "worm_eye",        "center_hero_symmetry", "crane_jib",    "ws",  "center", 0.00,  0.0,  0, False, False),
+            # 7: Character Downward POV w/ Hands/Lap-Bar Anchor (#26/#28/#48)
+            ("pov_down",     28, "bird_eye",        "leading_lines",        "pov",          "ws",  "center", 0.00,  0.0,  0, False, False),
+            # 8: Reverse Upward POV w/ Hand/Prop Anchor (#26/#33)
+            ("pov_up",       24, "worm_eye",        "center_hero_symmetry", "pov",          "ws",  "center", 0.00,  0.0,  0, False, False),
+            # 9: Solo Emotional Tight CU (0.0° level, ultra-light DoF ONLY here!)
+            ("cu",           58, "eye_level",       "center_hero_symmetry", "micro_push",   "cu",  "center", 0.00,  0.0,  0, False, False),
+            # 10: Wes Anderson Symmetrical Frontal Two-Shot / Vertigo (#37)
+            ("two_shot",     30, "eye_level",       "center_hero_symmetry", "dolly_zoom",   "ws",  "center", 0.00,  0.0,  0, False, False),
+            # 11: Finale Rare Dutch Cliffhanger Pull-Out (ONLY canted shot in entire sequence! #6/#61)
+            ("ws",           24, "eye_level",       "rule_of_thirds_left",  "crane_jib",    "ws",  "left",   0.12, 10.0,  0, False, False),
         ]
         raw_shots = []
+        prev_yaw = -40
         for i, b in enumerate(raw_beats):
             u = (i + 0.5) / max(1, n)
-            if i == 0:
-                st, lens, ang, comp, mv = prog_cycle[0]
-            elif i == n - 1:
-                st, lens, ang, comp, mv = prog_cycle[6]
-            elif 0.65 <= u <= 0.86:
-                st, lens, ang, comp, mv = prog_cycle[5] if i % 2 == 0 else prog_cycle[4]
-            else:
-                st, lens, ang, comp, mv = prog_cycle[1 + ((i - 1) % 4)]
-            lid = loc_ids[min(len(loc_ids) - 1, int(u * len(loc_ids)))]
-            tension = _default_tension(u, n, i)
-            yaw = ((-35 + (i * 52)) % 160) - 80
-            dist = 2.0 if st in ("insert_ecu", "reaction_cu") else (7.8 if st in ("establishing_ws", "resolution_ws") else 4.2)
             txt = b["narration"]
+            txt_l = txt.lower()
+            tension = _default_tension(u, n, i)
+            if i == 0:
+                spec = matrix_cycle[0]
+            elif i == n - 1:
+                spec = matrix_cycle[11]
+            elif re.search(r"\b(?:shock|twist|wait|kya|ruko|sudden|freeze|reveal|omg|twist)\b", txt_l):
+                spec = matrix_cycle[10]
+            elif re.search(r"\b(?:panic|scared|fear|dar|bhaag|scream|help|cry|roya|ro)\b", txt_l):
+                spec = matrix_cycle[9]
+            elif re.search(r"\b(?:win|jeet|hero|power|king|boss|jump|kood)\b", txt_l):
+                spec = matrix_cycle[6]
+            elif re.search(r"\b(?:drop|fall|down|neeche|height|upar|sky|world|park)\b", txt_l):
+                spec = matrix_cycle[8] if tension < 8 else matrix_cycle[5]
+            elif re.search(r"\b(?:belt|bolt|key|phone|ticket|note|ring|watch|clue|gun|cup)\b", txt_l):
+                spec = matrix_cycle[4]
+            else:
+                spec = matrix_cycle[1 + ((i - 1) % 8)]
+
+            st, lens, ang, comp, mv, dof_p, t_side, t_amt, dutch, fov_boost, is_macro, b_bank = spec
+            lid = loc_ids[min(len(loc_ids) - 1, int(u * len(loc_ids)))]
+            # Guarantee >= 35° yaw delta across consecutive shots without violating 180° axis!
+            yaw = prev_yaw + (48 if i % 2 == 0 else -44)
+            yaw = max(-78, min(78, yaw))
+            prev_yaw = yaw
+            dist = 1.6 if st in ("ecu", "insert") else (2.4 if st in ("cu", "clean_single") else (8.2 if st == "ews" else 4.2))
+            is_whip = (tension >= 9 and i > 0) or mv == "whip_pan"
+            transition = "whip_pan" if is_whip else ("j_cut" if i > 0 and i % 3 == 0 else ("match_cut" if i % 5 == 0 else "cut_on_action"))
+            trauma_val = round(min(0.92, 0.45 + (tension - 7) * 0.16), 2) if tension >= 8 else None
+            eye_tgt = [0.0, 1.48, 0.0] if st in ("ots", "clean_single", "cu") else None
             raw_shots.append({
                 "id": f"s{i + 1:02d}",
                 "beat_id": f"b{i + 1:02d}",
@@ -219,21 +258,31 @@ def tool_direct_storyboard(args: dict) -> dict:
                 "camera_yaw_deg": yaw,
                 "camera_dist": dist,
                 "camera_move": mv,
+                "easing": "smootherstep",
+                "dof_preset": dof_p,
+                "thirds_side": t_side,
+                "thirds_amount": t_amt,
+                "dutch_deg": dutch,
+                "fov_boost": fov_boost,
+                "macro": is_macro,
+                "bishop_bank": b_bank,
+                "trauma": trauma_val,
+                "eye_line_target": eye_tgt,
                 "motivated_by": f"Tracks emotional beat for: {txt[:48]}",
                 "composition": comp,
                 "axis_180_side": "south",
                 "eye_trace_xy": _default_eye_trace(i, comp),
                 "tension_score": tension,
                 "emotion_state": "shock" if tension >= 8 else ("curiosity" if i == 0 else ("relief" if i == n - 1 else "suspense")),
-                "open_loop": f"hook_loop_1" if i == 0 else ("" if i == n - 1 else "active_mystery"),
+                "open_loop": "hook_loop_1" if i == 0 else ("" if i == n - 1 else "active_mystery"),
                 "payoff_ref": "hook_loop_1" if i == n - 1 else "",
-                "transition": "j_cut" if i > 0 and i % 3 == 0 else ("whip_pan" if tension >= 9 else "cut_on_action"),
-                "sfx_cue": "impact_hit" if tension >= 8 else ("riser_soft" if i == 0 else "foley_subtle"),
+                "transition": transition,
+                "sfx_cue": "impact_hit" if tension >= 8 else ("whip_whoosh" if is_whip else ("riser_soft" if i == 0 else "foley_subtle")),
                 "narration": txt,
                 "show_dont_tell_visual": f"Concrete prop/action framing revealing: {txt[:56]}",
-                "fg_layer": "Framed architectural edge or shoulder silhouette anchoring camera depth",
+                "fg_layer": "Framed architectural arch/branch repoussoir or shoulder silhouette anchoring depth",
                 "mg_layer": f"Lead actor performs active beat synced to '{txt[:40]}'",
-                "bg_layer": "Living depth background with lit windows, props, and horizon enclosure",
+                "bg_layer": "Living depth background with balloons/kites/clouds, props & horizon enclosure",
                 "action": f"Dynamic motivated staging and facial beat reacting to '{txt[:48]}'",
                 "prop_events": [],
                 "lighting_mood": style_bible["color_script"][0],
@@ -272,6 +321,8 @@ def tool_direct_storyboard(args: dict) -> dict:
         "title": str(args.get("title") or os.path.basename(project_dir)),
         "aspect": aspect,
         "duration_sec": duration_sec,
+        "camera_near": 0.15,
+        "camera_far": 320.0,
         "style_preset": preset_name,
         "style_bible": style_bible,
         "locations": locations,
@@ -683,6 +734,83 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
         has_odds = bool(re.search(r"\b(?:cluster|group|triad|odd|3-5-7|big.?medium.?small|vignette|kiosk|shrub|understory|berm|reeds|decal)\b", all_text, re.IGNORECASE))
         if not has_odds:
             warnings.append("[CD-31] Density clustering advisory: organize midground/moat props into rule-of-odds (3-5-7) & Big-Medium-Small (60-30-10) storytelling clusters via vendor/density_kit.js.")
+
+    # --- v6.4.0 Camera Mastery Gates ([CD-32]..[CD-35]) distilled from camera_research_100.md ---
+    # [CD-32] 7-Second Pan / Angular Velocity Comfort Limit (#98)
+    for sh in shots:
+        mv = str(sh.get("camera_move") or "").lower()
+        tr = str(sh.get("transition") or "").lower()
+        dur_s = max(0.05, float(sh.get("t_end", 0)) - float(sh.get("t_start", 0)))
+        if mv != "whip_pan" and tr != "whip_pan":
+            sw_deg = abs(float(sh.get("sweep_deg") or sh.get("pan_deg") or 0.0))
+            if sw_deg > 0 and (sw_deg / dur_s) > 35.0:
+                warnings.append(f"[CD-32] Pan angular speed on '{sh.get('id')}' is {sw_deg / dur_s:.1f}°/s (> 35°/s comfort / 7-second rule). Slow down or mark whip_pan w/ velocity blur.")
+
+    # [CD-33] Dutch Tilt / Horizon Roll Comfort Cap (#95)
+    for sh in shots:
+        roll_abs = abs(float(sh.get("dutch_deg") or sh.get("dutchRollDeg") or sh.get("roll_deg") or 0.0))
+        dur_s = max(0.05, float(sh.get("t_end", 0)) - float(sh.get("t_start", 0)))
+        if roll_abs > 22.0:
+            hard_failures.append(f"[CD-33] Extreme Dutch tilt {roll_abs:.1f}° on '{sh.get('id')}' (> 22° shock ceiling — induces disorientation/VIMS).")
+        elif roll_abs > 15.0 and dur_s > 2.2:
+            warnings.append(f"[CD-33] Sustained Dutch tilt {roll_abs:.1f}° for {dur_s:.2f}s on '{sh.get('id')}' (> ±15° comfort cap; ease back to 0°).")
+
+    # [CD-34] 9:16 Extreme Wide Lens & Depth Precision Advisory (#80, #81)
+    ultra_wides = [sh.get("id") for sh in shots if float(sh.get("lens_mm") or 35) < 18.0]
+    if ultra_wides:
+        warnings.append(f"[CD-34] Extreme ultra-wide lens (<18mm) on shot(s) {ultra_wides[:4]} risks bulbous 9:16 edge distortion; clamp >= 18-24mm.")
+    cam_near = bp.get("camera_near")
+    cam_far = bp.get("camera_far")
+    if isinstance(cam_near, (int, float)) and isinstance(cam_far, (int, float)) and cam_near > 0:
+        if (cam_far / cam_near) > 3000.0:
+            warnings.append(f"[CD-34] Depth precision risk: far/near={cam_far / cam_near:.0f} (> 3000); keep near >= 0.15 and far <= 320m to stop Z-fighting.")
+
+    # [CD-35] 3D Eye-Line Height Match & Trauma² Impact Sync (#84, #96)
+    srs_shots = [sh for sh in shots if str(sh.get("shot_type") or "").lower() in ("ots", "dirty_single", "clean_single") or "srs" in str(sh.get("transition") or "").lower()]
+    if len(srs_shots) >= 2 and not any(sh.get("eye_line_target") or sh.get("eyeline_target") for sh in srs_shots):
+        warnings.append("[CD-35] SRS eye-line advisory: attach world-space `eye_line_target` coordinates on opposing OTS/single shots so gaze vectors mirror cleanly across cuts.")
+    hi_impact = [sh for sh in shots if float(sh.get("tension_score") or 0) >= 8 and re.search(r"\b(?:slam|crash|impact|snap|hit|break|boom|stomp|drop)\b", str(sh.get("action") or ""), re.IGNORECASE)]
+    if hi_impact and not any(sh.get("trauma") is not None for sh in hi_impact):
+        warnings.append("[CD-35] Impact shake advisory: tag peak impact shots with `trauma` [0.3..0.95] for Squirrel Eiserloh trauma² rotational shake via computeTraumaShake().")
+
+    # [CD-36] v6.5.0 Bold Angle Diversity (Anti Same-Side Trap) & POV Sandwich Pairing
+    yaw_signs = []
+    for sh in shots:
+        y = sh.get("camera_yaw_deg")
+        if isinstance(y, (int, float)) and abs(y) >= 12:
+            yaw_signs.append((sh.get("id", "?"), 1 if y > 0 else -1))
+    same_side_streak = 1
+    for i in range(1, len(yaw_signs)):
+        if yaw_signs[i][1] == yaw_signs[i - 1][1]:
+            same_side_streak += 1
+            if same_side_streak >= 4:
+                warnings.append(f"[CD-36] Same-side camera trap around '{yaw_signs[i][0]}' ({same_side_streak} shots clustered on one flank) — alternate +X/-X, profile_90, dead-on sym_frontal, or rear French-Over!")
+                break
+        else:
+            same_side_streak = 1
+    pov_shots = [sh for sh in shots if str(sh.get("camera_move") or "").lower() == "pov" or str(sh.get("shot_type") or "").lower() in ("pov", "pov_down", "pov_up")]
+    if len(pov_shots) == 1 and re.search(r"\b(?:look(?:s|ing)?\s+(?:down|up)|below|above|sister|brother|down\s+at)\b", all_text, re.IGNORECASE):
+        warnings.append("[CD-36] Unpaired POV advisory: pair downward character POV with a reverse upward POV + reaction hold (Kuleshov POV sandwich via computeCharToCharPOV()).")
+
+    # [CD-37] v6.6.0 Dead-Level Horizon Lock & Dutch Rarity Rule (#5, #6, #61, #85)
+    canted = [sh.get("id", "?") for sh in shots if abs(float(sh.get("dutch_deg") or sh.get("dutchRollDeg") or 0.0)) > 1.5]
+    if abs(float(shots[0].get("dutch_deg") or shots[0].get("dutchRollDeg") or 0.0)) > 1.0:
+        warnings.append(f"[CD-37] Opening shot '{shots[0].get('id')}' is tilted! Lock opening establishing shot at 0.0° dead-level horizon to avoid dizziness (#5/#12).")
+    if len(canted) > 2:
+        warnings.append(f"[CD-37] Dutch angle overuse ({len(canted)} tilted shots: {canted[:4]}) — keep <= 2 rare canted punctuations per Short (#6/#61/#99).")
+
+    # [CD-38] v6.9.0 Voiceover -> Camera Grammar Sync (camera/CAMERA_FORMULA.md, 6-video corpus)
+    has_macro_cue = bool(re.search(r"\b(?:bolt|ticket|shell|dial|coin|key|book|note|sign|clue|chabi|pech|joote)\b", all_text, re.IGNORECASE))
+    has_insert_shot = any(str(sh.get("shot_type") or "").lower() in ("insert", "insert_ecu", "ecu", "cu") for sh in shots)
+    if has_macro_cue and not has_insert_shot:
+        warnings.append("[CD-38] VO->Camera noun rule: narration names a concrete prop/clue but storyboard lacks an `insert`/`ecu` close-up shot (see camera/CAMERA_FORMULA.md Law #1).")
+
+    # [CD-39] v6.9.0 Continuous-Oner Flow & Auto Shutter-Blur Advisory (REF3/REF4/7xS87iActkU)
+    drone_shots = [sh for sh in shots if str(sh.get("camera_move") or "").lower() in ("drone_spline", "crane_jib", "whip_pan")]
+    if bp.get("camera_style") == "continuous_oner" and len(shots) > max(6, int(total_dur / 8.0)):
+        warnings.append(f"[CD-39] `continuous_oner` mode recommends 0-3 hard cuts per 40-60s (got {len(shots)} shots) — chain waypoints with evaluateTimeSplineC1() + auto whip blur!")
+    elif total_dur >= 20.0 and len(drone_shots) >= 2 and not any(sh.get("motion_blur") or sh.get("auto_whip_blur") for sh in drone_shots):
+        warnings.append("[CD-39] Fast flight blur advisory: enable `auto_whip_blur` (`computeAutoWhipBlurFromVelocity`) on `drone_spline`/whip bridges to prevent stroboscopic judder.")
 
     score = sum(v["score"] for v in breakdown.values())
     grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))

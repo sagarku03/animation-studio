@@ -25,6 +25,18 @@ export const SAFE_ZONE_9X16 = {
   yMax: 1248 / 1920, // 0.650 (clears bottom 35% captions/CTA)
 };
 
+// Broadcast 90% action-safe / 85% title-safe margins for 16:9 landscape (1920x1080)
+export const SAFE_ZONE_16X9 = {
+  xMin: 0.05,
+  xMax: 0.95,
+  yMin: 0.075,
+  yMax: 0.90,
+};
+
+export function getSafeZoneForAspect(aspect = 16 / 9) {
+  return (Number(aspect) || 1.777) >= 1.1 ? SAFE_ZONE_16X9 : SAFE_ZONE_9X16;
+}
+
 function _smooth01(a, b, x) {
   const t = Math.max(0, Math.min(1, (x - a) / Math.max(1e-5, b - a)));
   return t * t * (3 - 2 * t);
@@ -131,9 +143,9 @@ function _fbm1D(t, seed = 1) {
  */
 export function getHandheldOffset(tSec = 0, opts = {}) {
   const {
-    ampPos = 0.022,
-    ampRot = 0.0020,
-    ampRoll = 0.004,
+    ampPos = 0.012,
+    ampRot = 0.0012,
+    ampRoll = 0.0, // v6.6.0 (#5, #85): Default ZERO roll wobble — never induce dizzying horizon tilt!
     freq = 0.78,
     seed = 1.0,
     lensMm = 35,

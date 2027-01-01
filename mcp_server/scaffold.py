@@ -78,6 +78,7 @@ def tool_scaffold_project(args: dict) -> dict:
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <meta name="duration" content="{duration_sec}"/>
+<meta name="aspect" content="{aspect}"/>
 <title>{title}</title>
 <style>
 * {{ margin: 0; padding: 0; box-sizing: border-box; }}
@@ -130,6 +131,8 @@ import {{
 }} from './vendor/world_enclosure.js';
 import {{ createStylizedTree }} from './vendor/stylized_foliage.js';
 import {{ lensMmToFov, applyRuleOfThirds, addMotivatedHandheld }} from './vendor/cinema_camera.js';
+import {{ updateTexelSnappedShadow, checkSubjectsInSafeZoneNDC, enforceDepthPrecision }} from './vendor/camera_rig.js';
+import {{ createMultiCamSequencer }} from './vendor/multicam_sequencer.js';
 import {{ createCinemaPostPipeline }} from './vendor/cinema_post.js';
 import {{ createSceneValidator }} from './vendor/scene_validator.js';
 
@@ -424,6 +427,8 @@ init();
 import {{ createUnifiedLightRig, createHorizonSilhouetteRing }} from './vendor/world_enclosure.js';
 import {{ createRoundedBox, enforceDielectricMatte }} from './vendor/arch_kit.js';
 import {{ lensMmToFov, applyRuleOfThirds, addMotivatedHandheld }} from './vendor/cinema_camera.js';
+import {{ updateTexelSnappedShadow, checkSubjectsInSafeZoneNDC, enforceDepthPrecision }} from './vendor/camera_rig.js';
+import {{ createMultiCamSequencer }} from './vendor/multicam_sequencer.js';
 import {{ createCinemaPostPipeline }} from './vendor/cinema_post.js';
 import {{ createSceneValidator }} from './vendor/scene_validator.js';
 
@@ -480,16 +485,31 @@ async function init() {{
   hero.name = 'hero';
   scene.add(hero);
 
-  const camera = new THREE.PerspectiveCamera(lensMmToFov(35, {{ aspect: {cam_aspect} }}), {cam_aspect}, 0.25, 240);
+  const camera = new THREE.PerspectiveCamera(lensMmToFov(35, {{ aspect: {cam_aspect} }}), {cam_aspect}, 0.15, 320);
+  enforceDepthPrecision(camera, {{ maxRatio: 3000, minNear: 0.15 }});
+  const tHalf = DURATION * 0.5;
+  const sequencer = createMultiCamSequencer({{
+    durationSec: DURATION,
+    shots: [
+      {{ id: 'S01', t0: 0,     t1: tHalf, kind: 'ews', move: 'crane_jib', lensMm: 24, startPos: [-4.6, 3.6, 9.2], endY: 2.1, startLook: [0, 1.1, 0], endLook: [0, 1.2, 0], easing: 'smootherstep' }},
+      {{ id: 'S02', t0: tHalf, t1: DURATION, kind: 'mcu', move: 'push_in', transition: 'whip_pan', whipDurSec: 0.22, lensMm: 50, startPos: [2.2, 1.5, 5.2], startLook: [0, 1.2, 0], easing: 'smootherstep', dofCfg: {{ enabled: true, focusDist: 4.6, focusRange: 2.2, aperture: 1.2, maxBlurPx: 3.6 }} }},
+    ],
+    boundsOpts: {{ minY: 0.6, maxRadius: 72 }},
+    depthOpts: {{ maxRatio: 3000, minNear: 0.15 }},
+  }});
   const validator = createSceneValidator(THREE);
-  window.__validateScene = () => validator.validate({{
-    actors: [hero],
-    grounds: [ground],
-    heroes: [hero],
-    camera,
-    scene,
-    hasColorGrade: true,
-    stageCanvas: outCanvas,
+  window.__checkSafeZoneNDC = () => checkSubjectsInSafeZoneNDC(THREE, camera, {{ hero }});
+  window.__validateScene = () => ({{
+    ...validator.validate({{
+      actors: [hero],
+      grounds: [ground],
+      heroes: [hero],
+      camera,
+      scene,
+      hasColorGrade: true,
+      stageCanvas: outCanvas,
+    }}),
+    multiCam: sequencer.audit({{ near: camera.near, far: camera.far }}),
   }});
 
   let lastW = 0, lastH = 0;
@@ -497,18 +517,13 @@ async function init() {{
     const w = Math.max(128, reqW || outCanvas.clientWidth || {prev_w});
     const h = Math.max(128, reqH || outCanvas.clientHeight || {prev_h});
     const t = Math.max(0, Math.min(DURATION, tSec || 0));
-    const u = t / DURATION;
     if (w !== lastW || h !== lastH) {{
       lastW = w; lastH = h;
       renderer.setSize(w, h, false);
     }}
-    const ease = smoothstep(0.0, 1.0, u);
-    camera.fov = lensMmToFov(35, {{ aspect: w / Math.max(1, h) }});
     camera.aspect = w / Math.max(1, h);
-    camera.updateProjectionMatrix();
-    camera.position.set(-2.5 + ease * 5.0, 2.4 + ease * 0.6, 8.5 - ease * 1.4);
-    addMotivatedHandheld(camera, t, {{ ampPos: 0.015, ampRot: 0.0012 }});
-    applyRuleOfThirds(THREE, camera, [0, 1.1, 0], {{ side: 'left', amount: 0.14, yBias: 0.03 }});
+    sequencer.evaluate(THREE, camera, post, t, {{ aspect: camera.aspect }});
+    updateTexelSnappedShadow(THREE, rig.sun, [0, 1.1, 0], {{ lightDir: rig.sun.position, frustumSize: 18, distance: 32 }});
     horizon.followCameraXZ(camera);
     if (rig.sky?.material?.uniforms?.uTime) rig.sky.material.uniforms.uTime.value = t;
 

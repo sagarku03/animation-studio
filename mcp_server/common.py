@@ -38,6 +38,7 @@ CORE_3D_KIT_MODULES = (
     "vehicles3d.js",
     "cinema_camera.js",
     "camera_rig.js",
+    "camera_smooth_engine.js",
     "director_cam.js",
     "cinema_post.js",
     "arch_kit.js",
@@ -65,6 +66,7 @@ CORE_3D_KIT_MODULES = (
     "natural_motion.js",
     "hero_npc.js",
     "multicam.js",
+    "multicam_sequencer.js",
     "char3d_archetypes.js",
     "char3d_rig.js",
     "motion_fx.js",
@@ -83,9 +85,10 @@ STUDIO_KIT_MODULES = (
 ) + CORE_3D_KIT_MODULES
 
 VALID_SHOT_TYPES = {
-    # 16 canonical cinematography framings
+    # 16 canonical cinematography framings + v6.5.0 bold POV/angle types
     "ews", "ws", "fs", "mfs", "cowboy", "ms", "mcu", "cu", "ecu",
     "insert", "cutaway", "two_shot", "three_shot", "ots", "dirty_single", "clean_single",
+    "pov", "pov_down", "pov_up", "profile_90", "sym_frontal", "french_ots",
     # 6 legacy v3.x aliases
     "establishing_ws",
     "action_ms",

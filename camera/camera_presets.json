@@ -1,0 +1,61 @@
+{
+  "version": "6.9.0",
+  "default_mode": "continuous_oner",
+  "reference_corpus": [
+    "7xS87iActkU",
+    "Pk_km-AuRmc",
+    "_X74E9l4F5c",
+    "smQN5fzW93g",
+    "Qh1u5wk-ceI",
+    "bn1Ybmavijc"
+  ],
+  "modes": {
+    "continuous_oner": {
+      "label": "Continuous 3D Fly-Through Oner (REF3 / REF4 / 7xS87iActkU)",
+      "target_hard_cuts_per_40_60s": [0, 3],
+      "min_moving_pct": 90.0,
+      "target_flow_median_px": [2.8, 4.8],
+      "max_flow_p90_px": 8.5,
+      "auto_whip_blur": true,
+      "sg_window_60hz": 19,
+      "horizon_roll_deg": 0.0,
+      "max_dutch_shots": 2,
+      "hsv_saturation_range": [112, 148],
+      "max_flat_pct": 30.0,
+      "min_edge_density_gt30": 0.38,
+      "mobile_main_draw_calls_cap": 650,
+      "mobile_multipass_draw_calls_cap": 900
+    },
+    "hybrid_story_cuts": {
+      "label": "Hybrid Story Cuts + Smooth Drifts (REF1 / REF2 / REF5)",
+      "target_hard_cuts_per_40_60s": [4, 10],
+      "min_moving_pct": 75.0,
+      "target_flow_median_px": [1.8, 4.5],
+      "max_flow_p90_px": 9.0,
+      "auto_whip_blur": true,
+      "sg_window_60hz": 15,
+      "horizon_roll_deg": 0.0,
+      "max_dutch_shots": 2,
+      "hsv_saturation_range": [105, 165],
+      "max_flat_pct": 26.0,
+      "min_edge_density_gt30": 0.42,
+      "mobile_main_draw_calls_cap": 650,
+      "mobile_multipass_draw_calls_cap": 900
+    }
+  },
+  "readability_settle_sec": [0.6, 0.9],
+  "motion_blur": {
+    "start_deg_per_sec": 55.0,
+    "full_deg_per_sec": 240.0,
+    "start_linear_mps": 7.5,
+    "full_linear_mps": 24.0,
+    "max_uv": 0.024,
+    "rgb_split": 0.0
+  },
+  "dual_aspect": {
+    "aspects": ["16:9", "9:16"],
+    "always_verify_both": true,
+    "safe_zone_16x9_ndc": { "left": -0.90, "right": 0.90, "top": 0.85, "bottom": -0.80 },
+    "safe_zone_9x16_ndc": { "left": -0.80, "right": 0.80, "top": 0.55, "bottom": -0.50 }
+  }
+}

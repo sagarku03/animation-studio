@@ -404,7 +404,7 @@ def tool_audit_scene(args: dict) -> dict:
     # [RULE-028] Anti-robot deterministic biomechanics & pose-blending guardrails
     uses_char3d_anim = any(k in js for k in ("char3d_anim", "evaluateGait", "sampleBeatPose", "applyCharacterMotion"))
     if uses_toon3d and not uses_char3d_anim:
-        if re.search(r"mode\s*:\s*['\"](?:walk|run)['\"][\s\S]{0,80}?speed\s*:\s*[0-9]+(?:\.[0-9]+)?", js) and "dist" not in js and "lerp(" in js:
+        if re.search(r"mode\s*:\s*['\"](?:walk|run)['\"][\s\S]{0,80}?speed\s*:\s*[0-9]+(?:\.[0-9]+)?", js) and not re.search(r"\b(?:evaluateGait|cumDist|walkDist|travelDist|dist_m)\b", js) and "lerp(" in js:
             warnings.append(
                 "[RULE-028] Foot-skating risk: hardcoded constant `speed` in walk/run while translating hero with lerp() — "
                 "use vendor/char3d_anim.js `evaluateGait()` / `sampleBeatPose()` driven by cumulative world travel `dist`."
@@ -660,6 +660,79 @@ def tool_audit_scene(args: dict) -> dict:
         warnings.append(
             "[RULE-053] Tall 9:16 empty-sky risk: add physical 3D sky dressing (`buildOverheadSkyFill`: "
             "kites/balloons/cloud ring) and optional `buildRepoussoirFrame()` corner framing (zero comic stickers!)."
+        )
+
+    # --- v6.4.0 Camera Mastery, Depth Precision & Shadow Stabilization Gates ([RULE-054]..[RULE-057]) ---
+    # [RULE-054] PerspectiveCamera far/near depth-buffer precision guard (#80)
+    for cm in re.finditer(r"new\s+THREE\.PerspectiveCamera\s*\([^,]+,[^,]+,\s*([0-9.]+)\s*,\s*([0-9.]+)\s*\)", js):
+        try:
+            c_near = float(cm.group(1))
+            c_far = float(cm.group(2))
+            if c_near <= 0 or (c_far / c_near) > 3000.0:
+                warnings.append(
+                    f"[RULE-054] Depth precision Z-fighting risk: PerspectiveCamera near={c_near}, far={c_far} "
+                    f"(ratio={c_far / max(1e-6, c_near):.0f} > 3000). Keep near >= 0.12 (0.04 macro only) & far tight (<= 320m) or call enforceDepthPrecision()."
+                )
+                break
+        except ValueError:
+            pass
+
+    # [RULE-055] Shadow frustum texel-snapping & reusable multi-cam sequencer (#93, #100)
+    if "DirectionalLight" in js and "castShadow = true" in js and dur_val >= 10.0 and "updateTexelSnappedShadow" not in js:
+        warnings.append(
+            "[RULE-055] Shadow crawl/shimmer risk: call `updateTexelSnappedShadow()` (vendor/camera_rig.js) so moving dolly/drone shots snap shadows to integer texels."
+        )
+
+    # [RULE-056] Deterministic Trauma² rotational shake & non-random camera jitter (#84, #85, #86)
+    if re.search(r"(?:camera|shake|roll|jitter)[^\n;]{0,80}Math\.random\s*\(|Math\.random\s*\([^\n;]{0,80}(?:camera|shake|roll|jitter)", js, re.IGNORECASE):
+        warnings.append(
+            "[RULE-056] Non-deterministic Math.random() camera shake detected — replace with `computeTraumaShake()` (vendor/camera_rig.js, smooth noise + trauma²)."
+        )
+    elif "computeImpactShake" in js and "computeTraumaShake" not in js:
+        warnings.append(
+            "[RULE-056] Legacy sine-sum impact shake (`computeImpactShake`) detected — upgrade to Squirrel Eiserloh `computeTraumaShake()` (vendor/camera_rig.js)."
+        )
+
+    # [RULE-057] Automated Dual-Aspect (`16:9` / `9:16`) NDC safe-zone verification hook (#92)
+    if dur_val >= 10.0 and "createToon3DCharacter" in js and not any(
+        k in js for k in ("__checkSafeZoneNDC", "checkSubjectsInSafeZoneNDC", "checkSafeZone")
+    ):
+        warnings.append(
+            "[RULE-057] Missing Dual-Aspect NDC safe-zone QA hook: expose `window.__checkSafeZoneNDC()` using `checkSubjectsInSafeZoneNDC()` (auto-selects 16:9 vs 9:16 via `camera.aspect`)."
+        )
+
+    # [RULE-058] v6.7.0 Dual-Aspect Hardcode Guard (prevents 60Hz camera bake silently bypassing in 16:9 vs 9:16!)
+    if re.search(r"prebakeShotCamera60Hz\s*\([^)]*(?:9\s*/\s*16|16\s*/\s*9)\s*\)", js) and not any(
+        k in js for k in ("ensureBakedForAspect", "_bakedTracksByAspect", "bakedByAspect")
+    ):
+        warnings.append(
+            "[RULE-058] Hardcoded aspect literal passed to `prebakeShotCamera60Hz(..., 9/16|16/9)`! "
+            "Use dynamic `ensureBakedForAspect(aspect)` keyed by aspect ratio so BOTH 16:9 and 9:16 renders keep 60Hz Savitzky-Golay smoothing active!"
+        )
+
+    # [RULE-059] v6.9.0 Anti-Rubber-Band Spline Guard (camera/CAMERA_FORMULA.md)
+    if re.search(r"lerp\s*\(\s*rawU\s*,\s*smootherstep\s*\(\s*rawU\s*\)", js) or (
+        "sampleTimedSpline" in js and "evaluateTimeSplineC1" not in js
+    ):
+        warnings.append(
+            "[RULE-059] Rubber-band spline risk: per-segment `smootherstep(rawU)` or uniform Catmull-Rom over unequal timestamps "
+            "causes start-stop lag feel — upgrade to `evaluateTimeSplineC1()` (vendor/camera_smooth_engine.js, see camera/CAMERA_FORMULA.md)."
+        )
+
+    # [RULE-060] v6.9.0 Android Smooth Playback & Auto Whip-Blur Guard (camera/RULES_AND_GATES.md)
+    if dur_val >= 10.0 and "drone_spline" in js and not any(
+        k in js for k in ("computeAutoWhipBlurFromVelocity", "setWhipBlur", "whip_pan")
+    ):
+        warnings.append(
+            "[RULE-060] Un-blurred fast fly-through risk: connect `computeAutoWhipBlurFromVelocity()` -> `post.setWhipBlur()` "
+            "on high-speed `drone_spline` tracks so fast sweeps read like velvet silk instead of stroboscopic judder (see camera/CAMERA_FORMULA.md)."
+        )
+    if re.search(r"new\s+THREE\.InstancedMesh\([^;]{0,180},\s*(?:1[2-9]\d|[2-9]\d\d|\d{4,})\s*\)", js) and re.search(
+        r"\b(?:tTrunks|tLows|tTops|bBodies|bRoofs|pebs|shrubs|tree)\w*\.castShadow\s*=\s*true", js
+    ):
+        warnings.append(
+            "[RULE-060] Mobile WebView shadow lag risk: `castShadow = true` set on massive background InstancedMesh (>=120 instances) — "
+            "keep distant forest/booths/pebbles `castShadow = false` so Android playback stays butter-smooth!"
         )
 
     if strict_vram:
