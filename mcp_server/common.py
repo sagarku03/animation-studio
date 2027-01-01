@@ -47,6 +47,7 @@ MODULE_CATEGORIES = {
         "char3d_events.js",
         "char3d_interact.js",
         "char3d_mocap.js",
+        "character_brain.js",
         "hand_kinematics_pro.js",
         "hand_rig.js",
         "human_smooth_core.js",

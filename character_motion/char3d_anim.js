@@ -154,7 +154,8 @@ export function evaluateGait(t, opts = {}) {
     speed = 0.72,
     stepLen = 0.46,
     basePelvisY = 0.672,
-    isRun = speed > 1.15,
+    isRun = opts.isRun ?? opts.run ?? (speed > 1.15),
+    turnBankRad = 0.0,
   } = opts;
 
   const strideLen = isRun ? stepLen * 1.48 : stepLen;
@@ -189,11 +190,11 @@ export function evaluateGait(t, opts = {}) {
   return {
     pelvisY,
     pelvisX,
-    pelvisRoll: pelvisZ,
+    pelvisRoll: pelvisZ + turnBankRad * 0.45,
     pelvisYaw: pelvisYRot,
     torsoPitch: torsoXRot,
     torsoYaw: torsoYRot,
-    torsoRoll: -pelvisZ * 0.55,
+    torsoRoll: -pelvisZ * 0.55 + turnBankRad * 0.85,
     headPitch: -torsoXRot * 0.62 - vorWave * 0.016, // smooth VOR stabilization
     headYaw: -torsoYRot * 0.45,
     headRoll: pelvisZ * 0.35,

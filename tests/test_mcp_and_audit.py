@@ -76,7 +76,7 @@ def main():
             "studio_package_toonforge_zip",
             "studio_plan_new_prop",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "7.9.0"
+        assert init["result"]["serverInfo"]["version"] == "8.0.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -2283,7 +2283,7 @@ console.log('V700_DIRECTOR_ENGINE_OK');
                 "name": "studio_package_toonforge_zip",
                 "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_locked.zip")},
             }, req_id=119)["result"]["content"][0]["text"])
-            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.9.0", f"default fail-closed v70 zip failed: {pkg_v70}"
+            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "8.0.0", f"default fail-closed v70 zip failed: {pkg_v70}"
             with zipfile.ZipFile(pkg_v70["output_zip"], "r") as zf:
                 assert "release_manifest.json" in zf.namelist() and "picture_lock.json" in zf.namelist()
             # Tamper test: mutating app.js after picture lock MUST block packaging!
@@ -2655,9 +2655,9 @@ console.log('V730_MATURE_REALISM_JS_OK totalYawL=' + totalYawL.toFixed(2) + ' ob
             assert res_v73.returncode == 0 and "V730_MATURE_REALISM_JS_OK" in res_v73.stdout, f"v7.3.0 JS test failed: {res_v73.stderr}\n{res_v73.stdout}"
             print(res_v73.stdout.strip())
 
-        # 5. [RULE-077..087] Audit checks + server version 7.9.0
+        # 5. [RULE-077..088] Audit checks + server version 8.0.0
         init_info = rpc(proc, "initialize", {}, req_id=128)
-        assert init_info["result"]["serverInfo"]["version"] == "7.9.0", f"Unexpected version: {init_info}"
+        assert init_info["result"]["serverInfo"]["version"] == "8.0.0", f"Unexpected version: {init_info}"
         v73_bad = os.path.join(tmp, "bad_v73")
         os.makedirs(v73_bad, exist_ok=True)
         with open(os.path.join(v73_bad, "index.html"), "w") as f:
@@ -2876,7 +2876,7 @@ assert.ok(routed.food_prop.includes('pizza') && routed.food_prop.includes('chai_
 assert.ok(routed.special_prop.includes('magic_wand') && routed.special_prop.includes('portal_ring'));
 assert.ok(routed.vehicle_prop.includes('suv'));
 const wp = planWorldFromTopic('birthday party with pizza, cake, gift box and sofa');
-assert.equal(wp.schemaVersion, '7.9.0');
+assert.equal(wp.schemaVersion, '8.0.0');
 assert.ok(wp.recommendedProps.food_prop.includes('birthday_cake'));
 console.log('V760_ALL_71_PROPS_JS_OK total=' + allIds.length);
 """
@@ -3408,6 +3408,115 @@ console.log('V790_PHASE3_ACTION_SEQUENCER_OK actions=' + COMPOUND_ACTION_IDS.len
         res_v79 = subprocess.run(["node", "--input-type=module", "-e", v79_node], cwd=REPO, capture_output=True, text=True)
         assert res_v79.returncode == 0 and "V790_PHASE3_ACTION_SEQUENCER_OK" in res_v79.stdout, f"v7.9.0 Phase 3 JS test failed: {res_v79.stderr}\n{res_v79.stdout}"
         print(res_v79.stdout.strip())
+
+        # --- v8.0.0 MASTER REALISM UPGRADE: Biomechanics, 4-Finger Contact Grasp, Swept Combat, Rigid Physics & Character Brain ---
+        v80_bad = os.path.join(tmp, "bad_v80_combat")
+        os.makedirs(v80_bad, exist_ok=True)
+        with open(os.path.join(v80_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="8.0"/>')
+        with open(os.path.join(v80_bad, "app.js"), "w") as f:
+            f.write(
+                "import { evaluateCompoundAction } from './vendor/action_sequencer.js';\n"
+                "const a = evaluateCompoundAction('fight_exchange', 0.5);\n"
+                "const b = evaluateCompoundAction('eat_and_drink', 0.5);\n"
+            )
+        aud_80 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v80_bad, "strict_director": False}}, req_id=142)["result"]["content"][0]["text"])
+        m80 = " | ".join(aud_80["warnings"] + aud_80["issues"])
+        assert m80.count("[RULE-088]") >= 2, f"Expected both [RULE-088] warnings: {m80}"
+
+        v80_node = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { computeSupportPolygon, resolveBodyCollisionImpulse, evaluateRigidBodyTrajectory, evaluateActiveRagdollBlend } from './vendor/biomechanics_pro.js';
+import { planContactAwareGrasp4, resolveHandObjectCollision } from './vendor/hand_kinematics_pro.js';
+import { evaluateObjectInteractionLifecycle } from './vendor/char3d_interact.js';
+import { createCombatBodyVolumes, sweptSegmentSphereHit, planCombatStrikePose, computeCombatImpulse, evaluateCombatExchange } from './vendor/char3d_events.js';
+import { applyTwoPassFootLock, createMotionMatcher } from './vendor/char3d_mocap.js';
+import { evaluateGait } from './vendor/char3d_anim.js';
+import { createActionSequencer, sampleActionSequence } from './vendor/action_sequencer.js';
+import { createCharacterBrain } from './vendor/character_brain.js';
+
+const _noop = () => {}; const _grad = { addColorStop: _noop };
+globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => ({ save: _noop, restore: _noop, beginPath: _noop, closePath: _noop, clip: _noop, clearRect: _noop, fillRect: _noop, roundRect: _noop, fill: _noop, stroke: _noop, translate: _noop, rotate: _noop, scale: _noop, moveTo: _noop, lineTo: _noop, quadraticCurveTo: _noop, bezierCurveTo: _noop, arc: _noop, ellipse: _noop, fillText: _noop, strokeRect: _noop, drawImage: _noop, createRadialGradient: () => _grad, createLinearGradient: () => _grad }) }) };
+
+// Phase 1: Support polygon + Motion Matcher + XZ foot-lock pin + gait run alias + inertialized sequencer!
+const spDouble = computeSupportPolygon([0.13, 0, 0], [-0.13, 0, 0], { contactL: true, contactR: true, comXZ: [0, 0] });
+assert.equal(spDouble.mode, 'double'); assert.equal(spDouble.stable, true);
+const spUnstable = computeSupportPolygon([0.13, 0, 0], [-0.13, 0, 0], { contactL: true, contactR: false, capturePointXZ: [0.8, 0.4] });
+assert.equal(spUnstable.mode, 'single_L'); assert.equal(spUnstable.needsStep, true);
+const mm = createMotionMatcher([
+  { source: 'walk', fps: 30, frames: [{ rootPos: [0,0,0], footContactL: true, footContactR: false }, { rootPos: [0,0,0.04], footContactL: true, footContactR: false }] },
+  { source: 'run',  fps: 30, frames: [{ rootPos: [0,0,0], footContactL: false, footContactR: true }, { rootPos: [0,0,0.12], footContactL: false, footContactR: true }] },
+]);
+const qRun = mm.query({ velZ: 3.4, contactR: true, tag: 'run' });
+assert.equal(qRun.tag, 'run');
+const gRun = evaluateGait(0.3, { speed: 1.0, run: true, turnBankRad: 0.12 });
+assert.ok(Math.abs(gRun.torsoRoll) > 0.05 && gRun.torsoPitch > 0.18, 'run alias / turnBankRad failed!');
+const seq = createActionSequencer([{ action: 'walk', duration: 1.2 }, { action: 'play_football', duration: 1.5 }]);
+const sInert = sampleActionSequence(1.28, seq, { inertialize: true, jointBreak: true });
+assert.ok(Number.isFinite(sInert.pelvisY) && Number.isFinite(sInert.armR.shoulderX));
+
+// Phase 2: 4-finger contact grasp planner, collision clamping & full interaction lifecycle!
+const cupPlan = planContactAwareGrasp4({ shape: 'cup', radius: 0.044, height: 0.105, massKg: 0.32, center: [0, 0.8, 0.4] });
+assert.equal(cupPlan.digitCount, 4);
+assert.equal(cupPlan.digits.includes('ring'), false, 'Ring finger leaked into grasp planner!');
+assert.ok(cupPlan.stable && cupPlan.stabilityRatio >= 1.15 && cupPlan.uprightRequired === true);
+const colFix = resolveHandObjectCollision({ palm: [0.01, 0.8, 0.4], index: [0.06, 0.8, 0.4] }, { shape: 'cup', center: [0, 0.8, 0.4], radius: 0.044, height: 0.105 });
+assert.equal(colFix.hadPenetration, true);
+assert.ok(Math.hypot(colFix.adjusted.palm[0], colFix.adjusted.palm[2] - 0.4) >= 0.047, 'Collision clamp failed!');
+const lifeSip = evaluateObjectInteractionLifecycle(0.65, { shape: 'cup', massKg: 0.35, radius: 0.044, height: 0.105 });
+assert.equal(lifeSip.phase, 'hold_use'); assert.equal(lifeSip.attached, true); assert.equal(lifeSip.uprightOk, true);
+assert.equal(lifeSip.digitCount, 4);
+const lifeTwo = evaluateObjectInteractionLifecycle(0.55, { shape: 'box', massKg: 3.5, width: 0.34, height: 0.24, depth: 0.24 }, { twoHanded: true });
+assert.ok(lifeTwo.state.fingerTargetsL && lifeTwo.state.fingerTargetsR, 'Two-handed lifecycle missing bilateral fingerTargets!');
+
+// Phase 3: Hitboxes/hurtboxes, swept collision (anti-tunnel!), target-aware strike IK, impulse & Combat FSM!
+const sweep = sweptSegmentSphereHit([0, 1.2, -0.5], [0, 1.2, 0.5], [0, 1.2, 0.0], 0.18);
+assert.equal(sweep.hit, true); assert.ok(Math.abs(sweep.tHit - 0.5) < 0.02);
+const exCross = evaluateCombatExchange(0.95, { tStart: 0, duration: 2.0, strike: 'cross', defense: 'recoil' });
+assert.equal(exCross.hitConfirmed, true, 'Cross punch failed to establish real swept contact!');
+assert.ok(exCross.firstContact.impulse.impulseMag > 10 && exCross.ragdoll?.active === true);
+const exKick = evaluateCombatExchange(0.95, { tStart: 0, duration: 2.0, strike: 'kick', defense: 'recoil' });
+assert.equal(exKick.hitConfirmed, true, 'Kick failed to establish real swept contact!');
+const exBlock = evaluateCombatExchange(0.95, { tStart: 0, duration: 2.0, strike: 'cross', defense: 'block' });
+assert.equal(exBlock.hitConfirmed, true);
+assert.ok(exBlock.firstContact.hurtPart.startsWith('guard') || exBlock.fsmState === 'block_recoil' || exBlock.fsmState === 'hitstop');
+const exPre = evaluateCombatExchange(0.20, { tStart: 0, duration: 2.0, strike: 'cross', defense: 'recoil' });
+assert.equal(exPre.ragdoll, null, 'PREMATURE reaction fired before contact!');
+const exDodge = evaluateCombatExchange(0.90, { tStart: 0, duration: 2.0, strike: 'cross', defense: 'dodge' });
+assert.ok(exDodge.defender.state.pelvisY < 0.62 || !exDodge.hitConfirmed, 'Dodge did not duck!');
+
+// Phase 4: Rigid-body momentum conservation, friction trajectory & active ragdoll!
+const imp = resolveBodyCollisionImpulse({ mass: 2, vel: [4, 0, 0] }, { mass: 2, vel: [0, 0, 0] }, [1, 0, 0], { restitution: 1.0, friction: 0.0 });
+const pBefore = 2 * 4;
+const pAfter = 2 * imp.nextVelA[0] + 2 * imp.nextVelB[0];
+assert.ok(Math.abs(pBefore - pAfter) < 1e-4, `Momentum not conserved: ${pBefore} vs ${pAfter}`);
+const rbStop = evaluateRigidBodyTrajectory(4.0, { t0: 0, pos: [0, 0.8, 0], vel: [3.2, 1.4, 0] }, { radius: 0.1, friction: 0.65 });
+assert.ok(rbStop.grounded && rbStop.speed < 0.05 && rbStop.pos[0] > 0.6, `Rigid body did not settle: ${JSON.stringify(rbStop)}`);
+const rag = evaluateActiveRagdollBlend(0.15, { t: 0.0, impulseVec: [0, 0, 220] }, { massKg: 65, allowKnockdown: true });
+assert.ok(rag.active && rag.knockingDown && rag.kpScale < 0.5 && rag.offsetXZ[1] > 0.1);
+
+// Phase 5: Unified Character Brain coordinating all 8 controllers!
+const hA = createToon3DCharacter({ scale: 1.0 });
+const hB = createToon3DCharacter({ scale: 1.0 });
+const bA = createCharacterBrain(THREE, hA, { groundYFn: () => 0.0, mocapClips: [] });
+const bB = createCharacterBrain(THREE, hB, { groundYFn: () => 0.0, mocapClips: [] });
+bA.registerObject({ id: 'cup', shape: 'cup', radius: 0.044, height: 0.105, massKg: 0.30 });
+const rCup = bA.step(1.2, { mode: 'interact', objectId: 'cup', u: 0.65, pinXZ: true, stanceAnchorL: [0.13, 0, 0] });
+assert.equal(rCup.telemetry.digitCount, 4); assert.equal(rCup.telemetry.hasRing, false);
+assert.equal(rCup.interaction.gripStable, true);
+assert.equal(rCup.support.stable, true);
+const pair = bA.evaluateCombatPair(bB, 0.95, { tStart: 0, duration: 2.0, strike: 'cross', defense: 'recoil' });
+assert.equal(pair.exchange.hitConfirmed, true);
+assert.equal(pair.attacker.telemetry.hasRing, false);
+assert.equal(pair.defender.telemetry.digitCount, 4);
+
+console.log('V800_MASTER_REALISM_OK crossHit=' + exCross.firstContact.hurtPart + ' kickHit=' + exKick.firstContact.hurtPart + ' J=' + exCross.firstContact.impulse.impulseMag + ' cupStab=' + cupPlan.stabilityRatio + ' digits=4');
+"""
+        res_v80 = subprocess.run(["node", "--input-type=module", "-e", v80_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v80.returncode == 0 and "V800_MASTER_REALISM_OK" in res_v80.stdout, f"v8.0.0 master test failed: {res_v80.stderr}\n{res_v80.stdout}"
+        print(res_v80.stdout.strip())
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

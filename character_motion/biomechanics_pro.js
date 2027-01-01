@@ -456,3 +456,224 @@ export function createXPBDClothMesh(THREE, opts = {}) {
   update(0.0);
   return { mesh, update, particleCount: N, constraintCount: cons.length / 4 };
 }
+
+// --- Phase 1 & Phase 4 Master Realism Upgrades (`v8.0.0`): Support Polygon, Rigid-Body Dynamics & Active Ragdoll Blend ---
+
+/**
+ * Compute real foot Support Polygon (`single_L`, `single_R`, `double`, `airborne`)
+ * and signed stability margin from extrapolated Center of Mass / Capture Point!
+ */
+export function computeSupportPolygon(footLPos, footRPos, opts = {}) {
+  const contactL = opts.contactL !== false;
+  const contactR = opts.contactR !== false;
+  const footHalfW = opts.footHalfW ?? 0.095;
+  const footHalfL = opts.footHalfL ?? 0.145;
+  const comXZ = opts.comXZ || [
+    ((footLPos?.[0] || 0) + (footRPos?.[0] || 0)) * 0.5,
+    ((footLPos?.[2] || 0) + (footRPos?.[2] || 0)) * 0.5,
+  ];
+  const cpXZ = opts.capturePointXZ || comXZ;
+
+  if (!contactL && !contactR) {
+    return {
+      mode: 'airborne',
+      minX: 0, maxX: 0, minZ: 0, maxZ: 0,
+      center: [...comXZ],
+      marginM: -1.0,
+      stable: false,
+      needsStep: true,
+    };
+  }
+  const active = [];
+  if (contactL && footLPos) active.push(footLPos);
+  if (contactR && footRPos) active.push(footRPos);
+  if (!active.length) active.push([0, 0, 0]);
+
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of active) {
+    minX = Math.min(minX, (p[0] || 0) - footHalfW);
+    maxX = Math.max(maxX, (p[0] || 0) + footHalfW);
+    minZ = Math.min(minZ, (p[2] || 0) - footHalfL);
+    maxZ = Math.max(maxZ, (p[2] || 0) + footHalfL);
+  }
+  const dx = Math.min(cpXZ[0] - minX, maxX - cpXZ[0]);
+  const dz = Math.min(cpXZ[1] - minZ, maxZ - cpXZ[1]);
+  const marginM = Math.min(dx, dz);
+  return {
+    mode: contactL && contactR ? 'double' : (contactL ? 'single_L' : 'single_R'),
+    minX, maxX, minZ, maxZ,
+    center: [(minX + maxX) * 0.5, (minZ + maxZ) * 0.5],
+    marginM,
+    stable: marginM >= 0,
+    needsStep: marginM < -0.05,
+    stepTargetXZ: marginM < -0.05 ? [cpXZ[0], cpXZ[1]] : null,
+  };
+}
+
+/**
+ * Clamp joint Euler angles cleanly to anatomical Range-Of-Motion limits.
+ */
+export function constrainJointROM(angles = {}, limits = {}) {
+  const out = { ...angles };
+  for (const [k, b] of Object.entries(limits)) {
+    if (Array.isArray(b) && b.length >= 2 && typeof out[k] === 'number') {
+      out[k] = _clamp(out[k], b[0], b[1]);
+    }
+  }
+  return out;
+}
+
+/**
+ * Lightweight deterministic 3D Rigid-Body Impulse Solver between two spheres/bodies
+ * conserving linear momentum with restitution `e` and tangential Coulomb friction `mu`.
+ */
+export function resolveBodyCollisionImpulse(bodyA, bodyB, normal, opts = {}) {
+  const nx = normal[0] || 0, ny = normal[1] || 0, nz = normal[2] || 0;
+  const nLen = Math.hypot(nx, ny, nz) || 1;
+  const ux = nx / nLen, uy = ny / nLen, uz = nz / nLen;
+  const mA = Math.max(0.05, bodyA.mass ?? 1.0);
+  const mB = Math.max(0.05, bodyB.mass ?? 1.0);
+  const invA = bodyA.static ? 0 : 1 / mA;
+  const invB = bodyB.static ? 0 : 1 / mB;
+  const invSum = invA + invB;
+  if (invSum <= 0) return { impulseMag: 0, jVec: [0, 0, 0], dvA: [0, 0, 0], dvB: [0, 0, 0] };
+
+  const vA = bodyA.vel || [0, 0, 0];
+  const vB = bodyB.vel || [0, 0, 0];
+  const rvx = vB[0] - vA[0], rvy = vB[1] - vA[1], rvz = vB[2] - vA[2];
+  const relN = rvx * ux + rvy * uy + rvz * uz;
+  if (relN > 0) return { impulseMag: 0, jVec: [0, 0, 0], dvA: [0, 0, 0], dvB: [0, 0, 0] };
+
+  const e = _clamp(opts.restitution ?? 0.35, 0, 1);
+  const jMag = (-(1 + e) * relN) / invSum;
+  // Tangential Coulomb friction impulse
+  const tx = rvx - relN * ux, ty = rvy - relN * uy, tz = rvz - relN * uz;
+  const tLen = Math.hypot(tx, ty, tz);
+  const mu = Math.max(0, opts.friction ?? 0.45);
+  let jtMag = 0, utx = 0, uty = 0, utz = 0;
+  if (tLen > 1e-5) {
+    utx = tx / tLen; uty = ty / tLen; utz = tz / tLen;
+    jtMag = _clamp(-tLen / invSum, -mu * jMag, mu * jMag);
+  }
+  const jx = jMag * ux + jtMag * utx;
+  const jy = jMag * uy + jtMag * uty;
+  const jz = jMag * uz + jtMag * utz;
+  return {
+    impulseMag: jMag,
+    jVec: [jx, jy, jz],
+    dvA: [-jx * invA, -jy * invA, -jz * invA],
+    dvB: [jx * invB, jy * invB, jz * invB],
+    nextVelA: [vA[0] - jx * invA, vA[1] - jy * invA, vA[2] - jz * invA],
+    nextVelB: [vB[0] + jx * invB, vB[1] + jy * invB, vB[2] + jz * invB],
+  };
+}
+
+/**
+ * Scrub-safe deterministic Rigid-Body Prop Trajectory (gravity, multi-bounce restitution,
+ * Coulomb ground friction deceleration, air drag & rolling spin).
+ */
+export function evaluateRigidBodyTrajectory(tSec, initState = {}, opts = {}) {
+  const t0 = initState.t0 ?? 0;
+  const pos0 = initState.pos || [0, opts.radius ?? 0.1, 0];
+  const vel0 = initState.vel || [0, 0, 0];
+  const radius = Math.max(0.01, opts.radius ?? 0.1);
+  const floorY = opts.floorY ?? 0;
+  if (tSec <= t0) {
+    return { pos: [...pos0], vel: [...vel0], rot: [0, 0, 0], grounded: pos0[1] <= floorY + radius + 0.004, speed: Math.hypot(vel0[0], vel0[1], vel0[2]) };
+  }
+  const dtStep = Math.min(1 / 30, Math.max(1 / 240, opts.dt ?? 1 / 120));
+  const steps = Math.min(600, Math.max(1, Math.ceil((tSec - t0) / dtStep)));
+  const h = (tSec - t0) / steps;
+  const g = opts.gravity ?? 9.81;
+  const e = _clamp(opts.restitution ?? 0.42, 0, 0.95);
+  const mu = _clamp(opts.friction ?? 0.55, 0, 1.5);
+  const drag = _clamp(opts.airDrag ?? 0.18, 0, 5.0);
+
+  let x = pos0[0], y = pos0[1], z = pos0[2];
+  let vx = vel0[0], vy = vel0[1], vz = vel0[2];
+  let rx = 0, rz = 0;
+  let grounded = false;
+
+  for (let i = 0; i < steps; i++) {
+    vy -= g * h;
+    vx *= Math.max(0, 1 - drag * h);
+    vz *= Math.max(0, 1 - drag * h);
+    x += vx * h; y += vy * h; z += vz * h;
+    grounded = false;
+    if (y <= floorY + radius) {
+      y = floorY + radius;
+      if (vy < -0.18) {
+        vy = -vy * e;
+      } else {
+        vy = 0;
+        grounded = true;
+        // Coulomb sliding/rolling friction
+        const hSpd = Math.hypot(vx, vz);
+        if (hSpd > 1e-4) {
+          const decel = mu * g * h;
+          const sc = Math.max(0, hSpd - decel) / hSpd;
+          vx *= sc; vz *= sc;
+        }
+      }
+    }
+    rx += (vz * h) / radius;
+    rz -= (vx * h) / radius;
+  }
+  return {
+    pos: [x, y, z],
+    vel: [vx, vy, vz],
+    rot: [rx, 0, rz],
+    grounded,
+    speed: Math.hypot(vx, vy, vz),
+  };
+}
+
+/**
+ * Active Ragdoll / Hybrid Physics Blend Controller (`v8.0.0`):
+ * Computes impulse-driven PD compliance drop, directional torso/head/pelvis whip,
+ * knockback displacement, arm flail, and optional knockdown/fall curve when impulse
+ * exceeds balance threshold! 100% deterministic & scrub-safe from `tSec - hitEvent.t`.
+ */
+export function evaluateActiveRagdollBlend(tSec, hitEvent = null, opts = {}) {
+  if (!hitEvent || hitEvent.t === undefined || tSec < hitEvent.t) {
+    return { active: false, ragdollWeight: 0, kpScale: 1.0, knockingDown: false, torsoPitch: 0, torsoRoll: 0, headPitch: 0, pelvisDrop: 0, offsetXZ: [0, 0], armFlail: 0 };
+  }
+  const mass = Math.max(20, opts.massKg ?? 65);
+  const jVec = hitEvent.impulseVec || [
+    (hitEvent.dirX ?? 0) * (hitEvent.impulseMag ?? 140),
+    0,
+    (hitEvent.dirZ ?? -1) * (hitEvent.impulseMag ?? 140),
+  ];
+  const jMag = Math.hypot(jVec[0], jVec[1], jVec[2]);
+  const v0 = jMag / mass; // m/s initial knockback velocity (e.g., 140/65 = 2.15 m/s)
+  const ux = jMag > 1e-4 ? jVec[0] / jMag : 0;
+  const uz = jMag > 1e-4 ? jVec[2] / jMag : -1;
+  // Project world impulse onto defender local forward/right frame so ANY facing yaw whips backward realistically!
+  const defYaw = opts.defenderYaw ?? 0;
+  const fDot = ux * Math.sin(defYaw) + uz * Math.cos(defYaw); // <0 = struck from front -> pitch backward!
+  const rDot = ux * Math.cos(defYaw) - uz * Math.sin(defYaw); // + = struck toward local +X -> roll sideways
+  const rel = tSec - hitEvent.t;
+  const recoverSec = opts.recoverSec ?? (v0 > 2.8 ? 1.15 : 0.62);
+  const knockingDown = Boolean(opts.allowKnockdown && v0 > 2.6);
+
+  // Local muscle stiffness drops sharply on contact and recovers smoothly via critically-damped ramp
+  const kpScale = _clamp01(0.14 + 0.86 * Math.min(1.0, rel / Math.max(0.10, recoverSec)));
+  const ragdollWeight = _clamp01(Math.min(1.0, v0 / 3.0) * Math.exp(-rel / Math.max(0.16, recoverSec * 0.62)));
+  const decay = Math.exp(-rel * 3.2);
+  const slideDist = (v0 * 0.36) * (1 - Math.exp(-rel * 3.2));
+  const whip = Math.sin(Math.min(Math.PI * 1.15, rel * 9.5)) * decay * _clamp(v0 * 0.45, 0.14, 1.0);
+
+  return {
+    active: rel < recoverSec * 2.0,
+    ragdollWeight,
+    kpScale,
+    knockingDown,
+    knockbackSpeed: v0,
+    offsetXZ: [ux * slideDist, uz * slideDist],
+    pelvisDrop: knockingDown ? Math.min(0.46, Math.max(0.18, slideDist * 0.72) * (1 - Math.exp(-rel * 5.0))) : Math.min(0.12, Math.abs(whip) * 0.14),
+    torsoPitch: fDot * whip * (knockingDown ? 0.95 : 0.56), // struck from front (fDot=-1) => bends backward (<0)!
+    torsoRoll: -rDot * whip * 0.38,
+    headPitch: fDot * Math.sin(Math.min(Math.PI * 1.35, Math.max(0, rel - 0.02) * 11.0)) * decay * _clamp(v0 * 0.55, 0.16, 0.95),
+    armFlail: Math.abs(whip) * 0.68,
+  };
+}

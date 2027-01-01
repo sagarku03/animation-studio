@@ -174,6 +174,36 @@ export function applyTwoPassFootLock(THREE, char, state = {}, opts = {}) {
   const contactR = Boolean(state.footContactR);
   const solePad = Number(opts.solePad ?? 0.0);
 
+  // Optional Phase 1 XZ Horizontal Foot-Lock Anchor Pinning (eliminates horizontal foot skating!)
+  let slideErrL = 0, slideErrR = 0;
+  if (opts.pinXZ && (opts.stanceAnchorL || opts.stanceAnchorR) && char.root?.position) {
+    char.root.updateMatrixWorld(true);
+    const pLx = new THREE.Vector3(), pRx = new THREE.Vector3();
+    char.legL.ankle.getWorldPosition(pLx);
+    char.legR.ankle.getWorldPosition(pRx);
+    if (contactL && opts.stanceAnchorL) {
+      const dx = opts.stanceAnchorL[0] - pLx.x;
+      const dz = opts.stanceAnchorL[2] - pLx.z;
+      const d = Math.hypot(dx, dz);
+      slideErrL = d;
+      if (d > 0.002 && d < 0.45) {
+        char.root.position.x += dx;
+        char.root.position.z += dz;
+        char.root.updateMatrixWorld(true);
+      }
+    } else if (contactR && opts.stanceAnchorR) {
+      const dx = opts.stanceAnchorR[0] - pRx.x;
+      const dz = opts.stanceAnchorR[2] - pRx.z;
+      const d = Math.hypot(dx, dz);
+      slideErrR = d;
+      if (d > 0.002 && d < 0.45) {
+        char.root.position.x += dx;
+        char.root.position.z += dz;
+        char.root.updateMatrixWorld(true);
+      }
+    }
+  }
+
   char.root?.updateMatrixWorld?.(true);
   const pL = new THREE.Vector3();
   const pR = new THREE.Vector3();
@@ -217,6 +247,62 @@ export function applyTwoPassFootLock(THREE, char, state = {}, opts = {}) {
     footMinY: Number(Math.min(pL2.y, pR2.y).toFixed(4)),
     errL: Number((gL - pL2.y).toFixed(4)),
     errR: Number((gR - pR2.y).toFixed(4)),
+    slideErrL: Number(slideErrL.toFixed(4)),
+    slideErrR: Number(slideErrR.toFixed(4)),
+  };
+}
+
+/**
+ * Lightweight Feature-Vector Motion Matcher (`v8.0.0`):
+ * Indexes a library of mocap/procedural clips by `[velX, velZ, contactL, contactR, actionTag]`
+ * and returns the lowest-cost matching clip + timestamp for seamless closed-loop locomotion!
+ */
+export function createMotionMatcher(clips = [], opts = {}) {
+  const wVel = opts.velWeight ?? 1.0;
+  const wContact = opts.contactWeight ?? 0.6;
+  const wTag = opts.tagWeight ?? 1.4;
+  const entries = [];
+
+  for (const c of clips) {
+    const frames = c?.frames || [];
+    const fps = c?.fps || 30;
+    const tag = String(c?.tag || c?.action || c?.source || 'locomotion').toLowerCase();
+    for (let i = 0; i < frames.length; i++) {
+      const f0 = frames[Math.max(0, i - 1)];
+      const f1 = frames[i];
+      const dt = 1 / fps;
+      const vx = ((f1.rootPos?.[0] || 0) - (f0.rootPos?.[0] || 0)) / dt;
+      const vz = ((f1.rootPos?.[2] || 0) - (f0.rootPos?.[2] || 0)) / dt;
+      entries.push({
+        clip: c,
+        frameIndex: i,
+        tSec: i / fps,
+        vx, vz,
+        contactL: f1.footContactL ? 1 : 0,
+        contactR: f1.footContactR ? 1 : 0,
+        tag,
+      });
+    }
+  }
+
+  return {
+    entryCount: entries.length,
+    query(target = {}) {
+      if (!entries.length) return null;
+      const tvx = target.velX ?? 0, tvz = target.velZ ?? 0;
+      const tcL = target.contactL ? 1 : 0, tcR = target.contactR ? 1 : 0;
+      const tTag = String(target.tag || '').toLowerCase();
+      let best = entries[0], bestCost = Infinity;
+      for (let i = 0; i < entries.length; i++) {
+        const e = entries[i];
+        const dv = Math.hypot(e.vx - tvx, e.vz - tvz) * wVel;
+        const dc = (Math.abs(e.contactL - tcL) + Math.abs(e.contactR - tcR)) * wContact;
+        const dtg = tTag && !e.tag.includes(tTag) ? wTag : 0;
+        const cost = dv + dc + dtg;
+        if (cost < bestCost) { bestCost = cost; best = e; }
+      }
+      return { clip: best.clip, frameIndex: best.frameIndex, tSec: best.tSec, cost: Number(bestCost.toFixed(4)), tag: best.tag };
+    },
   };
 }
 

@@ -20,6 +20,8 @@ import {
   applyMocapRootAndMotion,
   applyTwoPassFootLock,
 } from './char3d_mocap.js';
+import { evaluateInertializedTransition } from './natural_motion_v2.js';
+import { applySuccessiveJointBreak } from './human_smooth_core.js';
 
 /** Exact mirror of all 12 verified CMU BVH mocap presets (`mcp_server/char3d_mocap.py:CMU_PRESETS`). */
 export const CMU_MOCAP_ACTIONS = Object.freeze({
@@ -504,12 +506,25 @@ export function sampleActionSequence(tSec, sequence, opts = {}) {
     if (t >= steps[i].tStart) idx = i;
   }
   const cur = steps[idx];
-  let out = _evalStep(cur, t);
+  const evalFn = (stepObj) => (tq) => _evalStep(stepObj, tq);
+  let out = opts.jointBreak
+    ? applySuccessiveJointBreak(evalFn(cur), t)
+    : _evalStep(cur, t);
   if (idx > 0 && t - cur.tStart < cur.blendSec) {
     const prev = steps[idx - 1];
     const prevSt = _evalStep(prev, Math.min(prev.tEnd, t));
+    let blended;
+    if (opts.inertialize) {
+      blended = evaluateInertializedTransition(
+        (tq) => _evalStep(prev, Math.min(prev.tEnd, tq)),
+        (tq) => _evalStep(cur, Math.max(cur.tStart, tq)),
+        t, cur.tStart, Math.max(0.06, cur.blendSec * 0.48),
+      );
+    } else {
+      const w = smootherstep(clamp01((t - cur.tStart) / Math.max(1e-4, cur.blendSec)));
+      blended = blendCharacterStates(prevSt, out, w);
+    }
     const w = smootherstep(clamp01((t - cur.tStart) / Math.max(1e-4, cur.blendSec)));
-    const blended = blendCharacterStates(prevSt, out, w);
     out = {
       ...out,
       ...blended,

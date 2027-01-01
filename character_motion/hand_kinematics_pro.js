@@ -315,6 +315,18 @@ export function applyFABRIKToHand(THREE, hand, fingerName, targetWorldPos, opts 
     if (j.parent?.getWorldQuaternion) {
       j.parent.getWorldQuaternion(parentQuat);
       invParentQuat.copy(parentQuat).invert();
+    } else if (shape === 'box' || shape === 'card') {
+      // Oriented box AABB clearance: pushes palm & fingertips cleanly outside outer walls!
+      const hx = Math.max(0.01, Number(propCollider.width ?? r * 2) * 0.5) + pad;
+      const hy = halfH + pad;
+      const hz = Math.max(0.01, Number(propCollider.depth ?? r * 2) * 0.5) + pad;
+      const dx = x - c[0], dy = y - c[1], dz = z - c[2];
+      if (Math.abs(dx) < hx && Math.abs(dy) < hy && Math.abs(dz) < hz) {
+        const px = hx - Math.abs(dx), py = hy - Math.abs(dy), pz = hz - Math.abs(dz);
+        if (px <= py && px <= pz) { pen = px; x = c[0] + (dx >= 0 ? hx : -hx); }
+        else if (pz <= py) { pen = pz; z = c[2] + (dz >= 0 ? hz : -hz); }
+        else { pen = py; y = c[1] + (dy >= 0 ? hy : -hy); }
+      }
     } else {
       invParentQuat.identity();
     }
@@ -437,4 +449,153 @@ export function evaluateProHandPipeline(hand, arm, tSec, opts = {}) {
     }
   }
   return st;
+}
+
+// --- Phase 2 Master Upgrade (`v8.0.0`): Contact-Aware 4-Finger Grasp Planner & Hand-Object Collision ---
+const _FOUR_DIGITS = Object.freeze(['thumb', 'index', 'middle', 'pinky']);
+
+/**
+ * Contact-Aware 4-Finger Grasp Pose & Stability Planner (`thumb`, `index`, `middle`, `pinky` — NO ring!).
+ * Computes exact palm approach offset, surface pad contact points around object geometry
+ * (`cylinder`/`cup`, `sphere`, `box`, `handle`, `food`), normal grip force & Coulomb friction stability!
+ */
+export function planContactAwareGrasp4(propDims = {}, opts = {}) {
+  const shape = String(propDims.shape || 'cylinder').toLowerCase();
+  const radius = Math.max(0.008, Number(propDims.radius ?? (propDims.width ? propDims.width * 0.5 : 0.042)));
+  const height = Math.max(0.02, Number(propDims.height ?? 0.10));
+  const width = Math.max(0.015, Number(propDims.width ?? radius * 2));
+  const depth = Math.max(0.015, Number(propDims.depth ?? radius * 2));
+  const massKg = Math.max(0.02, Number(propDims.massKg ?? 0.30));
+  const mu = _clamp(Number(opts.frictionMu ?? 0.62), 0.1, 1.5);
+  const center = propDims.center || [0, 0, 0];
+  const side = opts.isLeft ? 1 : -1;
+
+  const baseGrasp = selectGraspForProp({ radius, width, height, depth, shape });
+  const padOffset = Number(opts.padOffset ?? 0.005); // 5mm soft fingertip pad clearance!
+  const gripR = (shape === 'box' || shape === 'card' ? width * 0.5 : radius) + padOffset;
+  const gripD = (shape === 'box' || shape === 'card' ? depth * 0.5 : radius) + padOffset;
+
+  // Compute exact 4-finger opposing contact targets in world/prop space (NO ring finger!)
+  const fingerTargets = {};
+  if (shape === 'cup' || shape === 'cylinder' || shape === 'bottle') {
+    // Thumb opposes index/middle/pinky across diameter to establish true force-closure!
+    fingerTargets.thumb  = [center[0] - side * gripR * 0.85, center[1] + height * 0.14, center[2] + gripR * 0.55];
+    fingerTargets.index  = [center[0] + side * gripR * 0.94, center[1] + height * 0.18, center[2] + gripR * 0.38];
+    fingerTargets.middle = [center[0] + side * gripR * 0.98, center[1] + 0.00,          center[2] - gripR * 0.08];
+    fingerTargets.pinky  = [center[0] + side * gripR * 0.90, center[1] - height * 0.18, center[2] - gripR * 0.34];
+  } else if (shape === 'sphere' || shape === 'food') {
+    fingerTargets.thumb  = [center[0] - side * gripR * 0.88, center[1] - gripR * 0.15, center[2] + gripR * 0.42];
+    fingerTargets.index  = [center[0] + side * gripR * 0.78, center[1] + gripR * 0.42, center[2] + gripR * 0.44];
+    fingerTargets.middle = [center[0] + side * gripR * 0.94, center[1] + gripR * 0.16, center[2] - gripR * 0.18];
+    fingerTargets.pinky  = [center[0] + side * gripR * 0.74, center[1] - gripR * 0.28, center[2] - gripR * 0.55];
+  } else {
+    // Box / crate / card / handle: fingertips rest flush OUTSIDE the outer ±width/2 walls (NEVER piercing front face!)
+    fingerTargets.thumb  = [center[0] + side * (gripR + 0.012), center[1] + Math.min(0.05, height * 0.18), center[2] + gripD * 0.32];
+    fingerTargets.index  = [center[0] + side * (gripR + 0.016), center[1] + Math.min(0.04, height * 0.16), center[2] + gripD * 0.05];
+    fingerTargets.middle = [center[0] + side * (gripR + 0.016), center[1] + 0.000,                           center[2] - gripD * 0.18];
+    fingerTargets.pinky  = [center[0] + side * (gripR + 0.016), center[1] - Math.min(0.04, height * 0.16), center[2] - gripD * 0.38];
+  }
+
+  // Friction-cone & grip stability check: mu * Fn >= weight * gravity * safetyFactor
+  const weightN = massKg * 9.81;
+  const requiredNormalN = weightN / Math.max(0.1, 2.0 * mu); // opposing thumb + virtual finger
+  const appliedNormalN = Math.max(requiredNormalN * 1.45, Number(opts.gripForceN ?? 12.0));
+  const maxTangentialN = 2.0 * mu * appliedNormalN;
+  const stabilityRatio = maxTangentialN / Math.max(0.01, weightN);
+  const stable = stabilityRatio >= 1.15;
+
+  return {
+    digitCount: 4,
+    graspName: baseGrasp.name,
+    category: baseGrasp.category,
+    opposition: baseGrasp.opposition,
+    handPreset: baseGrasp.name === 'large_diameter' || baseGrasp.name === 'medium_wrap' ? 'bar_grip'
+      : baseGrasp.name === 'tip_pinch' || baseGrasp.name === 'tripod_pinch' ? 'pinch'
+      : baseGrasp.name === 'power_fist' ? 'fist' : 'bar_grip',
+    preset: baseGrasp.preset,
+    palmOffset: (shape === 'box' || shape === 'card')
+      ? [side * (gripR + 0.072), 0.015, -0.025]
+      : [side * (gripR + 0.018), -0.016, -0.012],
+    fingerTargets,
+    digits: _FOUR_DIGITS,
+    frictionMu: mu,
+    weightN: Number(weightN.toFixed(3)),
+    requiredNormalN: Number(requiredNormalN.toFixed(3)),
+    appliedNormalN: Number(appliedNormalN.toFixed(3)),
+    stabilityRatio: Number(stabilityRatio.toFixed(3)),
+    slipRisk: !stable,
+    stable,
+    uprightRequired: shape === 'cup' || shape === 'bottle',
+  };
+}
+
+/**
+ * Hand-vs-Object Collision Detection & Penetration Clamping.
+ * Ensures palm/fingertips sit ON object surface (`padOffset >= 3mm`), never penetrating inside!
+ */
+export function resolveHandObjectCollision(worldPtsMap = {}, propCollider = {}, opts = {}) {
+  const shape = String(propCollider.shape || 'cylinder').toLowerCase();
+  const c = propCollider.center || [0, 0, 0];
+  const r = Math.max(0.008, Number(propCollider.radius ?? 0.045));
+  const halfH = Math.max(0.01, Number(propCollider.height ?? 0.12) * 0.5);
+  const pad = Number(opts.padOffset ?? 0.004);
+  const minR = r + pad;
+
+  const adjusted = {};
+  const contacts = [];
+  let maxPenetration = 0;
+
+  for (const [k, pt] of Object.entries(worldPtsMap)) {
+    if (!Array.isArray(pt) || pt.length < 3) continue;
+    let [x, y, z] = pt;
+    let pen = 0;
+    if (shape === 'sphere' || shape === 'food') {
+      const dx = x - c[0], dy = y - c[1], dz = z - c[2];
+      const d = Math.hypot(dx, dy, dz);
+      if (d < minR) {
+        pen = minR - d;
+        const sc = d > 1e-5 ? minR / d : 1;
+        x = c[0] + (d > 1e-5 ? dx * sc : minR);
+        y = c[1] + (d > 1e-5 ? dy * sc : 0);
+        z = c[2] + (d > 1e-5 ? dz * sc : 0);
+      }
+    } else if (shape === 'box' || shape === 'card') {
+      // Oriented box AABB clearance: pushes palm & fingertips cleanly outside outer walls!
+      const hx = Math.max(0.01, Number(propCollider.width ?? r * 2) * 0.5) + pad;
+      const hy = halfH + pad;
+      const hz = Math.max(0.01, Number(propCollider.depth ?? r * 2) * 0.5) + pad;
+      const dx = x - c[0], dy = y - c[1], dz = z - c[2];
+      if (Math.abs(dx) < hx && Math.abs(dy) < hy && Math.abs(dz) < hz) {
+        const px = hx - Math.abs(dx), py = hy - Math.abs(dy), pz = hz - Math.abs(dz);
+        if (px <= py && px <= pz) { pen = px; x = c[0] + (dx >= 0 ? hx : -hx); }
+        else if (pz <= py) { pen = pz; z = c[2] + (dz >= 0 ? hz : -hz); }
+        else { pen = py; y = c[1] + (dy >= 0 ? hy : -hy); }
+      }
+    } else {
+      // Vertical cylinder (cup / mug / bottle / handle)
+      const dx = x - c[0], dz = z - c[2];
+      const dy = y - c[1];
+      if (Math.abs(dy) <= halfH + pad) {
+        const dXZ = Math.hypot(dx, dz);
+        if (dXZ < minR) {
+          pen = minR - dXZ;
+          const sc = dXZ > 1e-5 ? minR / dXZ : 1;
+          x = c[0] + (dXZ > 1e-5 ? dx * sc : minR);
+          z = c[2] + (dXZ > 1e-5 ? dz * sc : 0);
+        }
+      }
+    }
+    if (pen > maxPenetration) maxPenetration = pen;
+    if (pen > 0 || Math.hypot(x - c[0], z - c[2]) <= minR + 0.015) {
+      contacts.push({ part: k, penetrationM: Number(pen.toFixed(4)), inContact: true });
+    }
+    adjusted[k] = [x, y, z];
+  }
+  return {
+    adjusted,
+    contacts,
+    contactCount: contacts.length,
+    maxPenetrationM: Number(maxPenetration.toFixed(4)),
+    hadPenetration: maxPenetration > 0.002,
+  };
 }

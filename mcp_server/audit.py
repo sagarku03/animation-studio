@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-087]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-088]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -1081,6 +1081,19 @@ def tool_audit_scene(args: dict) -> dict:
         if not re.search(r"\b(?:ACTION_PROP_GRIP_MAP|handPreset|mountHandPropToHand|attachPropToSocket|propHandles|prop\s*:)\b", js_nocomments):
             warnings.append(
                 "[RULE-087] Handheld compound action missing prop grip/socket wiring (`ACTION_PROP_GRIP_MAP` / `handPreset` / `propHandles` / `mountHandPropToHand`)."
+            )
+
+    # [RULE-088] Contact-Driven Combat & Contact-Aware 4-Finger Grasp Guard (`v8.0.0`)
+    if re.search(r"\bfight_exchange\b", js_nocomments) and not re.search(r"\b(?:evaluateCombatExchange|solvePairedFightFrame|sweptSegmentSphereHit|createCombatBodyVolumes|evaluateCombatPair)\b", js_nocomments):
+        warnings.append(
+            "[RULE-088] Air-punch risk: `fight_exchange` used without contact-driven collision/hurtbox verification! "
+            "Use `character_brain.js` (`evaluateCombatPair`) or `char3d_events.js` (`evaluateCombatExchange` / `solvePairedFightFrame`)."
+        )
+    if re.search(r"\b(?:pickup_carry_place|eat_and_drink)\b", js_nocomments) and re.search(r"\b(?:evaluateCompoundAction|sampleActionSequence)\s*\(", js_calls_only):
+        if not re.search(r"\b(?:evaluateObjectInteractionLifecycle|planContactAwareGrasp4|evaluatePickupLift|mountHandPropToHand|attachPropToSocket|propHandles)\b", js_nocomments):
+            warnings.append(
+                "[RULE-088] Object interaction missing contact-aware grasp/collision check! "
+                "Use `evaluateObjectInteractionLifecycle()` or `planContactAwareGrasp4()` + `resolveHandObjectCollision()`."
             )
 
     if strict_vram:
