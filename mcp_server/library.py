@@ -63,6 +63,11 @@ def tool_search_library(args: dict) -> dict:
     for p in pref.get("prefabs") or []:
         hits.append({**p, "_source": "prefabs"})
 
+    # 2b. v7.2.0 Multi-part real-world object blueprints (zero single-box geometry!)
+    wb = _load_json(os.path.join(assets_dir, "world_blueprints.json"), {"blueprints": []})
+    for bp in wb.get("blueprints") or []:
+        hits.append({**bp, "_source": "world_blueprints.json"})
+
     # 3. 2D character parts (hair, top, bottom, footwear, accessory)
     for slot, fn in PART_FILES.items():
         data = _load_json(os.path.join(assets_dir, "parts", fn), {"parts": []})

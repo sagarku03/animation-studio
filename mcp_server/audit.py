@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-074]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-085]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -527,8 +527,8 @@ def tool_audit_scene(args: dict) -> dict:
 
     # [RULE-032] Director storyboard critique gate (anti-boring, hook, ASL, motivation, prop continuity)
     bp_path = os.path.join(project_dir, "director_blueprint.json")
-    strict_director = bool(args.get("strict_director", False))
-    strict_vram = bool(args.get("strict_vram", False))
+    strict_director = _parse_bool(args.get("strict_director"), False)
+    strict_vram = _parse_bool(args.get("strict_vram"), False)
     if os.path.isfile(bp_path):
         try:
             from .director import evaluate_storyboard_critique
@@ -935,6 +935,120 @@ def tool_audit_scene(args: dict) -> dict:
             elif any(not e.startswith("CRITIQUE_NOT_APPROVED:") for e in gate_res["errors"]):
                 warnings.append(msg74)
 
+    # --- v7.2.0 Zero-Box & World Density/Context Gates ([RULE-075]..[RULE-076]) ---
+    # [RULE-075] Zero-Box Hero/Vehicle/Animal/Prop Guard (blocks raw BoxGeometry on shaped objects!)
+    box_hits = re.findall(
+        r"\b(?:\w*(?:car|sedan|suv|truck|bus|auto|scooter|bike|bicycle|dog|cat|cow|goat|bird|bench|lamp|pole|tank|acUnit|signboard)\w*)\s*=\s*new\s+THREE\.Mesh\s*\(\s*new\s+THREE\.BoxGeometry\s*\(",
+        js_nocomments,
+        re.IGNORECASE,
+    )
+    if box_hits:
+        warnings.append(
+            f"[RULE-075] Raw BoxGeometry detected on shaped hero/world object(s) ({len(box_hits)}x)! "
+            "Use `createRoundedBox()` / `LatheGeometry` / `TubeGeometry` / `vehicles3d.js` / `detail_kit.js` "
+            "or fetch real CC0 `.gltf` models (`studio_fetch_polyhaven_model`) so objects never look boxy."
+        )
+
+    # [RULE-076] World Density, Far-Vista & Living Context Advisory (outdoor reels >= 8s)
+    if is_outdoor and dur_val >= 8.0 and not re.search(
+        r"\b(?:planWorldFromTopic|buildFarVistaHorizon|buildStreetInfrastructure|buildGrammarFacadeCluster|buildAmbientPetsAndWildlife|buildUnderstoryRing|createVistaWorld|createLivingStreet|createWorldDensityAndLife)\s*\(",
+        js_calls_only,
+    ):
+        warnings.append(
+            "[RULE-076] Empty-world risk: outdoor reel >= 8s lacks `world_director.js` / `detail_kit.js` / `density_kit.js` "
+            "4-zone background dressing (far-vista impostors, street infrastructure, crowd & pets/wildlife)."
+        )
+
+    # --- v7.3.0 Mature Realism, Collision Clearance & Inward-Palm Hand Gates ([RULE-077]..[RULE-079]) ---
+    # [RULE-077] Anti-Flatness / Mature Texture Guard (15-60+ audience — avoid bare untextured plastic walls/roads/trees!)
+    if is_outdoor and dur_val >= 8.0 and not re.search(
+        r"\b(?:createStuccoWallPBR|createCorrugatedShutterPBR|createConcreteSidewalkPBR|createAsphaltRoadPBR|createMatureFoliageCardTexture|applyMacroMicroDetail|buildGrammarFacadeCluster|buildFarVistaHorizon|createStylizedTree|createRealisticSilkMaterial|createCarvedSandstoneMaterial)\s*\(",
+        js_calls_only,
+    ):
+        warnings.append(
+            "[RULE-077] Flat plastic / childish look risk: outdoor reel >= 8s lacks procedural PBR canvas textures "
+            "(`vendor/mature_textures.js`: stucco walls, corrugated shutters, concrete slabs, asphalt aggregate, mature botanical trees)."
+        )
+
+    # [RULE-078] Sidewalk / Obstacle Collision Clearance Guard (prevent NPCs/hero clipping into walls, bollards, poles!)
+    if is_outdoor and re.search(r"\b(?:crowd|pedestrian|npc|hero)\b", js_nocomments, re.IGNORECASE) and re.search(r"\bbuildStreetInfrastructure\s*\(", js_calls_only) and not re.search(
+        r"\b(?:resolveObstacleClearanceXZ|walkCorridorHalfMin)\b", js_nocomments
+    ):
+        warnings.append(
+            "[RULE-078] Clipping risk: outdoor street scene moves crowd/hero without `resolveObstacleClearanceXZ()` "
+            "or `walkCorridorHalfMin`/`walkCorridorHalfMax` from `buildStreetInfrastructure()` — actors may pass through poles/bollards/shutters!"
+        )
+
+    # [RULE-079] Natural Inward-Palm Hand Orientation Guard (blocks hand_rig/kinematics overriding walk wrists flat forward!)
+    if re.search(r"\b(?:wrist\.rotation\.y\s*=\s*0(?:\.0+)?\s*;)", js_nocomments) and not re.search(
+        r"\b(?:wave|open_palm|shrug_splay|terror_splay|bar_grip|thumbs_up|showcase)\b", js_nocomments, re.IGNORECASE
+    ):
+        warnings.append(
+            "[RULE-079] Unnatural palm-forward walk risk: `wrist.rotation.y = 0` detected without an expressive open-palm gesture; "
+            "keep resting/walking wrists rotated inward (`±1.35 rad`, thumbs forward `+Z`) via `getDefaultPalmInwardYaw()`."
+        )
+
+    # --- v7.4.0 Closed World, Pairwise Separation, Anti-Teleport, Anti-Moonwalk & Color-Preserve Gates ([RULE-080]..[RULE-084]) ---
+    # [RULE-080] Closed-World Street Terminus Guard (zero abrupt dead-end roads dumping into grass/forest!)
+    if is_outdoor and dur_val >= 8.0 and re.search(r"\bbuildStreetInfrastructure\s*\(", js_calls_only) and not re.search(
+        r"\bbuildStreetTerminusJunction\s*\(", js_calls_only
+    ):
+        warnings.append(
+            "[RULE-080] Half-built dead-end road risk: street scene lacks `buildStreetTerminusJunction()` "
+            "(T-junction cross-street, rounded curb returns, wrap-around corner shophouses & focal archway/plaza terminus)."
+        )
+
+    # [RULE-081] Pairwise Crowd Separation & Zero Modulo-Teleport Guard
+    if re.search(r"%\s*24(?:\.0)?\s*\+\s*24(?:\.0)?\s*\)\s*%\s*24(?:\.0)?\s*-\s*12", js_nocomments):
+        warnings.append(
+            "[RULE-081] Mid-frame NPC vanishing/teleport detected (`% 24 - 12` modulo wrap inside visible street)! "
+            "Use `evaluatePatrolPathAtTime()` ping-pong turnaround beyond sightlines or behind T-junction corners."
+        )
+    if is_outdoor and re.search(r"\bcrowd\b", js_nocomments) and re.search(r"\bbuildStreetInfrastructure\s*\(", js_calls_only) and not re.search(
+        r"\bresolveCrowdSeparation\s*\(", js_calls_only
+    ):
+        warnings.append(
+            "[RULE-081] NPC merging risk: crowd loop lacks `resolveCrowdSeparation()` multi-iteration pairwise hard-radius separation!"
+        )
+
+    # [RULE-082] Velocity-Coupled Quadruped Anti-Moonwalk Guard
+    if re.search(r"\bbuildAmbientPetsAndWildlife\s*\(", js_calls_only) and re.search(r"\.actors\[\d+\]", js_nocomments) and not re.search(
+        r"\b(?:updateAtWorldPos|skipPets\s*:\s*true)\b", js_nocomments
+    ):
+        warnings.append(
+            "[RULE-082] Animal moonwalk-in-place risk: custom pet positions overwrite `buildAmbientPetsAndWildlife()` without `skipPets: true` "
+            "and `updateAtWorldPos()` velocity-coupled leg swing!"
+        )
+
+    # [RULE-083] Hue-Preserving Tone Mapping & Double-Gamma Guard (stops Purple Hero turning dark blue/black!)
+    if uses_toon3d and re.search(r"\bACESFilmicToneMapping\b", js_nocomments) and not re.search(r"\bneutral\b|\bagx\b", js_nocomments, re.IGNORECASE):
+        warnings.append(
+            "[RULE-083] Purple-to-blue hue-shift risk: stylized toon scene uses `ACESFilmicToneMapping` instead of hue-preserving "
+            "`toneMapping: 'neutral'` (Khronos PBR Neutral) or `'agx'` inside `createCinemaPostPipeline()`!"
+        )
+    if re.search(r"gl_FragColor\s*=\s*vec4\s*\(\s*toLin\s*\(", js_nocomments):
+        warnings.append(
+            "[RULE-083] Double-gamma color crush risk (`toLin()` inside ShaderMaterial on linear THREE.Color uniforms bends purple to dark blue!)."
+        )
+
+    # [RULE-084] Vehicle Cockpit & Fender Flare Parity Advisory
+    if re.search(r"\bcreateProceduralVehicle\s*\(", js_calls_only) and "vehicles3d" in js_nocomments and re.search(r"opacity\s*:\s*1(?:\.0+)?\b", js_nocomments):
+        warnings.append(
+            "[RULE-084] Opaque toy vehicle glass risk: use `vehicles3d.js` v7.5.0 crystal-clear glass (`opacity: 0.22`) + hollow pillar cabin + 3D cockpit seats/driver."
+        )
+
+    # [RULE-085] Anti-Mirage Glare & God-Ray Washout Overlay Guard (`v7.5.0`)
+    if re.search(r"\benableGodRays\s*:\s*true\b", js_nocomments):
+        warnings.append(
+            "[RULE-085] Opening-frame sunlight washout overlay risk: `enableGodRays: true` can paint a milky yellow haze across the whole viewport! "
+            "Leave default `enableGodRays: false` in `cinema_post.js` (only use on tightly backlit forest/window shafts)."
+        )
+    if re.search(r"\bclearcoat\s*:\s*(?:0?\.[6-9]\d*|1(?:\.0+)?)\b", js_nocomments) and re.search(r"\b(?:car|sedan|suv|bus|truck|vehicle)(?:Paint|Mat|Body|Hood|Mesh)?\b|\bpaintMat\b", js_nocomments, re.IGNORECASE):
+        warnings.append(
+            "[RULE-085] Vehicle mirage white-glare risk: high `clearcoat >= 0.6` on vehicles blows out under sunlight/bloom! "
+            "Use `vehicles3d.js` v7.5.0 satin-matte paint (`roughness: 0.56, clearcoat: 0.18, clearcoatRoughness: 0.48, envMapIntensity: 0.26`)."
+        )
+
     if strict_vram:
         for w in list(warnings):
             if w.startswith("[RULE-027] VRAM context-loss risk"):
@@ -1004,7 +1118,7 @@ def tool_package_toonforge_zip(args: dict) -> dict:
 
     # Persist release_manifest.json alongside project when explicitly requested
     manifest_path = None
-    if bool(args.get("write_manifest", False)):
+    if _parse_bool(args.get("write_manifest"), False):
         wm = write_release_manifest(project_dir, output_zip, added_files=[f for f in added if f != "release_manifest.json"], director_gate=director_gate, audit_report=audit)
         manifest_path = wm.get("manifest_path")
 

@@ -717,7 +717,7 @@ export function buildOverheadSkyFill(THREE, opts = {}) {
     const kg = new THREE.Group();
     const diamond = new THREE.Mesh(
       new THREE.OctahedronGeometry(1.15, 0).scale(0.85, 1.35, 0.14),
-      new THREE.MeshToonMaterial({ color: bPal[(i + 2) % bPal.length], gradientMap: ramp, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({ color: bPal[(i + 2) % bPal.length], side: THREE.DoubleSide })
     );
     kg.add(diamond);
     const tail = new THREE.Mesh(
@@ -856,16 +856,26 @@ export function applyMacroMicroDetail(mat, opts = {}) {
         '#include <common>',
         `#include <common>
         varying vec3 vDKitWPos;
-        float _dkHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`
+        float _dkHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float _dkNoise(vec2 p){
+          vec2 i = floor(p); vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(_dkHash(i + vec2(0.0, 0.0)), _dkHash(i + vec2(1.0, 0.0)), u.x),
+            mix(_dkHash(i + vec2(0.0, 1.0)), _dkHash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         float _dCam = distance(cameraPosition, vDKitWPos);
-        float _mFade = 1.0 - clamp((_dCam - 10.0) / 36.0, 0.0, 1.0);
+        float _mFade = 1.0 - clamp((_dCam - 12.0) / 42.0, 0.0, 1.0);
         float _mac = 1.0 + (sin(vDKitWPos.x * 0.14) * cos(vDKitWPos.z * 0.13)) * ${macroAmt.toFixed(3)};
-        float _mic = (_dkHash(floor(vDKitWPos.xz * ${microFreq.toFixed(2)})) - 0.5) * 0.06 * _mFade;
-        diffuseColor.rgb = clamp(diffuseColor.rgb * _mac + _mic, vec3(0.0), vec3(1.0));`
+        // Smooth multiplicative micro-noise (zero blocky square pixels on dark asphalt!)
+        float _mic = (_dkNoise(vDKitWPos.xz * ${microFreq.toFixed(2)}) - 0.5) * 0.18 * _mFade;
+        diffuseColor.rgb = clamp(diffuseColor.rgb * _mac * (1.0 + _mic), vec3(0.0), vec3(1.0));`
       );
   };
   return mat;

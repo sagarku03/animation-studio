@@ -7,6 +7,8 @@
 //   - Inner-crown AO darkening vs warm sunlit canopy tips
 //   - Deterministic gentle wind-sway update(tSec) with zero temporal flicker
 
+import { createTreeBarkPBR } from './mature_textures.js';
+
 function seededRng(seed = 42) {
   let s = seed >>> 0;
   return () => {
@@ -21,16 +23,23 @@ function getLeafSprigTexture(THREE, maxAniso = 4) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 256, 256);
+  // Woody central twig stem for mature botanical sprig silhouette
+  ctx.strokeStyle = '#3e2d20';
+  ctx.lineWidth = 6;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(128, 224); ctx.quadraticCurveTo(122, 145, 130, 56); ctx.stroke();
   const leaves = [
-    [128, 128, 0.0, 62, 34, '#6aa352'],
-    [82, 114, -0.7, 56, 30, '#5a9447'],
-    [176, 116, 0.72, 56, 30, '#72ad57'],
-    [98, 72, -0.45, 52, 28, '#83bd62'],
-    [156, 72, 0.45, 52, 28, '#8cc768'],
-    [128, 56, 0.0, 48, 28, '#9fd372'],
-    [76, 162, -1.1, 52, 28, '#4e843f'],
-    [180, 164, 1.08, 52, 28, '#588f45'],
-    [128, 178, 0.0, 56, 32, '#477b39'],
+    [128, 132,  0.00, 56, 26, '#38572d'],
+    [76,  122, -0.68, 52, 24, '#2f4c27'],
+    [178, 120,  0.70, 52, 24, '#446833'],
+    [94,  76,  -0.46, 48, 22, '#51753b'],
+    [160, 76,   0.46, 48, 22, '#5a8041'],
+    [128, 48,   0.00, 44, 21, '#6f944d'],
+    [72,  170, -1.06, 46, 22, '#274021'],
+    [184, 168,  1.06, 46, 22, '#2e4a25'],
+    [128, 186,  0.00, 48, 24, '#243b1e'],
+    [104, 102, -0.22, 42, 19, '#628745'],
+    [152, 104,  0.24, 42, 19, '#4c7038'],
   ];
   for (const [cx, cy, rot, rx, ry, col] of leaves) {
     ctx.save();
@@ -38,13 +47,21 @@ function getLeafSprigTexture(THREE, maxAniso = 4) {
     ctx.rotate(rot);
     ctx.fillStyle = col;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    // Pointed botanical almond leaf (zero round cartoon bubble ellipses!)
+    ctx.moveTo(-rx, 0);
+    ctx.quadraticCurveTo(-rx * 0.25, -ry * 1.15, rx, 0);
+    ctx.quadraticCurveTo(-rx * 0.25,  ry * 1.15, -rx, 0);
     ctx.fill();
-    // Subtle sunlit edge rim for painterly separation
-    ctx.fillStyle = 'rgba(235,250,185,0.22)';
+    // Delicate central midrib vein + warm sunlit upper blade
+    ctx.fillStyle = 'rgba(215,232,160,0.18)';
     ctx.beginPath();
-    ctx.ellipse(-rx * 0.14, -ry * 0.22, rx * 0.65, ry * 0.42, 0, 0, Math.PI * 2);
+    ctx.moveTo(-rx * 0.78, -ry * 0.08);
+    ctx.quadraticCurveTo(-rx * 0.15, -ry * 0.78, rx * 0.80, -ry * 0.04);
+    ctx.closePath();
     ctx.fill();
+    ctx.strokeStyle = 'rgba(22,36,16,0.45)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-rx * 0.86, 0); ctx.lineTo(rx * 0.82, 0); ctx.stroke();
     ctx.restore();
   }
   const tex = new THREE.CanvasTexture(c);
@@ -137,9 +154,10 @@ export function createStylizedTree(THREE, opts = {}) {
   const group = new THREE.Group();
   group.name = 'stylized_tree';
 
+  const barkTex = createTreeBarkPBR(THREE, barkColor, 7392);
   const barkMat = styleMode === 'illustrated_25d'
-    ? new THREE.MeshToonMaterial({ color: barkColor })
-    : new THREE.MeshStandardMaterial({ color: barkColor, roughness: 0.94, metalness: 0.0 });
+    ? new THREE.MeshToonMaterial({ color: barkColor, map: barkTex.map })
+    : new THREE.MeshStandardMaterial({ color: '#ffffff', map: barkTex.map, bumpMap: barkTex.bumpMap, bumpScale: 0.04, roughness: 0.94, metalness: 0.0 });
 
   // Tapered curved main trunk
   const leanX = (rng() - 0.5) * 0.42;

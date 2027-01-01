@@ -75,7 +75,7 @@ def main():
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "7.1.0"
+        assert init["result"]["serverInfo"]["version"] == "7.5.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -1037,7 +1037,7 @@ assert.ok(SKY_MOODS[LIGHT_RIG_PRESETS.cool_mystery.skyMood].horizon !== SKY_MOOD
 const suv = createProceduralVehicle(THREE, { bodyType: 'suv', paintColor: '#335577' });
 assert.ok(suv.group.children.length >= 4 && suv.wheels.length === 4, 'Expected SUV procedural build with 4 wheels');
 assert.ok(suv.group.getObjectByName('brake_caliper') || fs.readFileSync('./vendor/vehicles3d.js', 'utf8').includes('caliper'), 'Expected detached brake calipers');
-assert.ok(rigSrc.includes('pow(max(c, vec3(0.0)), vec3(2.2))') && rigSrc.includes('* 0.45'), 'char3d_rig.js must keep rich v3.8.0 toon contrast & deep ink');
+assert.ok(!rigSrc.includes('gl_FragColor = vec4(toLin(') && rigSrc.includes('uInkColor * 0.28'), 'char3d_rig.js must keep single-linear hue-preserving toon shader & crisp ink (v7.4.0)');
 const clap0 = computeRigEffectors(sampleBeatPose(0.0, [{ id: 'c', t_start: 0, t_end: 2, pose: 'clap' }]), [0, 0, 0], 0, 1.0);
 const clapPeak = computeRigEffectors(sampleBeatPose((Math.PI * 0.5) / 10.5, [{ id: 'c', t_start: 0, t_end: 2, pose: 'clap' }]), [0, 0, 0], 0, 1.0);
 const d0 = Math.hypot(clap0.handL[0] - clap0.handR[0], clap0.handL[1] - clap0.handR[1], clap0.handL[2] - clap0.handR[2]);
@@ -1953,7 +1953,9 @@ const hR = hero.hands.R;
 hero.root.updateMatrixWorld(true);
 const idxMcpWp = new THREE.Vector3();
 hR.index.mcp.getWorldPosition(idxMcpWp);
-const fabTarget = idxMcpWp.clone().add(new THREE.Vector3(0.0, -0.045, 0.055));
+const wristWq = new THREE.Quaternion();
+hR.wrist.getWorldQuaternion(wristWq);
+const fabTarget = idxMcpWp.clone().add(new THREE.Vector3(0.0, -0.045, 0.055).applyQuaternion(wristWq));
 const fabRes = applyFABRIKToHand(THREE, hR, 'index', fabTarget, { iters: 10 });
 assert.ok(fabRes && fabRes.tipError < 0.022, `FABRIK tipError too large: ${fabRes?.tipError}`);
 assert.ok(hR.index.mcp.rotation.x < -0.2, 'FABRIK did not actually rotate index.mcp!');
@@ -2280,7 +2282,7 @@ console.log('V700_DIRECTOR_ENGINE_OK');
                 "name": "studio_package_toonforge_zip",
                 "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_locked.zip")},
             }, req_id=119)["result"]["content"][0]["text"])
-            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.1.0", f"default fail-closed v70 zip failed: {pkg_v70}"
+            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.5.0", f"default fail-closed v70 zip failed: {pkg_v70}"
             with zipfile.ZipFile(pkg_v70["output_zip"], "r") as zf:
                 assert "release_manifest.json" in zf.namelist() and "picture_lock.json" in zf.namelist()
             # Tamper test: mutating app.js after picture lock MUST block packaging!
@@ -2496,6 +2498,335 @@ console.log('V710_JS_HARDENING_OK');
         tamper_new = verify_picture_lock(sc_dir)
         assert tamper_new["ok"] is False and any("evil.js" in e for e in tamper_new["errors"]), f"newly added evil.js missed: {tamper_new}"
         print("V710_HARDENING_TESTS_OK")
+
+        # --- v7.2.0 World Realism, Zero-Box, Biome Ontology, Blueprints & 4x4 Grid Tests ---
+        if shutil.which("node"):
+            v72_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// 1. ZERO raw BoxGeometry in vehicles3d.js & detail_kit.js!
+for (const fp of ['./vendor/vehicles3d.js', './vendor/detail_kit.js']) {
+  const src = fs.readFileSync(fp, 'utf8');
+  assert.ok(!/new\s+THREE\.BoxGeometry\s*\(/.test(src), `Raw BoxGeometry found in ${fp}!`);
+}
+
+// 2. Topic-to-World Biome Ontology & Diversity Specs
+const wd = await import('./vendor/world_director.js');
+assert.equal(wd.BIOME_NAMES.length, 10);
+const mPlan = wd.planWorldFromTopic('Chandni chowk Indian bazaar market chai stall auto rickshaw crowd');
+assert.equal(mPlan.biomeId, 'indian_market');
+assert.ok(mPlan.density.crowdCount >= 12 && mPlan.pets.includes('dog') && mPlan.vehicles.includes('auto_rickshaw'));
+assert.equal(mPlan.crowdSpec.length, mPlan.density.crowdCount);
+const vPlan = wd.planWorldFromTopic('Gaon village lane cow handpump cycle');
+assert.equal(vPlan.biomeId, 'village_lane');
+assert.ok(vPlan.pets.includes('cow'));
+const nPlan = wd.planWorldFromTopic('Midnight dark alley rain storm thriller');
+assert.equal(nPlan.biomeId, 'night_alley');
+assert.equal(nPlan.recommendedToneMapping, 'agx');
+
+// 3. Zero-Box new builders & 4x4 grid density metric
+const THREE = await import('./vendor/three.module.js');
+const v3 = await import('./vendor/vehicles3d.js');
+const dk = await import('./vendor/detail_kit.js');
+const sedan = v3.createProceduralVehicle(THREE, { bodyType: 'sedan' });
+const scooter = v3.createProceduralScooterOrBike(THREE, 'scooter');
+const autoR = v3.createProceduralAutoRickshaw(THREE);
+assert.ok(sedan.wheels.length === 4 && scooter.wheels.length === 2 && autoR.wheels.length === 3);
+const dog = dk.createProceduralQuadruped(THREE, 'dog');
+const cow = dk.createProceduralQuadruped(THREE, 'cow');
+assert.ok(dog.legPivots.length === 4 && cow.legPivots.length === 4);
+dog.update(1.2, 0.8);
+
+const flatRGBA = new Uint8Array(64 * 64 * 4).fill(128);
+const flatRes = dk.computeGridDensityMetrics(flatRGBA, 64, 64, 4);
+assert.equal(flatRes.ok, false);
+assert.equal(flatRes.emptyCells, 16);
+const richRGBA = new Uint8Array(64 * 64 * 4);
+for (let i = 0; i < 64 * 64; i++) { const v = ((i * 73) % 255); richRGBA[i*4]=v; richRGBA[i*4+1]=(v*3)%255; richRGBA[i*4+2]=(v*7)%255; richRGBA[i*4+3]=255; }
+const richRes = dk.computeGridDensityMetrics(richRGBA, 64, 64, 4);
+assert.equal(richRes.ok, true);
+assert.equal(richRes.emptyCells, 0);
+console.log('V720_WORLD_REALISM_JS_OK');
+"""
+            res_v72 = subprocess.run(["node", "--input-type=module", "-e", v72_node], cwd=REPO, capture_output=True, text=True)
+            assert res_v72.returncode == 0 and "V720_WORLD_REALISM_JS_OK" in res_v72.stdout, f"v7.2.0 JS test failed: {res_v72.stderr}\n{res_v72.stdout}"
+
+        # 4. studio_search_library returns 52 multi-part world_blueprints.json entries
+        lib_bp = json.loads(rpc(proc, "tools/call", {"name": "studio_search_library", "arguments": {"query": "auto", "limit": 10}}, req_id=126)["result"]["content"][0]["text"])
+        assert any(r.get("id") == "bp_auto_rickshaw" for r in lib_bp["results"]), f"world_blueprints not indexed: {lib_bp}"
+        wb_all = json.load(open(os.path.join(REPO, "assets", "world_blueprints.json")))
+        assert len(wb_all["blueprints"]) == 52, f"Expected 52 blueprints, got {len(wb_all['blueprints'])}"
+
+        # 5. [RULE-075] Zero-Box & [RULE-076] Empty-World audit checks
+        zbox_dir = os.path.join(tmp, "zbox_v72")
+        os.makedirs(zbox_dir, exist_ok=True)
+        with open(os.path.join(zbox_dir, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="12.0"/>')
+        with open(os.path.join(zbox_dir, "app.js"), "w") as f:
+            f.write(
+                "const street = new THREE.Group(); const ground = new THREE.Mesh();\n"
+                "const myCar = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 4));\n"
+                "const dogMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 2));\n"
+                "window.renderFrame = () => {}; window.__toonforgeReady = true;\n"
+            )
+        z_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": zbox_dir, "strict_director": False}}, req_id=127)["result"]["content"][0]["text"])
+        z_msgs = " | ".join(z_aud["warnings"] + z_aud["issues"])
+        assert "[RULE-075]" in z_msgs, f"[RULE-075] missed raw BoxGeometry car/dog: {z_msgs}"
+        assert "[RULE-076]" in z_msgs, f"[RULE-076] missed empty outdoor world: {z_msgs}"
+        print("V720_WORLD_REALISM_TESTS_OK")
+
+        # --- v7.3.0 Mature PBR Textures, Obstacle Clearance, Inward-Palm Walk Hand & Anti-Lollipop Trees Tests ---
+        if shutil.which("node"):
+            v73_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// Mock minimal 2D canvas for mature_textures.js CanvasTexture generation inside Node
+function makeMockCtx(w = 256, h = 256) {
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  return {
+    createImageData: (iw, ih) => ({ data: new Uint8ClampedArray(iw * ih * 4), width: iw, height: ih }),
+    putImageData: noop, fillRect: noop, clearRect: noop, beginPath: noop, closePath: noop,
+    moveTo: noop, lineTo: noop, quadraticCurveTo: noop, arc: noop, ellipse: noop,
+    fill: noop, stroke: noop, strokeRect: noop, setLineDash: noop, save: noop, restore: noop,
+    translate: noop, rotate: noop, fillText: noop,
+    createLinearGradient: () => grad, createRadialGradient: () => grad,
+  };
+}
+globalThis.document = {
+  createElement: () => ({ width: 256, height: 256, getContext: () => makeMockCtx() }),
+};
+
+// 1. ZERO raw BoxGeometry in mature_textures.js & NO old lollipop 4-arc white-circle tree inside detail_kit.js!
+const mtSrc = fs.readFileSync('./vendor/mature_textures.js', 'utf8');
+assert.ok(!/new\s+THREE\.BoxGeometry\s*\(/.test(mtSrc), 'Raw BoxGeometry in mature_textures.js!');
+const dkSrc = fs.readFileSync('./vendor/detail_kit.js', 'utf8');
+assert.ok(dkSrc.includes('createMatureFoliageCardTexture') && !dkSrc.includes('[64, 58, 36]'), 'Old childish lollipop circle tree still in detail_kit.js!');
+
+// 2. All mature PBR generators return valid textures with mipmaps/colorSpace
+const THREE = await import('./vendor/three.module.js');
+const mt = await import('./vendor/mature_textures.js');
+for (const [name, pbr] of [
+  ['stucco', mt.createStuccoWallPBR(THREE, '#cbb094', 1)],
+  ['shutter', mt.createCorrugatedShutterPBR(THREE, '#6a737d', 2)],
+  ['sidewalk', mt.createConcreteSidewalkPBR(THREE, 3)],
+  ['asphalt', mt.createAsphaltRoadPBR(THREE, 4)],
+]) {
+  assert.ok(pbr.map && pbr.bumpMap && pbr.roughnessMap, `${name} missing PBR maps`);
+  assert.equal(pbr.map.colorSpace, THREE.SRGBColorSpace, `${name} map must be SRGB`);
+  assert.equal(pbr.bumpMap.generateMipmaps, true, `${name} bump must mipmap`);
+}
+assert.ok(mt.createOrganicPuddleTexture(THREE, 5));
+assert.ok(mt.createMatureFoliageCardTexture(THREE, 6));
+assert.ok(mt.createCarPanelPBR(THREE, '#257ee0', 7).map);
+assert.ok(mt.createTireTreadPBR(THREE).bumpMap);
+assert.ok(mt.createBuildingWindowFacadePBR(THREE, '#6c7c92', 8));
+assert.ok(mt.createPaintedCoatPBR(THREE, 'cow', '#e2d7c4', 9));
+
+// 3. Obstacle clearance pushes actors cleanly outside bollards, utility poles & wall AABBs!
+const dk = await import('./vendor/detail_kit.js');
+const infra = dk.buildStreetInfrastructure(THREE, { length: 24, roadWidth: 7.4, poleCount: 4 });
+assert.ok(infra.obstacles.length >= 10 && infra.walkCorridorHalfMax > infra.walkCorridorHalfMin);
+const clearPole = dk.resolveObstacleClearanceXZ(infra.obstacles[0].x, infra.obstacles[0].z, infra.obstacles, 0.35);
+assert.ok(Math.hypot(clearPole.x - infra.obstacles[0].x, clearPole.z - infra.obstacles[0].z) >= infra.obstacles[0].r + 0.34);
+const clearWall = dk.resolveObstacleClearanceXZ(-8.0, 0.0, [{ type: 'aabb', minX: -12, maxX: -7.4, minZ: -10, maxZ: 10 }], 0.35);
+assert.ok(clearWall.x >= -7.06, `Expected push outside wall AABB, got x=${clearWall.x}`);
+
+// 4. Natural inward-palm walking hand orientation (`elbowY + wristY ~= ±1.38 rad`, NOT flat forward!)
+const hk = await import('./vendor/hand_kinematics_pro.js');
+assert.ok(hk.NEUTRAL_PALM_INWARD_YAW >= 1.30 && hk.getDefaultPalmInwardYaw('relax', true) < -1.30 && hk.getDefaultPalmInwardYaw('walk', false) > 1.30);
+assert.equal(hk.getDefaultPalmInwardYaw('wave', true), 0);
+assert.equal(hk.getDefaultPalmInwardYaw('bar_grip', false), 0);
+const mkR = () => ({ rotation: { x: 0, y: 0, z: 0, set(a,b,c){this.x=a;this.y=b;this.z=c;} } });
+const mkDig = () => ({ mcp: mkR(), pip: mkR(), dip: mkR() });
+const mkH = (side) => ({ side, wrist: mkR(), pinkyArch: mkR(), index: mkDig(), middle: mkDig(), pinky: mkDig(), thumb: { cmc: mkR(), mcp: mkR(), ip: mkR() } });
+const armL = { elbow: mkR(), shoulder: { rotation: { x: 0, y: 0, z: 0 } } };
+const hL = mkH(1);
+hk.evaluateProHandPipeline(hL, armL, 0.5, { presetName: 'relax', isLeft: true });
+const totalYawL = armL.elbow.rotation.y + hL.wrist.rotation.y;
+assert.ok(totalYawL < -1.25, `Left walk palm still facing forward! totalYawL=${totalYawL}`);
+assert.ok(Math.abs(armL.elbow.rotation.y) <= 0.53, `Sleeve elbow twist excessive: ${armL.elbow.rotation.y}`);
+console.log('V730_MATURE_REALISM_JS_OK totalYawL=' + totalYawL.toFixed(2) + ' obs=' + infra.obstacles.length);
+"""
+            res_v73 = subprocess.run(["node", "--input-type=module", "-e", v73_node], cwd=REPO, capture_output=True, text=True)
+            assert res_v73.returncode == 0 and "V730_MATURE_REALISM_JS_OK" in res_v73.stdout, f"v7.3.0 JS test failed: {res_v73.stderr}\n{res_v73.stdout}"
+            print(res_v73.stdout.strip())
+
+        # 5. [RULE-077..079] Audit checks + server version 7.5.0
+        init_info = rpc(proc, "initialize", {}, req_id=128)
+        assert init_info["result"]["serverInfo"]["version"] == "7.5.0", f"Unexpected version: {init_info}"
+        v73_bad = os.path.join(tmp, "bad_v73")
+        os.makedirs(v73_bad, exist_ok=True)
+        with open(os.path.join(v73_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="12.0"/>')
+        with open(os.path.join(v73_bad, "app.js"), "w") as f:
+            f.write(
+                "const street = new THREE.Group(); const ground = new THREE.Mesh();\n"
+                "const infra = buildStreetInfrastructure(THREE, {});\n"
+                "const crowd = []; const hero = {};\n"
+                "hand.wrist.rotation.y = 0;\n"
+                "window.renderFrame = () => {}; window.__toonforgeReady = true;\n"
+            )
+        aud_73 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v73_bad, "strict_director": False}}, req_id=129)["result"]["content"][0]["text"])
+        m73 = " | ".join(aud_73["warnings"] + aud_73["issues"])
+        for tag in ("[RULE-077]", "[RULE-078]", "[RULE-079]"):
+            assert tag in m73, f"{tag} missed: {m73}"
+        print("V730_MATURE_REALISM_TESTS_OK")
+
+        # --- v7.4.0 Closed World, Pairwise Separation, Anti-Teleport, Anti-Moonwalk & Hue-Preserve Tests ---
+        if shutil.which("node"):
+            v74_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from './vendor/three.module.js';
+import {
+  buildStreetTerminusJunction,
+  resolveCrowdSeparation,
+  evaluatePatrolPathAtTime,
+  createProceduralQuadruped,
+} from './vendor/detail_kit.js';
+import { createProceduralVehicle, createProceduralAutoRickshaw } from './vendor/vehicles3d.js';
+
+// 1. ZERO double-gamma toLin() crush in char3d_rig.js + NeutralToneMapping in cinema_post.js!
+const rigSrc = fs.readFileSync('./vendor/char3d_rig.js', 'utf8');
+assert.ok(!rigSrc.includes('gl_FragColor = vec4(toLin('), 'Double-gamma toLin() still present in char3d_rig.js!');
+const cpSrc = fs.readFileSync('./vendor/cinema_post.js', 'utf8');
+assert.ok(cpSrc.includes('neutralToneMapping(') && cpSrc.includes("toneMapping === 'neutral'"), 'Neutral tone mapping missing!');
+
+// 2. Closed-world street terminus builds cleanly with zero raw BoxGeometry
+const dkSrc = fs.readFileSync('./vendor/detail_kit.js', 'utf8');
+assert.ok(!/new\s+THREE\.BoxGeometry\s*\(/.test(dkSrc), 'Raw BoxGeometry leaked into detail_kit.js!');
+const termArch = buildStreetTerminusJunction(THREE, { z: -18.5, terminusType: 'arch_plaza' });
+const termT = buildStreetTerminusJunction(THREE, { z: 20.5, facingYaw: Math.PI, terminusType: 't_junction' });
+assert.ok(termArch.group.children.length >= 10 && termT.group.children.length >= 6);
+
+// 3. Pairwise crowd separation pushes overlapping actors apart while locking Hero!
+const sep = resolveCrowdSeparation([
+  { x: -5.15, z: 0.0, r: 0.45, locked: true },
+  { x: -5.20, z: 0.05, r: 0.42 },
+  { x: -5.25, z: 0.10, r: 0.42 },
+], [], { pad: 0.12 });
+assert.equal(sep[0].x, -5.15, 'Locked Hero moved!');
+assert.ok(Math.hypot(sep[1].x - sep[0].x, sep[1].z - sep[0].z) >= 0.45 + 0.42 + 0.10, 'NPC overlapped Hero!');
+assert.ok(Math.hypot(sep[2].x - sep[1].x, sep[2].z - sep[1].z) >= 0.42 + 0.42 + 0.08, 'NPC overlapped NPC!');
+
+// 4. Ping-pong patrol NEVER teleports/vanishes across 30s!
+let prevZ = evaluatePatrolPathAtTime({ x: 5.5, zMin: -18, zMax: 18, speed: 1.0 }, 0).z;
+for (let k = 1; k <= 300; k++) {
+  const pt = evaluatePatrolPathAtTime({ x: 5.5, zMin: -18, zMax: 18, speed: 1.0 }, k * 0.1);
+  assert.ok(Math.abs(pt.z - prevZ) < 0.25, `Teleport jump detected at t=${k*0.1}: ${prevZ} -> ${pt.z}`);
+  prevZ = pt.z;
+}
+
+// 5. Quadruped anti-moonwalk: stationary cow has ZERO leg swing; moving dog swings legs!
+const cow = createProceduralQuadruped(THREE, 'cow');
+cow.updateAtWorldPos(4.0, () => ({ x: 6.5, z: 4.9 }));
+assert.equal(cow.legPivots[0].rotation.x, 0, 'Stationary cow moonwalked!');
+const dog = createProceduralQuadruped(THREE, 'dog');
+dog.updateAtWorldPos(2.0, (t) => ({ x: -4.9, z: t * 0.65, dist: t * 0.65 }));
+assert.ok(Math.abs(dog.legPivots[0].rotation.x) > 0.01, 'Moving dog legs did not animate!');
+
+// 6. Upgraded vehicles3d v7.4.0 builds cleanly with cockpit + flares + driver
+const vSed = createProceduralVehicle(THREE, { bodyType: 'sedan', paintColor: '#2965a8' });
+const vAuto = createProceduralAutoRickshaw(THREE, { plateText: 'DL 1R 4421' });
+assert.ok(vSed.group.children.length >= 25 && vAuto.group.children.length >= 20);
+console.log('V740_CLOSED_WORLD_TESTS_JS_OK');
+"""
+            res_v74 = subprocess.run(["node", "--input-type=module", "-e", v74_node], cwd=REPO, capture_output=True, text=True)
+            assert res_v74.returncode == 0 and "V740_CLOSED_WORLD_TESTS_JS_OK" in res_v74.stdout, f"v7.4.0 JS test failed: {res_v74.stderr}\n{res_v74.stdout}"
+            print(res_v74.stdout.strip())
+
+        v74_bad = os.path.join(tmp, "bad_v74")
+        os.makedirs(v74_bad, exist_ok=True)
+        with open(os.path.join(v74_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="12.0"/>')
+        with open(os.path.join(v74_bad, "app.js"), "w") as f:
+            f.write(
+                "import { createToon3DCharacter } from './vendor/char3d_rig.js';\n"
+                "const street = new THREE.Group(); const ground = new THREE.Mesh();\n"
+                "renderer.toneMapping = THREE.ACESFilmicToneMapping;\n"
+                "const infra = buildStreetInfrastructure(THREE, {});\n"
+                "const pets = buildAmbientPetsAndWildlife(THREE, {}); pets.actors[0].obj.root.position.set(1,0,1);\n"
+                "const crowd = []; const z = ((z0 + 12.0) % 24.0 + 24.0) % 24.0 - 12.0;\n"
+                "gl_FragColor = vec4(toLin(outRgb), 1.0);\n"
+                "window.renderFrame = () => {}; window.__toonforgeReady = true;\n"
+            )
+        aud_74 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v74_bad, "strict_director": False}}, req_id=130)["result"]["content"][0]["text"])
+        m74 = " | ".join(aud_74["warnings"] + aud_74["issues"])
+        for tag in ("[RULE-080]", "[RULE-081]", "[RULE-082]", "[RULE-083]"):
+            assert tag in m74, f"{tag} missed: {m74}"
+        print("V740_CLOSED_WORLD_TESTS_OK")
+
+        # --- v7.5.0 Hollow Vehicle Fleet (Sedan/SUV/Hatchback/Van/Bus/Truck), Clear Glass, Anti-Mirage & God-Ray Fix ---
+        if shutil.which("node"):
+            v75_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from './vendor/three.module.js';
+import {
+  createProceduralVehicle,
+  createProceduralBus,
+  createProceduralTruck,
+  createProceduralAutoRickshaw,
+  createProceduralScooterOrBike,
+} from './vendor/vehicles3d.js';
+
+// 1. ZERO raw BoxGeometry in vehicles3d.js + satin-matte anti-mirage lacquer + crystal-clear glass!
+const vSrc = fs.readFileSync('./vendor/vehicles3d.js', 'utf8');
+assert.ok(!/new\s+THREE\.BoxGeometry\s*\(/.test(vSrc), 'Raw BoxGeometry leaked into vehicles3d.js!');
+assert.ok(vSrc.includes('roughness: 0.56') && vSrc.includes('clearcoat: 0.18'), 'Anti-mirage satin lacquer missing!');
+assert.ok(vSrc.includes('_makeGlassMat(THREE, 0.22)'), 'Crystal-clear glass opacity=0.22 missing!');
+
+// 2. cinema_post.js disables god-ray washout overlay by default & clamps bright fireflies!
+const cpSrc = fs.readFileSync('./vendor/cinema_post.js', 'utf8');
+assert.ok(cpSrc.includes('enableGodRays = false'), 'enableGodRays must default false!');
+assert.ok(cpSrc.includes('godRayStrength: 0.0'), 'warm_morning godRayStrength must be 0.0!');
+assert.ok(cpSrc.includes('vec3(2.0)'), 'Firefly clamp missing in brightMat!');
+
+// 3. Build ALL real-world hollow vehicle families cleanly (zero errors, 4/6/3/2 wheels!)
+for (const bt of ['sedan', 'suv', 'hatchback', 'van']) {
+  const v = createProceduralVehicle(THREE, { bodyType: bt, paintColor: '#2e6eb0', plateText: 'DL 01 AB' });
+  assert.equal(v.wheels.length, 4, `${bt} wheel count`);
+  assert.ok(v.group.children.length >= 35, `${bt} missing hollow pillar/cockpit parts: ${v.group.children.length}`);
+}
+const busCity = createProceduralBus(THREE, { style: 'city', routeText: 'CITY 42' });
+const busSchool = createProceduralBus(THREE, { style: 'school' });
+assert.equal(busCity.wheels.length, 6);
+assert.equal(busSchool.wheels.length, 6);
+const trCargo = createProceduralTruck(THREE, { style: 'cargo' });
+const trTank = createProceduralTruck(THREE, { style: 'tanker' });
+const trDump = createProceduralTruck(THREE, { style: 'dump' });
+assert.equal(trCargo.wheels.length, 6);
+assert.equal(trTank.wheels.length, 6);
+assert.equal(trDump.wheels.length, 6);
+assert.equal(createProceduralAutoRickshaw(THREE).wheels.length, 3);
+assert.equal(createProceduralScooterOrBike(THREE, 'scooter').wheels.length, 2);
+
+// 4. Signboard header strictly below balcony slab (y=2.92 vs balSlab y=3.43 -> zero slicing!)
+const dkSrc = fs.readFileSync('./vendor/detail_kit.js', 'utf8');
+assert.ok(dkSrc.includes('hFrame.position.set(0, 2.92') && dkSrc.includes('fl * floorH + 0.48'), 'Balcony/header clearance fix missing!');
+console.log('V750_HOLLOW_VEHICLES_JS_OK');
+"""
+            res_v75 = subprocess.run(["node", "--input-type=module", "-e", v75_node], cwd=REPO, capture_output=True, text=True)
+            assert res_v75.returncode == 0 and "V750_HOLLOW_VEHICLES_JS_OK" in res_v75.stdout, f"v7.5.0 JS test failed: {res_v75.stderr}\n{res_v75.stdout}"
+            print(res_v75.stdout.strip())
+
+        v75_bad = os.path.join(tmp, "bad_v75")
+        os.makedirs(v75_bad, exist_ok=True)
+        with open(os.path.join(v75_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="12.0"/>')
+        with open(os.path.join(v75_bad, "app.js"), "w") as f:
+            f.write(
+                "const post = createCinemaPostPipeline(THREE, r, { enableGodRays: true });\n"
+                "const carPaint = new THREE.MeshPhysicalMaterial({ clearcoat: 0.90 });\n"
+                "window.renderFrame = () => {}; window.__toonforgeReady = true;\n"
+            )
+        aud_75 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v75_bad, "strict_director": False}}, req_id=131)["result"]["content"][0]["text"])
+        m75 = " | ".join(aud_75["warnings"] + aud_75["issues"])
+        assert m75.count("[RULE-085]") >= 2, f"Expected both [RULE-085] warnings: {m75}"
+        print("V750_HOLLOW_VEHICLES_TESTS_OK")
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

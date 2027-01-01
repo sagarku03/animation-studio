@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v7.1.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v7.5.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
 Modular JSON-RPC 2.0 stdio server exposing 25 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
@@ -247,7 +247,7 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-074] (incl. hard ban on 2D comic overlays, articulated hands, 60Hz smooth motion, lip-sync, Hero-Grade NPC parity & Director Zero-Bypass gates) plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-085] (incl. hard ban on 2D comic overlays, anti-mirage/god-ray washout guard, hollow multi-part car/bus/truck cabins with clear glass & seated drivers, closed-world terminus, pairwise crowd separation, anti-teleport patrols, anti-moonwalk quadrupeds, double-gamma/neutral tone mapping & Director Zero-Bypass gates) plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -280,7 +280,7 @@ TOOLS = [
     },
     {
         "name": "studio_search_library",
-        "description": "Search the built-in reusable Asset Registry (assets/catalog.json, 3D prefabs, 2D character parts & creatures) returning exact bbox_m, pivot, sockets, and default_params.",
+        "description": "Search the built-in reusable Asset Registry (assets/catalog.json, 52 multi-part world_blueprints.json, 3D prefabs, 2D character parts & creatures) returning exact bbox_m, subparts, cc0_queries, pivot, sockets, and default_params.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -575,7 +575,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "7.1.0"},
+                "serverInfo": {"name": "animation-studio", "version": "7.5.0"},
             },
         }
     if method == "notifications/initialized":

@@ -87,7 +87,7 @@ export function getSharedInkMaterial(inkHex = '#160434', thickness = 0.014) {
     fragmentShader: `
       uniform vec3 uInkColor;
       void main() {
-        gl_FragColor = vec4(pow(max(uInkColor, vec3(0.0)), vec3(2.2)) * 0.45, 1.0);
+        gl_FragColor = vec4(uInkColor * 0.28, 1.0);
       }
     `,
   });
@@ -188,14 +188,15 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
       varying vec2 vUv;
       varying float vLocalY;
 
-      vec3 toLin(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
-
+      // v7.4.0 FIX: Three.js r152+/r170 ALREADY converts THREE.Color uniforms & SRGBColorSpace maps to linear!
+      // Calling pow(outRgb, 2.2) again double-gamma crushed colors (c^4.84), turning Purple Hero (#7b42cc) dark navy-blue
+      // and dark jackets pitch black! Keep shader strictly single-linear with gentle shadow readability floor.
       void main() {
         vec3 N = normalize(vWNorm);
         vec3 V = normalize(cameraPosition - vWPos);
         vec3 L = normalize(uLightDir);
         float ndotl = dot(N, L);
-        float litRaw = clamp((ndotl + 0.28) / 1.18, 0.0, 1.0);
+        float litRaw = clamp((ndotl + 0.34) / 1.18, 0.0, 1.0);
 
         float aoBot = 1.0 - uAoBottom * (1.0 - smoothstep(-0.26, 0.28, vLocalY));
         float aoTop = 1.0 - uAoTop * smoothstep(-0.08, 0.30, vLocalY);
@@ -203,14 +204,14 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
 
         // fwidth-smoothed anti-aliased cel terminator steps (#96: eliminates jagged shadow staircase edges!)
         float fw = max(0.008, min(0.08, fwidth(totalL) * 1.25));
-        float tLow = smoothstep(0.26 - fw, 0.26 + fw, totalL);
-        float tHigh = smoothstep(0.64 - fw, 0.64 + fw, totalL);
+        float tLow = smoothstep(0.24 - fw, 0.24 + fw, totalL);
+        float tHigh = smoothstep(0.62 - fw, 0.62 + fw, totalL);
         vec3 baseCol = mix(uShd, uMid, tLow);
         baseCol = mix(baseCol, uLit, tHigh);
 
         if (uHasMap > 0.5) {
           vec4 tx = texture2D(uMap, vUv);
-          vec3 txLit = tx.rgb * mix(0.55, 1.02, totalL);
+          vec3 txLit = tx.rgb * mix(0.66, 1.02, totalL);
           baseCol = mix(baseCol, txLit, tx.a);
         }
 
@@ -224,10 +225,11 @@ export function createToon3ZoneMaterial(litHex, midHex, shdHex, opts = {}) {
         vec3 H = normalize(L + V);
         float sheen = pow(max(dot(N, H), 0.0), 2.6) * uSheen * totalL;
         float rim = pow(1.0 - max(dot(N, V), 0.0), 3.2) * clamp(0.35 + 0.65 * N.y, 0.0, 1.0) * uRim;
-        float bounce = clamp(-N.y, 0.0, 1.0) * 0.022;
+        float bounce = clamp(-N.y, 0.0, 1.0) * 0.025;
 
-        vec3 outRgb = baseCol + vec3(sheen) + uRimCol * rim + vec3(0.75, 0.82, 0.90) * bounce;
-        gl_FragColor = vec4(toLin(clamp(outRgb, 0.0, 1.0)) * uBoost, 1.0);
+        // Subtle warm-neutral hue-preserving bounce (zero cool-blue shift onto purple hoodies!)
+        vec3 outRgb = baseCol + vec3(sheen) + uRimCol * rim + vec3(0.84, 0.80, 0.82) * bounce;
+        gl_FragColor = vec4(clamp(outRgb * (uBoost * 0.88), 0.0, 1.35), 1.0);
       }
     `,
   });

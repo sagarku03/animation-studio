@@ -149,15 +149,32 @@ export function computePalmarArchCup(state, extraForce = 0.0) {
  * #4 — Forearm Twist (Pronation / Supination) distributed cleanly across forearm & wrist.
  * Eliminates candy-wrapper / broken-wrist twisting when turning palm up or down!
  */
+export const NEUTRAL_PALM_INWARD_YAW = 1.38; // ~79° inward: palm faces thigh (±X), thumb points forward (+Z)!
+
+const _INWARD_PALM_PRESETS = new Set([
+  'relax', 'idle', 'walk', 'run', 'proud', 'think', 'nod', 'fist', 'hook_carry', 'large_diameter', 'power_fist',
+]);
+const _SLIGHT_INWARD_PRESETS = new Set([
+  'point', 'pinch', 'tip_pinch', 'tripod_pinch', 'lateral_key',
+]);
+
+export function getDefaultPalmInwardYaw(presetName, isLeft = true) {
+  let mag = 0.0;
+  if (!presetName || _INWARD_PALM_PRESETS.has(presetName)) mag = NEUTRAL_PALM_INWARD_YAW;
+  else if (_SLIGHT_INWARD_PRESETS.has(presetName)) mag = 0.42;
+  return mag === 0 ? 0 : (isLeft ? -mag : mag);
+}
+
 export function applyForearmTwist(arm, hand, targetTwistRad, opts = {}) {
   if (!arm || !hand?.wrist) return 0;
-  const maxTwist = opts.maxTwist ?? 1.42; // ~81 deg physiological pronation/supination
+  const maxTwist = opts.maxTwist ?? 1.56; // ~89° anatomical pronation/inward palm rest
   const tw = _clamp(targetTwistRad, -maxTwist, maxTwist);
-  // Distribute 55% along elbow/forearm roll and 45% onto wrist Y-twist
+  // Keep sleeve/elbow twist subtle (<=0.52 rad) while wrist carries the balance so total yaw == tw!
+  const elbowTw = _clamp(tw * 0.36, -0.52, 0.52);
   if (arm.elbow?.rotation) {
-    arm.elbow.rotation.y = tw * 0.55;
+    arm.elbow.rotation.y = elbowTw;
   }
-  hand.wrist.rotation.y = tw * 0.45;
+  hand.wrist.rotation.y = tw - (arm.elbow?.rotation ? elbowTw : 0);
   return tw;
 }
 
@@ -382,8 +399,9 @@ export function evaluateProHandPipeline(hand, arm, tSec, opts = {}) {
   st.cup = computePalmarArchCup(st, force);
   applyHandState(hand, st, tSec, { seed, tremor, drumAmt });
 
-  // #4 Forearm pronation/supination twist + #5 inertial wrist drag (v6.13.0 FIX — uses real evalArmPitchFn!)
-  const twistTarget = (isLeft ? -1 : 1) * (0.18 + armShX * 0.32);
+  // #4 Forearm pronation/supination twist + #5 inertial wrist drag (v7.3.0 FIX: palms face inward toward thighs during walk/idle!)
+  const basePalmYaw = opts.palmYaw !== undefined ? opts.palmYaw : getDefaultPalmInwardYaw(presetName, isLeft);
+  const twistTarget = basePalmYaw + (isLeft ? -1 : 1) * (armShX * 0.14);
   applyForearmTwist(arm, hand, twistTarget);
   if (hand.wrist?.rotation) {
     const pitchSampler = typeof opts.evalArmPitchFn === 'function'

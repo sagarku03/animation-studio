@@ -34,7 +34,7 @@ function jitter1(t, seed) {
 // cup: 0 = flat palm, 1 = cupped pinky arch
 // clawBack: 0 = normal flexion, 1 = terror MCP hyper-extended back while PIP/DIP hook forward!
 export const HAND_PRESETS = {
-  relax:        { curlI: 0.22, curlM: 0.34, curlP: 0.48, splay: 0.16, thumbOpp: 0.22, thumbFlex: 0.20, cup: 0.16, clawBack: 0.00 },
+  relax:        { curlI: 0.34, curlM: 0.44, curlP: 0.56, splay: 0.08, thumbOpp: 0.32, thumbFlex: 0.28, cup: 0.24, clawBack: 0.00 },
   open_palm:    { curlI: 0.02, curlM: 0.03, curlP: 0.06, splay: 0.68, thumbOpp: 0.05, thumbFlex: -0.05, cup: 0.02, clawBack: 0.00 },
   fist:         { curlI: 0.96, curlM: 0.99, curlP: 1.00, splay: 0.00, thumbOpp: 0.92, thumbFlex: 0.86, cup: 0.72, clawBack: 0.00 },
   point:        { curlI: 0.00, curlM: 0.95, curlP: 0.98, splay: 0.06, thumbOpp: 0.76, thumbFlex: 0.72, cup: 0.56, clawBack: 0.00 },
@@ -215,8 +215,9 @@ export function upgradeActorHands(THREE, actor, opts = {}) {
       oldFist.visible = false;
     }
     const handRig = buildArticulatedHand(THREE, { side, inkHex, handScale, matHand });
-    // Mount cleanly at sleeve cuff exit matching original fist anchor
+    // Mount cleanly at sleeve cuff exit matching original fist anchor; neutral resting palm faces inward (±X, thumb +Z)!
     handRig.wrist.position.set(0, -0.236, 0.032);
+    handRig.wrist.rotation.y = side > 0 ? -1.35 : 1.35;
     arm.elbow.add(handRig.wrist);
     arm._articulatedHand = handRig;
     return handRig;

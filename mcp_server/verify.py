@@ -241,6 +241,18 @@ def _analyze_frame_density(path: str) -> dict:
                 p = hist / max(1.0, hist.sum())
                 p = p[p > 0]
                 q_ents.append(float(-_np.sum(p * _np.log2(p))))
+        # v7.2.0: 4x4 Screen-Grid Empty-Region Telemetry (flags bare horizons/corners!)
+        g4_empty = 0
+        g4_min_std = 999.0
+        gh, gw = max(1, h // 4), max(1, w // 4)
+        for gy in range(4):
+            for gx in range(4):
+                cell = gray[gy * gh:(gy + 1) * gh, gx * gw:(gx + 1) * gw]
+                c_std = float(_np.std(cell)) if cell.size else 0.0
+                if c_std < 6.5:
+                    g4_empty += 1
+                if c_std < g4_min_std:
+                    g4_min_std = c_std
         out.update({
             "top3_sky_flat_pct": top3_pct,
             "empty_region_ratio": empty_ratio,
@@ -248,6 +260,9 @@ def _analyze_frame_density(path: str) -> dict:
             "sobel_edge_density": edge_density,
             "quadrant_entropy_min": round(min(q_ents), 2),
             "empty_sky_risk": bool(top3_pct >= 35.0),
+            "grid_4x4_empty_cells": g4_empty,
+            "grid_4x4_min_std": round(g4_min_std, 2),
+            "grid_4x4_empty_warning": bool(g4_empty > 4),
         })
         return out
     return out
@@ -568,12 +583,16 @@ def tool_verify_keyframes(args: dict) -> dict:
             for fi in frames_info
             if isinstance(fi.get("safe_zone_ndc"), dict)
         )
+        valid_g4 = [fi["grid_4x4_empty_cells"] for fi in frames_info if "grid_4x4_empty_cells" in fi]
         density_summary = {
             "empty_sky_frames": empty_sky_frames,
             "avg_top3_sky_flat_pct": round(sum(valid_sky) / len(valid_sky), 1) if valid_sky else -1.0,
             "max_top3_sky_flat_pct": max(valid_sky) if valid_sky else -1.0,
             "avg_sobel_edge_density": round(sum(valid_edge) / len(valid_edge), 4) if valid_edge else -1.0,
             "min_quadrant_entropy": min(valid_ent) if valid_ent else -1.0,
+            "max_empty_grid_cells": max(valid_g4) if valid_g4 else -1,
+            "avg_empty_grid_cells": round(sum(valid_g4) / len(valid_g4), 2) if valid_g4 else -1.0,
+            "empty_frame_grid_risk": any(c > 4 for c in valid_g4),
             "max_draw_calls": max_calls,
             "draw_call_warning": max_calls > 900,
             "safe_zone_violations": safe_zone_violations,

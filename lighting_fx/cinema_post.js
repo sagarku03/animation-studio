@@ -13,32 +13,32 @@
 // Bloom thresholds >= 1.04 ensure ONLY true HDR emissive lamps/LEDs/sun bloom — NEVER matte walls, floors, grass, or skin!
 export const COLOR_SCRIPTS = {
   warm_morning: {
-    shadowTint: '#526785',
-    midTint: '#fff8ed',
-    highlightTint: '#ffdfa8',
-    exposure: 1.02,
+    shadowTint: '#7a7582', // v7.4.0 neutral-warm shadow (prevents icy cool blue hue skew on purple garments!)
+    midTint: '#fff9f0',
+    highlightTint: '#ffe3b3',
+    exposure: 1.00,
     contrast: 1.05,
     saturation: 1.05,
-    bloomStrength: 0.12,
-    bloomThreshold: 1.12,
-    vignette: 0.18,
-    ssaoStrength: 0.30,
-    ssgiStrength: 0.075,
-    godRayStrength: 0.16,
+    bloomStrength: 0.05,    // v7.5.0 crisp anti-mirage bloom (only true HDR LEDs/lamps, NEVER car hoods!)
+    bloomThreshold: 1.48,
+    vignette: 0.14,
+    ssaoStrength: 0.28,
+    ssgiStrength: 0.035,
+    godRayStrength: 0.0,    // v7.5.0 zero milky screen-wide sunlight wash overlay!
   },
   golden_hour: {
     shadowTint: '#3e446b',
     midTint: '#ffe8d2',
     highlightTint: '#ffc475',
-    exposure: 1.04,
+    exposure: 1.02,
     contrast: 1.08,
-    saturation: 1.10,
-    bloomStrength: 0.16,
-    bloomThreshold: 1.06,
-    vignette: 0.22,
-    ssaoStrength: 0.34,
-    ssgiStrength: 0.095,
-    godRayStrength: 0.22,
+    saturation: 1.08,
+    bloomStrength: 0.08,
+    bloomThreshold: 1.32,
+    vignette: 0.18,
+    ssaoStrength: 0.32,
+    ssgiStrength: 0.05,
+    godRayStrength: 0.06,
   },
   cool_mystery: {
     shadowTint: '#2c4166',
@@ -47,12 +47,12 @@ export const COLOR_SCRIPTS = {
     exposure: 1.00,
     contrast: 1.10,
     saturation: 0.94,
-    bloomStrength: 0.12,
-    bloomThreshold: 1.14,
-    vignette: 0.26,
-    ssaoStrength: 0.38,
-    ssgiStrength: 0.07,
-    godRayStrength: 0.14,
+    bloomStrength: 0.06,
+    bloomThreshold: 1.38,
+    vignette: 0.22,
+    ssaoStrength: 0.36,
+    ssgiStrength: 0.04,
+    godRayStrength: 0.0,
   },
   twilight_teal_orange: {
     shadowTint: '#204a5c',
@@ -125,12 +125,12 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   }[quality] || { ssScale: 1.25, fxaa: true, depthScale: 0.5 };
   const {
     colorScript = 'warm_morning',
-    toneMapping = 'aces', // 'aces' | 'agx' | 'none'
+    toneMapping = 'neutral', // 'neutral' (hue-preserving Khronos PBR) | 'aces' | 'agx' | 'none'
     ssScale = qDefaults.ssScale,
     fxaa = qDefaults.fxaa,
     enableSSAO = true,
     enableSSGI = true,
-    enableGodRays = true,
+    enableGodRays = false, // v7.5.0 opt-in ONLY (eliminates opening-frame milky yellow sunlight overlay!)
     enableDOF = false,
     dofFocusDist = 3.2,
     dofFocusRange = 2.6,
@@ -195,14 +195,15 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uniform float uKnee;
       varying vec2 vUv;
       void main() {
-        vec3 c = texture2D(tInput, vUv).rgb;
+        // v7.5.0 Firefly clamp prevents intense specular car hoods/windshields blowing into mirage fire-blur!
+        vec3 c = min(max(texture2D(tInput, vUv).rgb, vec3(0.0)), vec3(2.0));
         float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        // Proper quadratic soft-knee bloom curve valid for HDR thresholds >= 1.0
+        // Proper quadratic soft-knee bloom curve valid for HDR thresholds >= 1.25
         float knee = max(0.05, uKnee);
         float soft = clamp(luma - uThreshold + knee, 0.0, 2.0 * knee);
         soft = (soft * soft) / (4.0 * knee + 1e-4);
         float contrib = max(soft, luma - uThreshold) / max(luma, 1e-4);
-        gl_FragColor = vec4(c * clamp(contrib, 0.0, 1.5), 1.0);
+        gl_FragColor = vec4(c * clamp(contrib, 0.0, 0.85), 1.0);
       }
     `,
   });
@@ -279,17 +280,21 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
         }
         float rays = 0.0;
         if (uGodRayStrength > 0.005 && uSunVis > 0.01) {
-          vec2 delta = (uSunScreen - vUv) / 10.0;
-          vec2 cuv = vUv;
-          float decay = 1.0;
-          for (int i = 0; i < 10; i++) {
-            cuv += delta;
-            if (cuv.x < 0.0 || cuv.x > 1.0 || cuv.y < 0.0 || cuv.y > 1.0) break;
-            float z = readZ(cuv);
-            rays += smoothstep(uCamFar * 0.58, uCamFar * 0.85, z) * decay;
-            decay *= 0.90;
+          // v7.5.0 Gate shafts tightly around sun disk so rays never paint a hazy overlay across the whole frame!
+          float sunProx = 1.0 - smoothstep(0.0, 0.45, length(vUv - uSunScreen));
+          if (sunProx > 0.01) {
+            vec2 delta = (uSunScreen - vUv) / 10.0;
+            vec2 cuv = vUv;
+            float decay = 1.0;
+            for (int i = 0; i < 10; i++) {
+              cuv += delta;
+              if (cuv.x < 0.0 || cuv.x > 1.0 || cuv.y < 0.0 || cuv.y > 1.0) break;
+              float z = readZ(cuv);
+              rays += smoothstep(uCamFar * 0.65, uCamFar * 0.90, z) * decay;
+              decay *= 0.88;
+            }
+            rays = (rays / 10.0) * uGodRayStrength * uSunVis * sunProx;
           }
-          rays = (rays / 10.0) * uGodRayStrength * uSunVis;
         }
         // RGB packs indirect GI bounce + highlight-tinted god rays; A packs ambient occlusion factor
         vec3 addFx = clamp(gi, 0.0, 1.0) + uHighlightTint * rays;
@@ -430,7 +435,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     `,
   });
 
-  const toneModeVal = toneMapping === 'agx' ? 2.0 : (toneMapping === 'aces' ? 1.0 : 0.0);
+  const toneModeVal = toneMapping === 'neutral' ? 3.0 : (toneMapping === 'agx' ? 2.0 : (toneMapping === 'aces' ? 1.0 : 0.0));
 
   const gradeMat = new THREE.ShaderMaterial({
     depthTest: false,
@@ -505,6 +510,22 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
           - 0.00232;
       }
 
+      // Khronos PBR Neutral tone mapping (v7.4.0 — exact hue preservation! Stops ACES bending purple -> blue!)
+      vec3 neutralToneMapping(vec3 color) {
+        const float startCompression = 0.8 - 0.04;
+        const float desaturation = 0.15;
+        float x = min(color.r, min(color.g, color.b));
+        float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+        color -= offset;
+        float peak = max(color.r, max(color.g, color.b));
+        if (peak < startCompression) return clamp(color, 0.0, 1.0);
+        float d = 1.0 - startCompression;
+        float newPeak = 1.0 - d * d / (peak + d - startCompression);
+        color *= newPeak / peak;
+        float g = 1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0);
+        return clamp(mix(color, vec3(newPeak), g), 0.0, 1.0);
+      }
+
       vec3 agxToneMapping(vec3 color) {
         const mat3 agxInset = mat3(
           0.842479062253094, 0.0423282422610123, 0.0423756549057051,
@@ -572,7 +593,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
         vec3 bloom = texture2D(tBloom, vUv).rgb;
         col = (col + bloom * uBloomStrength) * uExposure;
-        if (uToneMapMode > 1.5) {
+        if (uToneMapMode > 2.5) {
+          col = neutralToneMapping(col);
+        } else if (uToneMapMode > 1.5) {
           col = agxToneMapping(col);
         } else if (uToneMapMode > 0.5) {
           col = acesFilm(col);

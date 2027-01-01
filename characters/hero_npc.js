@@ -332,9 +332,10 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
     addPart(THREE, elbow, geos.foreArm, geos.foreArmOut, mShirt, inkBody, [0, -0.098, 0.014], [0.12, 0, 0]);
     addPart(THREE, elbow, geos.cuff, geos.cuffOut, mCuff, inkThin, [0, -0.182, 0.024], [0.12, 0, 0]);
 
-    // Real articulated 4-finger hand matching Purple Hero v2 (ZERO sphere mitten balls!)
+    // Real articulated 4-finger hand matching Purple Hero v2 (ZERO sphere mitten balls, inward resting palms!)
     const handRig = buildArticulatedHand(THREE, { side, inkHex, handScale, matHand: outfit === 'suit_coat' ? mSkin : mHand });
     handRig.wrist.position.set(0, -0.236, 0.032);
+    handRig.wrist.rotation.y = side > 0 ? -1.35 : 1.35;
     elbow.add(handRig.wrist);
     applyHandState(handRig, HAND_PRESETS.relax, 0, { side });
     return { clavicle, arm: { shoulder, elbow, _articulatedHand: handRig }, handRig };
