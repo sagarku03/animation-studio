@@ -76,7 +76,7 @@ Always build multi-shot timelines via **`vendor/multicam_sequencer.js`** (`creat
 - **Mandatory Dual Visual QA:** Render & visually inspect **BOTH** `16:9` (`854×480`) AND `9:16` (`480×854`) contact sheets before packaging!
 
 ## 10. `v6.9.0` Unified Camera Hub (`camera/`) & 6-Video Smooth-Oner Standard
-All camera rules, formulas, presets, and engine re-exports are now centralized inside **[`camera/`](../../../camera/README.md)**:
+All camera rules, formulas, presets, and engine re-exports are now centralized inside **[`camera/`](README.md)**:
 - `camera/CAMERA_FORMULA.md`: Reverse-engineered from `7xS87iActkU`, `Pk_km-AuRmc`, `_X74E9l4F5c`, `smQN5fzW93g`, `Qh1u5wk-ceI`, and `bn1Ybmavijc` — 12 Iron Voiceover → Camera Laws & golden flow/saturation/density targets.
 - `camera/camera_presets.json`: `continuous_oner` (default: `0–3` cuts, `>=90%` moving, `p90<=8.5px`) & `hybrid_story_cuts` (`4–10` cuts).
 - `vendor/camera_smooth_engine.js` (`[RULE-059..060]`, `[CD-38..39]`): True **`C¹` time-parameterized Hermite spline** (`evaluateTimeSplineC1`), **`buildHorizonLockedQuat`** (zero Euler fights), **`bakeUltraSmoothCameraTrack60Hz`** (`W=19` SG smoothing), **`computeAutoWhipBlurFromVelocity`** (pure optical shutter blur on fast sweeps, `0.0` RGB split), and **`matchVoiceoverCameraBeat`**.
