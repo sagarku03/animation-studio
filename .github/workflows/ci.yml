@@ -18,11 +18,14 @@ jobs:
           node-version: "22"
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - name: Syntax-check all vendor JS modules
+      - name: Validate combo folders & build flat vendor stage
+        run: python3 scripts/build_vendor.py
+      - name: Syntax-check all vendor JS modules & camera barrel
         run: |
           for f in vendor/*.js; do
             node --check "$f"
           done
+          node --check camera/index.js
       - name: Run MCP, Audit & Node Unit Tests (zero-dep stdlib)
         run: python3 tests/test_mcp_and_audit.py
       - name: Test Toon3D SDF preview render (NumPy + Pillow)
