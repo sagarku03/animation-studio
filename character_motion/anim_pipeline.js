@@ -128,25 +128,42 @@ export function buildDefaultStudioPipeline() {
     },
   });
 
-  // Stage 3 (priority 30): Pro Hand & Finger Kinematics (Feix, Cascade, Twist, Drag, Cupping)
+  // Stage 3 (priority 30): Pro 4-Finger Hand & Wrist/Forearm Kinematics (Feix, Cascade, Twist, Drag, Cupping, Per-Joint Overrides, FABRIK)
   pipe.use({
     name: 'stage3_pro_hands',
     priority: 30,
-    evaluate({ actor, tSec, ctx, report }) {
+    evaluate({ THREE, actor, tSec, ctx, report }) {
       const st = ctx.effectiveState || ctx.poseState || {};
       if (st.skipAutoHands || !actor?.hands) return;
       const preset = st.handPreset || st.beatId || null;
       const common = {
-        presetName: preset,
+        THREE,
         prevPresetName: st.prevHandPreset || null,
         switchT: st.handSwitchT ?? 0,
         tremor: st.handTremor || 0,
         drumAmt: st.drumAmt || 0,
         graspProp: st.graspProp || null,
         force: st.gripForce || 0,
+        perFinger: st.perFinger || null,
       };
-      report.handL = evaluateProHandPipeline(actor.hands.L, actor.armL, tSec, { ...common, isLeft: true, seed: 11 });
-      report.handR = evaluateProHandPipeline(actor.hands.R, actor.armR, tSec, { ...common, isLeft: false, seed: 29 });
+      report.handL = evaluateProHandPipeline(actor.hands.L, actor.armL, tSec, {
+        ...common,
+        presetName: st.handPresetL ?? preset,
+        palmYaw: st.palmYawL ?? st.palmYaw,
+        fingerJointOverrides: st.fingerJointOverridesL || st.fingerJointOverrides || null,
+        fingerTargets: st.fingerTargetsL || null,
+        isLeft: true,
+        seed: 11,
+      });
+      report.handR = evaluateProHandPipeline(actor.hands.R, actor.armR, tSec, {
+        ...common,
+        presetName: st.handPresetR ?? preset,
+        palmYaw: st.palmYawR ?? st.palmYaw,
+        fingerJointOverrides: st.fingerJointOverridesR || st.fingerJointOverrides || null,
+        fingerTargets: st.fingerTargetsR || null,
+        isLeft: false,
+        seed: 29,
+      });
     },
   });
 

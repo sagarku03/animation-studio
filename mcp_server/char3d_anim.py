@@ -1,11 +1,12 @@
-"""Deterministic story-beat animation timeline planner (`studio_plan_char_anim`).
+"""Deterministic story-beat animation timeline planner (`studio_plan_char_anim` v7.9.0).
 
-Zero-dependency Python stdlib planner emitting validated `anim_timeline.json`
-consumed by `vendor/char3d_anim.js` (`sampleBeatPose` + `applyCharacterMotion`):
+Zero-dependency Python stdlib planner emitting validated `anim_timeline.json` (schema v2.0, 4-finger strict!)
+consumed by `vendor/char3d_anim.js` & `vendor/action_sequencer.js`:
+  - Supports all 14 base poses, ALL 9 compound human actions, AND ALL 12 CMU BVH mocap presets!
   - Computes real arc-length `dist_m` and `speed_mps` from start/end positions
   - Flags foot-skating beats (`walk`/`run` with zero world translation)
-  - Injects smooth `blend_sec`, `anticipate_sec`, `overshoot`, `head_lead_sec`
-  - Emits irregular deterministic blink schedule (`blinks[]`)
+  - Attaches 4-finger `prop_grip` metadata (`hand_preset`, `socket_id`, `upright`) for `props/` v7.6.0
+  - Injects smooth `blend_sec`, `anticipate_sec`, `overshoot`, `head_lead_sec`, and `blinks[]`
 """
 
 import json
@@ -13,10 +14,56 @@ import math
 import os
 import random
 
-VALID_POSES = {
+try:
+    from mcp_server.char3d_mocap import CMU_PRESETS
+except Exception:
+    try:
+        from .char3d_mocap import CMU_PRESETS
+    except Exception:
+        CMU_PRESETS = {}
+
+BASE_POSES = {
     "idle", "proud", "walk", "run", "pickup", "shock", "hold_prop",
     "wave", "think", "clap", "nod", "guard_block", "hit_recoil", "point",
 }
+COMPOUND_ACTIONS = {
+    "play_football", "dance_routine", "fight_exchange",
+    "sit_and_stand", "sleep_lie_down", "eat_and_drink",
+    "type_computer", "use_phone", "pickup_carry_place",
+}
+CMU_ACTION_NAMES = set(CMU_PRESETS.keys())
+VALID_POSES = BASE_POSES | COMPOUND_ACTIONS | CMU_ACTION_NAMES
+
+ACTION_PROP_GRIP_MAP = {
+    "smartphone":        {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "interactive_phone": {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "coffee_mug":        {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "chai_cup_saucer":   {"hand_preset": "pinch",    "socket_id": "hand_R_palm", "upright": True},
+    "water_glass":       {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "water_bottle":      {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "pizza":             {"hand_preset": "pinch",    "socket_id": "hand_R_palm", "upright": True},
+    "burger":            {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "pen":               {"hand_preset": "pinch",    "socket_id": "hand_R_palm", "upright": False},
+    "key":               {"hand_preset": "pinch",    "socket_id": "hand_R_palm", "upright": False},
+    "microphone":        {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "briefcase_bag":     {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "umbrella":          {"hand_preset": "bar_grip", "socket_id": "hand_R_palm", "upright": True},
+    "hardcover_book":    {"hand_preset": "bar_grip", "socket_id": "hand_L_palm", "upright": True},
+    "magic_wand":        {"hand_preset": "pinch",    "socket_id": "hand_R_palm", "upright": False},
+    "dining_chair":      {"hand_preset": "relax",    "socket_id": "world",       "upright": True},
+    "double_bed":        {"hand_preset": "relax",    "socket_id": "world",       "upright": True},
+    "hinged_laptop":     {"hand_preset": "open_palm","socket_id": "world",       "upright": True},
+    "desktop_pc":        {"hand_preset": "open_palm","socket_id": "world",       "upright": True},
+}
+
+
+def list_supported_actions() -> dict:
+    return {
+        "base_poses": sorted(BASE_POSES),
+        "compound_actions": sorted(COMPOUND_ACTIONS),
+        "cmu_mocap_actions": sorted(CMU_ACTION_NAMES),
+        "digit_count": 4,
+    }
 VALID_EXPRS = {
     "neutral", "proud", "happy", "laugh", "smug", "shy", "sad", "cry",
     "angry", "furious", "shock", "scared", "worried", "skeptical", "deadpan",
@@ -43,7 +90,7 @@ EXPR_ALIASES = {
     "curious": "skeptical",
     "stride": "deadpan",
 }
-HIGH_ENERGY_POSES = {"shock", "pickup", "run", "wave"}
+HIGH_ENERGY_POSES = {"shock", "pickup", "run", "wave", "play_football", "fight_exchange", "soccer_kick", "punch_strike", "boxing", "boxing_2", "cartwheel", "jump_forward"}
 
 
 def _dist3(a, b):
@@ -114,11 +161,17 @@ def tool_plan_char_anim(args: dict) -> dict:
         anticipate_sec = float(b.get("anticipate_sec", 0.13 if pose in HIGH_ENERGY_POSES and i > 0 else 0.0))
         overshoot = bool(b.get("overshoot", pose in HIGH_ENERGY_POSES))
 
+        action_kind = "compound" if pose in COMPOUND_ACTIONS else ("cmu_mocap" if pose in CMU_ACTION_NAMES and pose not in BASE_POSES else "pose")
+        cmu_meta = CMU_PRESETS.get(pose) if pose in CMU_PRESETS else None
+        prop_id = b.get("prop")
+        prop_grip = ACTION_PROP_GRIP_MAP.get(str(prop_id).lower()) if prop_id else None
+
         entry = {
             "id": bid,
             "t_start": round(ts, 3),
             "t_end": round(te, 3),
             "pose": pose,
+            "action_kind": action_kind,
             "expr": expr,
             "speed": speed,
             "dist_m": round(d or 0.0, 3),
@@ -128,8 +181,13 @@ def tool_plan_char_anim(args: dict) -> dict:
             "head_lead_sec": round(float(b.get("head_lead_sec", 0.14)), 3),
             "look_yaw": round(float(b.get("look_yaw", 0.0)), 3),
             "look_pitch": round(float(b.get("look_pitch", 0.0)), 3),
-            "prop": b.get("prop"),
+            "prop": prop_id,
         }
+        if cmu_meta:
+            entry["cmu_preset"] = pose
+            entry["cmu_bvh_path"] = cmu_meta["path"]
+        if prop_grip:
+            entry["prop_grip"] = prop_grip
         if ps is not None:
             entry["pos_start"] = ps
         if pe is not None:
@@ -146,8 +204,9 @@ def tool_plan_char_anim(args: dict) -> dict:
         tb = round(tb + rng.uniform(2.2, 4.1), 2)
 
     timeline = {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "character_id": character_id,
+        "digit_count": 4,
         "duration_sec": round(total_dur, 3),
         "step_len": step_len,
         "beats": out_beats,

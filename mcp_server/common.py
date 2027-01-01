@@ -39,6 +39,7 @@ MODULE_CATEGORIES = {
         "toon_head_sdf.js",
     ),
     "character_motion": (
+        "action_sequencer.js",
         "anim_pipeline.js",
         "biomechanics_pro.js",
         "body_acting.js",

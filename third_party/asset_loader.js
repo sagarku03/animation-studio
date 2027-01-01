@@ -69,7 +69,20 @@ export function createOfflineAssetLoader(opts = {}) {
     }
 
     const mixer = animations && animations.length ? new THREE.AnimationMixer(root) : null;
-    return { scene: root, animations: animations || [], mixer, box };
+    const clipNames = (animations || []).map((c, idx) => c?.name || `clip_${idx}`);
+    function sampleClip(nameOrIndex = 0, tSec = 0) {
+      if (!mixer || !animations.length) return null;
+      const clip = typeof nameOrIndex === 'number'
+        ? animations[nameOrIndex]
+        : animations.find((c) => c.name === nameOrIndex);
+      if (!clip) return null;
+      mixer.stopAllAction();
+      const act = mixer.clipAction(clip);
+      act.play();
+      mixer.setTime(Math.max(0, Number(tSec) || 0));
+      return clip;
+    }
+    return { scene: root, animations: animations || [], clipNames, mixer, sampleClip, box };
   }
 
   function loadModel(url, loadOpts = {}) {

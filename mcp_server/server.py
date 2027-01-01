@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v7.6.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v7.9.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
 Modular JSON-RPC 2.0 stdio server exposing 26 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
@@ -345,7 +345,7 @@ TOOLS = [
     },
     {
         "name": "studio_plan_char_anim",
-        "description": "Validate and emit deterministic anim_timeline.json for vendor/char3d_anim.js with arc-length velocity coupling, foot-skate checks, anticipation/overshoot windows, head-turn leads, and irregular blink schedules.",
+        "description": "Validate and emit deterministic anim_timeline.json (v2.0, 4-finger strict!) supporting 14 base poses, 9 compound human actions (play_football, dance_routine, fight_exchange, sit_and_stand, sleep_lie_down, eat_and_drink, type_computer, use_phone, pickup_carry_place), and all 12 CMU BVH presets with prop_grip metadata.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -596,7 +596,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "7.6.0"},
+                "serverInfo": {"name": "animation-studio", "version": "7.9.0"},
             },
         }
     if method == "notifications/initialized":

@@ -3,6 +3,7 @@ import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './char3d_anim.
 import { createFaceAnimator3D } from './char3d_face_pack.js';
 import { evaluateOrganicMicroLayer } from './natural_motion_v2.js';
 import { createSkinSSSMaterial, createRealisticSilkMaterial } from './realistic_materials.js';
+import { buildArticulatedHand, applyHandState, HAND_PRESETS } from './hand_rig.js';
 
 /**
  * Modular Zero-Box 3D Anime-Ink Toon Character Rig (`vendor/char3d_rig.js`)
@@ -876,13 +877,42 @@ export function createToon3DCharacter(config = {}) {
     elbow.position.set(side * 0.080, -0.228, 0.006);
     shoulder.add(elbow);
     addWithInk(elbow, new THREE.CapsuleGeometry(0.072, 0.162, 8, 16), matSlv, inkColor, 0.013, [0, -0.098, 0.014], [0.12, 0, 0]);
+
+    // Dedicated forearm twist pivot at sleeve cuff exit (v7.7.0 — keeps elbow a clean 1-DOF hinge!)
+    const forearm = new THREE.Group();
+    forearm.name = side > 0 ? 'forearmL' : 'forearmR';
+    forearm.position.set(0, -0.182, 0.024);
+    forearm.rotation.order = 'YXZ';
+    elbow.add(forearm);
     const cuffG = new THREE.TorusGeometry(0.066, 0.026, 12, 22).rotateX(Math.PI * 0.5);
-    addWithInk(elbow, cuffG, matCuffR, inkColor, 0.011, [0, -0.182, 0.024], [0.12, 0, 0]);
-    const fist = buildCleanRoundedFist(matHand, inkColor, side, outfit === 'varsity_jacket');
-    fist.position.set(0, -0.258, 0.036);
-    fist.rotation.set(0.16, 0, 0);
-    elbow.add(fist);
-    return { clavicle, arm: { shoulder, elbow } };
+    addWithInk(forearm, cuffG, matCuffR, inkColor, 0.011, [0, 0, 0], [0.12, 0, 0]);
+
+    // Default articulated 4-finger hand (Thumb + Index + Middle + Pinky — intentional character design!)
+    const useArticulated = config.articulatedHands !== false;
+    let handRig = null;
+    if (useArticulated) {
+      handRig = buildArticulatedHand(THREE, {
+        side,
+        inkHex: inkColor,
+        handScale: config.handScale ?? 1.24,
+        matHand,
+        toonHelpers: { createToon3ZoneMaterial, createSmoothOutlineGeo, getSharedInkMaterial },
+      });
+      handRig.wrist.position.set(0, -0.054, 0.008); // total (0, -0.236, 0.032) inside elbow — 0.000m identical rest!
+      handRig.wrist.rotation.y = side > 0 ? -1.35 : 1.35;
+      forearm.add(handRig.wrist);
+      applyHandState(handRig, HAND_PRESETS.relax, 0, { side });
+    } else {
+      const fist = buildCleanRoundedFist(matHand, inkColor, side, outfit === 'varsity_jacket');
+      fist.position.set(0, -0.076, 0.012); // total (0, -0.258, 0.036) inside elbow
+      fist.rotation.set(0.16, 0, 0);
+      forearm.add(fist);
+    }
+    return {
+      clavicle,
+      handRig,
+      arm: { shoulder, elbow, forearm, wrist: handRig?.wrist || null, _articulatedHand: handRig || null },
+    };
   }
   const armRBundle = makeArm(-1);
   const armLBundle = makeArm( 1);
@@ -890,10 +920,20 @@ export function createToon3DCharacter(config = {}) {
   const armL = armLBundle.arm;
   const clavicleR = armRBundle.clavicle;
   const clavicleL = armLBundle.clavicle;
+  const hands = (armLBundle.handRig && armRBundle.handRig)
+    ? { L: armLBundle.handRig, R: armRBundle.handRig }
+    : null;
+
+  // Dedicated neck pivot between chest & headPivot (v7.7.0 — total (0, 0.29, 0.01) 0.000m identical rest!)
+  const neck = new THREE.Group();
+  neck.name = 'neck';
+  neck.position.set(0, 0.21, 0.004);
+  neck.rotation.order = 'YXZ';
+  chest.add(neck);
 
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.29, 0.01);
-  chest.add(headPivot);
+  headPivot.position.set(0, 0.08, 0.006);
+  neck.add(headPivot);
   const headCenter = new THREE.Group();
   headCenter.position.set(0, 0.255, 0);
   headPivot.add(headCenter);
@@ -961,7 +1001,14 @@ export function createToon3DCharacter(config = {}) {
     return faceAnim.update(tSec, opts);
   }
 
-  const rig = { root, pelvis, torsoGrp, lowerSpine, chest, clavicleL, clavicleR, headPivot, headCenter, armL, armR, legL, legR, tailL, tailR, scarfRearTail, drawstrings, face: faceAnim, setExpression, setFaceState, update };
+  const rig = {
+    root, pelvis, torsoGrp, lowerSpine, chest, neck,
+    clavicleL, clavicleR, headPivot, headCenter,
+    armL, armR, legL, legR,
+    hands, _handsUpgraded: Boolean(hands),
+    tailL, tailR, scarfRearTail, drawstrings,
+    face: faceAnim, setExpression, setFaceState, update,
+  };
 
   function update(t, opts = {}) {
     const isNum = typeof opts === 'number';

@@ -44,13 +44,13 @@ export const HAND_PRESETS = {
   terror_splay: { curlI: 0.52, curlM: 0.58, curlP: 0.64, splay: 0.96, thumbOpp: 0.08, thumbFlex: -0.18, cup: 0.06, clawBack: 0.95 },
   wave:         { curlI: 0.05, curlM: 0.04, curlP: 0.09, splay: 0.52, thumbOpp: 0.12, thumbFlex: 0.02, cup: 0.04, clawBack: 0.00 },
   wipe_curl:    { curlI: 0.34, curlM: 0.42, curlP: 0.50, splay: 0.10, thumbOpp: 0.30, thumbFlex: 0.24, cup: 0.38, clawBack: 0.00 },
-  thumbs_up:    { curlI: 0.97, curlM: 0.99, curlP: 1.00, splay: 0.00, thumbOpp: 0.04, thumbFlex: -0.24, cup: 0.72, clawBack: 0.00 },
+  thumbs_up:    { curlI: 0.97, curlM: 0.99, curlP: 1.00, splay: 0.00, thumbOpp: 0.02, thumbFlex: -0.28, thumbIpFlex: -0.06, cup: 0.72, clawBack: 0.00 },
 };
 
 export const HAND_PRESET_NAMES = Object.keys(HAND_PRESETS);
 
 // Helper: add mesh + smooth BackSide cartoon ink hull
-function addPart(THREE, parent, geo, mat, inkHex, outlineW, pos, rot, scl) {
+function addPart(THREE, parent, geo, mat, inkHex, outlineW, pos, rot, scl, outFn = createSmoothOutlineGeo, inkFn = getSharedInkMaterial) {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = true;
   m.receiveShadow = false;
@@ -59,8 +59,8 @@ function addPart(THREE, parent, geo, mat, inkHex, outlineW, pos, rot, scl) {
   if (scl) m.scale.set(scl[0], scl[1], scl[2]);
   parent.add(m);
   if (outlineW > 0) {
-    const og = createSmoothOutlineGeo(geo);
-    const om = new THREE.Mesh(og, getSharedInkMaterial(inkHex, outlineW));
+    const og = outFn(geo);
+    const om = new THREE.Mesh(og, inkFn(inkHex, outlineW));
     if (pos) om.position.set(pos[0], pos[1], pos[2]);
     if (rot) om.rotation.set(rot[0], rot[1], rot[2]);
     if (scl) om.scale.set(scl[0], scl[1], scl[2]);
@@ -82,10 +82,15 @@ export function buildArticulatedHand(THREE, opts = {}) {
   const side = opts.side ?? 1; // +1 = L, -1 = R
   const inkHex = opts.inkHex || '#1a0e2e';
   const handScale = opts.handScale ?? 1.24; // Chunky mobile-readable 1.24x scale (#9)!
-  const handMat = opts.matHand || createToon3ZoneMaterial(
+  const _mkToon = opts.toonHelpers?.createToon3ZoneMaterial || createToon3ZoneMaterial;
+  const _mkOut = opts.toonHelpers?.createSmoothOutlineGeo || createSmoothOutlineGeo;
+  const _mkInk = opts.toonHelpers?.getSharedInkMaterial || getSharedInkMaterial;
+  const handMat = opts.matHand || _mkToon(
     '#fcfbfe', '#e8e2f2', '#bcb2cc',
     { aoBottom: 0.14, sheenAmt: 0.0, rimAmt: 0.055, rimHex: '#ffffff', boost: 1.14, clothWeave: 0.0 }
   );
+
+  const _addP = (parent, geo, mat, ink, ow, pos, rot, scl) => addPart(THREE, parent, geo, mat, ink, ow, pos, rot, scl, _mkOut, _mkInk);
 
   const wrist = new THREE.Group();
   wrist.name = side > 0 ? 'hand_wrist_L' : 'hand_wrist_R';
@@ -93,13 +98,13 @@ export function buildArticulatedHand(THREE, opts = {}) {
   wrist.scale.setScalar(handScale);
 
   // Subtle wrist ball bridge so wrist never shows a gap during sharp flex/extension!
-  addPart(THREE, wrist, new THREE.SphereGeometry(0.044, 14, 12), handMat, inkHex, 0.0055, [0, 0.004, -0.002], null, [1.02, 0.72, 0.72]);
+  _addP(wrist, new THREE.SphereGeometry(0.044, 14, 12), handMat, inkHex, 0.0055, [0, 0.004, -0.002], null, [1.02, 0.72, 0.72]);
 
   // Plump rounded palm core + slight palm-center contour
   const palm = new THREE.Group();
   palm.position.set(0, -0.044, 0.002);
   wrist.add(palm);
-  addPart(THREE, palm, new THREE.SphereGeometry(0.056, 18, 14), handMat, inkHex, 0.0068, [0, 0.0, -0.002], null, [1.14, 0.88, 0.56]);
+  _addP(palm, new THREE.SphereGeometry(0.056, 18, 14), handMat, inkHex, 0.0068, [0, 0.0, -0.002], null, [1.14, 0.88, 0.56]);
 
   // Slight metacarpal cupping arch on pinky side (-side) so palm physically curls around bar / fist!
   const pinkyArch = new THREE.Group();
@@ -108,7 +113,7 @@ export function buildArticulatedHand(THREE, opts = {}) {
   palm.add(pinkyArch);
 
   // Plump thenar pad (base of thumb on palm +Z)
-  addPart(THREE, palm, new THREE.SphereGeometry(0.029, 12, 10), handMat, inkHex, 0.0038, [side * 0.030, 0.002, 0.016], null, [0.95, 1.05, 0.78]);
+  _addP(palm, new THREE.SphereGeometry(0.029, 12, 10), handMat, inkHex, 0.0038, [side * 0.030, 0.002, 0.016], null, [0.95, 1.05, 0.78]);
 
   // Build 3-joint articulated finger (MCP -> PIP -> DIP)
   // Exact non-overlapping capsule lengths (l - r * 1.88) + outline-free joint ball bridge -> ZERO zig-zag seam lines!
@@ -118,30 +123,30 @@ export function buildArticulatedHand(THREE, opts = {}) {
     mcp.position.set(ox, oy, oz);
     mcp.rotation.order = 'YXZ';
     parent.add(mcp);
-    addPart(THREE, mcp, new THREE.SphereGeometry(rBase * 0.98, 12, 10), handMat, inkHex, 0.0);
+    _addP(mcp, new THREE.SphereGeometry(rBase * 0.98, 12, 10), handMat, inkHex, 0.0);
     const pGeo = new THREE.CapsuleGeometry(rBase, Math.max(0.004, lProx - rBase * 1.88), 8, 14);
     pGeo.translate(0, -lProx * 0.5, 0);
-    addPart(THREE, mcp, pGeo, handMat, inkHex, 0.0042);
+    _addP(mcp, pGeo, handMat, inkHex, 0.0042);
 
     const pip = new THREE.Group();
     pip.name = name + '_pip';
     pip.position.set(0, -lProx, 0);
     pip.rotation.order = 'YXZ';
     mcp.add(pip);
-    addPart(THREE, pip, new THREE.SphereGeometry(rBase * 0.90, 12, 10), handMat, inkHex, 0.0);
+    _addP(pip, new THREE.SphereGeometry(rBase * 0.90, 12, 10), handMat, inkHex, 0.0);
     const mGeo = new THREE.CapsuleGeometry(rBase * 0.90, Math.max(0.004, lMid - rBase * 1.72), 8, 14);
     mGeo.translate(0, -lMid * 0.5, 0);
-    addPart(THREE, pip, mGeo, handMat, inkHex, 0.0040);
+    _addP(pip, mGeo, handMat, inkHex, 0.0040);
 
     const dip = new THREE.Group();
     dip.name = name + '_dip';
     dip.position.set(0, -lMid, 0);
     dip.rotation.order = 'YXZ';
     pip.add(dip);
-    addPart(THREE, dip, new THREE.SphereGeometry(rBase * 0.82, 10, 8), handMat, inkHex, 0.0);
+    _addP(dip, new THREE.SphereGeometry(rBase * 0.82, 10, 8), handMat, inkHex, 0.0);
     const dGeo = new THREE.CapsuleGeometry(rBase * 0.82, Math.max(0.004, lDist - rBase * 1.56), 8, 14);
     dGeo.translate(0, -lDist * 0.5, 0);
-    addPart(THREE, dip, dGeo, handMat, inkHex, 0.0036);
+    _addP(dip, dGeo, handMat, inkHex, 0.0036);
 
     return { mcp, pip, dip, restSplayZ };
   };
@@ -151,39 +156,101 @@ export function buildArticulatedHand(THREE, opts = {}) {
   const middle = makeFinger('middle', palm,      0.000,        -0.046, 0.006, 0.0165, 0.043, 0.031, 0.024,  0.00);
   const pinky  = makeFinger('pinky',  pinkyArch, -side * 0.009, -0.026, 0.002, 0.0142, 0.031, 0.023, 0.019, -side * 0.08);
 
-  // Opposable Thumb (CMC -> MCP -> IP) mounted on thenar pad on +side edge!
+  // Opposable Thumb (CMC -> MCP -> IP — exact 3-joint independent control, total length 0.071m unchanged!)
   const thumbCmc = new THREE.Group();
   thumbCmc.name = 'thumb_cmc';
   thumbCmc.position.set(side * 0.048, 0.002, 0.013);
   thumbCmc.rotation.order = 'YXZ';
   palm.add(thumbCmc);
-  addPart(THREE, thumbCmc, new THREE.SphereGeometry(0.0195, 12, 10), handMat, inkHex, 0.0);
-  const tProxL = 0.038;
+  _addP(thumbCmc, new THREE.SphereGeometry(0.0195, 12, 10), handMat, inkHex, 0.0);
+  const tProxL = 0.034;
   const tpGeo = new THREE.CapsuleGeometry(0.0182, Math.max(0.005, tProxL - 0.0182 * 1.88), 8, 14);
   tpGeo.translate(0, -tProxL * 0.5, 0);
-  addPart(THREE, thumbCmc, tpGeo, handMat, inkHex, 0.0042);
+  _addP(thumbCmc, tpGeo, handMat, inkHex, 0.0042);
 
   const thumbMcp = new THREE.Group();
   thumbMcp.name = 'thumb_mcp';
   thumbMcp.position.set(0, -tProxL, 0);
   thumbMcp.rotation.order = 'YXZ';
   thumbCmc.add(thumbMcp);
-  addPart(THREE, thumbMcp, new THREE.SphereGeometry(0.016, 12, 10), handMat, inkHex, 0.0);
-  const tDistL = 0.033;
-  const tdGeo = new THREE.CapsuleGeometry(0.0160, Math.max(0.004, tDistL - 0.0160 * 1.82), 8, 14);
+  _addP(thumbMcp, new THREE.SphereGeometry(0.016, 12, 10), handMat, inkHex, 0.0);
+  const tMidL = 0.020;
+  const tmGeo = new THREE.CapsuleGeometry(0.0160, Math.max(0.004, tMidL - 0.0160 * 1.80), 8, 14);
+  tmGeo.translate(0, -tMidL * 0.5, 0);
+  _addP(thumbMcp, tmGeo, handMat, inkHex, 0.0038);
+
+  const thumbIp = new THREE.Group();
+  thumbIp.name = 'thumb_ip';
+  thumbIp.position.set(0, -tMidL, 0);
+  thumbIp.rotation.order = 'YXZ';
+  thumbMcp.add(thumbIp);
+  _addP(thumbIp, new THREE.SphereGeometry(0.0145, 10, 8), handMat, inkHex, 0.0);
+  const tDistL = 0.017;
+  const tdGeo = new THREE.CapsuleGeometry(0.0145, Math.max(0.004, tDistL - 0.0145 * 1.72), 8, 14);
   tdGeo.translate(0, -tDistL * 0.5, 0);
-  addPart(THREE, thumbMcp, tdGeo, handMat, inkHex, 0.0038);
+  _addP(thumbIp, tdGeo, handMat, inkHex, 0.0034);
 
   return {
     side,
+    digitCount: 4, // Intentional stylized 4-finger design (Thumb, Index, Middle, Pinky)
     wrist,
     palm,
     pinkyArch,
     index,
     middle,
     pinky,
-    thumb: { cmc: thumbCmc, mcp: thumbMcp },
+    thumb: { cmc: thumbCmc, mcp: thumbMcp, ip: thumbIp },
   };
+}
+
+/**
+ * Anatomical ROM limits (radians) for independent per-joint control across all 4 stylized digits.
+ */
+export const FINGER_JOINT_LIMITS = Object.freeze({
+  index:  { mcp: { x: [-1.62, 0.36], y: [-0.28, 0.28], z: [-0.46, 0.46] }, pip: { x: [-1.88, 0.04], y: [-0.12, 0.12], z: [-0.12, 0.12] }, dip: { x: [-1.42, 0.04], y: [-0.10, 0.10], z: [-0.10, 0.10] } },
+  middle: { mcp: { x: [-1.62, 0.36], y: [-0.22, 0.22], z: [-0.38, 0.38] }, pip: { x: [-1.88, 0.04], y: [-0.10, 0.10], z: [-0.10, 0.10] }, dip: { x: [-1.42, 0.04], y: [-0.08, 0.08], z: [-0.08, 0.08] } },
+  pinky:  { mcp: { x: [-1.62, 0.36], y: [-0.32, 0.32], z: [-0.52, 0.52] }, pip: { x: [-1.88, 0.04], y: [-0.14, 0.14], z: [-0.14, 0.14] }, dip: { x: [-1.42, 0.04], y: [-0.10, 0.10], z: [-0.10, 0.10] } },
+  thumb:  { cmc: { x: [-1.25, 0.42], y: [-1.15, 1.15], z: [-1.45, 1.45] }, mcp: { x: [-1.28, 0.36], y: [-0.30, 0.30], z: [-0.45, 0.45] }, ip:  { x: [-1.35, 0.30], y: [-0.14, 0.14], z: [-0.14, 0.14] } },
+});
+
+/**
+ * Independently set bend (x), twist (y), and splay/abduction (z) on ANY single joint of ANY of the 4 digits.
+ */
+export function setFingerJoint(hand, fingerName, jointName, angles = {}, additive = false) {
+  const finger = hand?.[fingerName];
+  const joint = finger?.[jointName];
+  if (!joint?.rotation) return false;
+  const lim = FINGER_JOINT_LIMITS[fingerName]?.[jointName] || { x: [-1.65, 0.4], y: [-0.35, 0.35], z: [-0.5, 0.5] };
+  const nextX = additive ? joint.rotation.x + (angles.x ?? 0) : (angles.x ?? joint.rotation.x);
+  const nextY = additive ? joint.rotation.y + (angles.y ?? 0) : (angles.y ?? joint.rotation.y);
+  const nextZ = additive ? joint.rotation.z + (angles.z ?? 0) : (angles.z ?? joint.rotation.z);
+  joint.rotation.set(
+    clamp(nextX, lim.x[0], lim.x[1]),
+    clamp(nextY, lim.y[0], lim.y[1]),
+    clamp(nextZ, lim.z[0], lim.z[1]),
+  );
+  return true;
+}
+
+/**
+ * Apply independent per-finger / per-joint overrides (e.g. `{ index: { mcp: { x: -0.9 }, pip: { x: -0.4 } }, thumb: { ip: { x: -0.6 } } }`).
+ * Preserves intentional 4-finger design (`thumb`, `index`, `middle`, `pinky`).
+ */
+export function applyFingerJointOverrides(hand, overrides = null, additive = false) {
+  if (!hand || !overrides || typeof overrides !== 'object') return 0;
+  let applied = 0;
+  for (const fName of ['thumb', 'index', 'middle', 'pinky']) {
+    const fOv = overrides[fName];
+    if (!fOv || typeof fOv !== 'object') continue;
+    for (const jName of Object.keys(fOv)) {
+      const val = fOv[jName];
+      const ang = typeof val === 'number' ? { x: val } : val;
+      if (ang && typeof ang === 'object' && setFingerJoint(hand, fName, jName, ang, additive)) {
+        applied++;
+      }
+    }
+  }
+  return applied;
 }
 
 /**
@@ -191,21 +258,26 @@ export function buildArticulatedHand(THREE, opts = {}) {
  * Hides old static `fist` cleanly while preserving `matHand` material & arm hierarchy!
  */
 export function upgradeActorHands(THREE, actor, opts = {}) {
-  if (!actor || actor._handsUpgraded) return actor?.hands || null;
+  if (!actor || actor._handsUpgraded || (actor.hands?.L && actor.hands?.R)) return actor?.hands || null;
   const inkHex = opts.inkHex || '#1a0e2e';
   const handScale = opts.handScale ?? 1.24;
 
   const replaceSide = (arm, side) => {
-    if (!arm?.elbow) return null;
+    const mountParent = arm?.forearm || arm?.elbow;
+    if (!mountParent) return null;
     let oldFist = null;
-    for (const ch of arm.elbow.children) {
-      if (ch.isGroup && ch.position.y < -0.21 && ch.name !== 'hand_wrist_L' && ch.name !== 'hand_wrist_R') {
+    for (const ch of mountParent.children) {
+      if (ch.isGroup && ch.position.y < -0.02 && ch.name !== 'hand_wrist_L' && ch.name !== 'hand_wrist_R' && ch.name !== 'forearmL' && ch.name !== 'forearmR') {
         oldFist = ch;
+      }
+    }
+    if (!oldFist && arm?.elbow && arm.elbow !== mountParent) {
+      for (const ch of arm.elbow.children) {
+        if (ch.isGroup && ch.position.y < -0.21 && ch.name !== 'forearmL' && ch.name !== 'forearmR') oldFist = ch;
       }
     }
     let matHand = null;
     if (oldFist) {
-      // Reuse exact character toon hand material (matte cotton-white DNA!)
       for (const m of oldFist.children) {
         if (m.isMesh && m.material && m.material.uniforms) {
           matHand = m.material;
@@ -216,10 +288,11 @@ export function upgradeActorHands(THREE, actor, opts = {}) {
     }
     const handRig = buildArticulatedHand(THREE, { side, inkHex, handScale, matHand });
     // Mount cleanly at sleeve cuff exit matching original fist anchor; neutral resting palm faces inward (±X, thumb +Z)!
-    handRig.wrist.position.set(0, -0.236, 0.032);
+    handRig.wrist.position.set(0, arm?.forearm ? -0.054 : -0.236, arm?.forearm ? 0.008 : 0.032);
     handRig.wrist.rotation.y = side > 0 ? -1.35 : 1.35;
-    arm.elbow.add(handRig.wrist);
+    mountParent.add(handRig.wrist);
     arm._articulatedHand = handRig;
+    arm.wrist = handRig.wrist;
     return handRig;
   };
 
@@ -306,14 +379,18 @@ export function applyHandState(hand, st, tSec = 0, opts = {}) {
     dig.dip.rotation.set(dipX, 0, 0);
   };
 
-  // Fan index OUT toward +side, middle stays near center, pinky OUT toward -side!
-  driveDigit(hand.index,  cI,  s * (0.04 + splayEff * 0.34),  0);
-  driveDigit(hand.middle, cM,  s * (0.00 + splayEff * 0.02),  0);
-  driveDigit(hand.pinky,  cP, -s * (0.06 + splayEff * 0.36),  0);
+  // Fan index OUT toward +side, middle stays near center, pinky OUT toward -side (per-finger splay overrides supported!)
+  const spI = st.splayI !== undefined ? st.splayI : (0.04 + splayEff * 0.34);
+  const spM = st.splayM !== undefined ? st.splayM : (0.00 + splayEff * 0.02);
+  const spP = st.splayP !== undefined ? st.splayP : (0.06 + splayEff * 0.36);
+  driveDigit(hand.index,  cI,  s * spI,  0);
+  driveDigit(hand.middle, cM,  s * spM,  0);
+  driveDigit(hand.pinky,  cP, -s * spP,  0);
 
-  // Anatomical Opposable Thumb (CMC abduction/opposition + MCP flexion!)
+  // Anatomical Opposable Thumb (CMC abduction/opposition + MCP flexion + independent IP distal curl!)
   const opp = clamp01(st.thumbOpp ?? 0.22);
   const tFlex = clamp(st.thumbFlex ?? 0.20, -0.32, 1.05);
+  const tIpFlex = clamp(st.thumbIpFlex ?? (tFlex * 0.72), -0.25, 1.15);
   const trT = tremor * jitter1(tSec * 20.5, seed + 5) * 0.11;
 
   // When opp=0 -> thumb fans OUTWARD (+side Z rotation from -Y) forming clear wide L-shape silhouette!
@@ -322,7 +399,13 @@ export function applyHandState(hand, st, tSec = 0, opts = {}) {
   const cmcX = -lerp(0.10, 0.68, opp) - Math.max(0, tFlex) * 0.22 + trT;
   const cmcY = -s * lerp(0.12, 0.92, opp);
   hand.thumb.cmc.rotation.set(clamp(cmcX, -1.25, 0.35), cmcY, cmcZ);
-  hand.thumb.mcp.rotation.set(-clamp(tFlex * 0.96 + Math.abs(trT), -0.32, 1.25), 0, s * (1 - opp) * 0.18);
+  hand.thumb.mcp.rotation.set(-clamp(tFlex * 0.88 + Math.abs(trT), -0.32, 1.25), 0, s * (1 - opp) * 0.18);
+  if (hand.thumb.ip?.rotation) {
+    hand.thumb.ip.rotation.set(-clamp(tIpFlex + Math.abs(trT) * 0.6, -0.25, 1.32), 0, 0);
+  }
+  if (st.joints || opts.jointOverrides) {
+    applyFingerJointOverrides(hand, st.joints || opts.jointOverrides, Boolean(opts.additiveOverrides));
+  }
 }
 
 /**

@@ -446,6 +446,20 @@ export function bakeCustomActorTimeline(actorKey, evalTargetFn, opts = {}) {
 }
 
 /**
+ * Generic Scrub-Safe 60Hz Float32Array Second-Order Dynamics Baker (v7.7.0 Phase 1!).
+ * Clean non-coaster entrypoint for ANY duration, ANY topic & ANY choreography `evalTargetFn(out, actorKey, t)`.
+ */
+export function bakeMotionTimeline(actorKey, evalTargetFn, opts = {}) {
+  return bakeCustomActorTimeline(actorKey, evalTargetFn, {
+    durationSec: opts.durationSec ?? 10.0,
+    hz: opts.hz ?? BAKE_HZ,
+    shotCutTimes: Array.isArray(opts.shotCutTimes) ? opts.shotCutTimes : [],
+    seatPelvisY: opts.seatPelvisY ?? 0.72,
+    ...opts,
+  });
+}
+
+/**
  * Bake full 40.00s timeline @ 60 Hz (`2,401` frames × `55` channels) into ONE flat `Float32Array`!
  * Total memory per actor ≈ 528 KB — ZERO runtime GC, 100% deterministic random-access scrubbing!
  */
@@ -523,12 +537,16 @@ export function applySmoothBakedActing(THREE, actor, baked, tSec, opts = {}) {
     s[CH.torsoZ] + shiverBody * 0.85 + micro.torsoRoll * 0.35
   );
 
-  // 3. Head (with anti-gimbal & startle whiplash)
-  actor.headPivot.rotation.set(
-    s[CH.headX] + startle.headWhip + micro.headPitch * 0.40 + (opts.extraHeadPitch ?? 0),
-    s[CH.headY] + micro.headYaw * 0.40 + (fear > 0.55 ? fbm1(tSec * 24.0, seed + 13) * 0.030 * fear : 0),
-    s[CH.headZ] + micro.headRoll * 0.35
-  );
+  // 3. Head (with organic neck/head split when actor.neck exists, anti-gimbal & startle whiplash)
+  const hX = s[CH.headX] + startle.headWhip + micro.headPitch * 0.40 + (opts.extraHeadPitch ?? 0);
+  const hY = s[CH.headY] + micro.headYaw * 0.40 + (fear > 0.55 ? fbm1(tSec * 24.0, seed + 13) * 0.030 * fear : 0);
+  const hZ = s[CH.headZ] + micro.headRoll * 0.35;
+  if (actor.neck?.rotation) {
+    actor.neck.rotation.set(hX * 0.38, hY * 0.38, hZ * 0.38);
+    actor.headPivot.rotation.set(hX * 0.62, hY * 0.62, hZ * 0.62);
+  } else {
+    actor.headPivot.rotation.set(hX, hY, hZ);
+  }
 
   // 4. Legs & Ankles (alive heel bounce, breathing sympathy, panic brace + tremor!)
   actor.legL.hip.rotation.set(s[CH.lHipX], 0.02, s[CH.lHipZ] + kneeShake * 0.5);

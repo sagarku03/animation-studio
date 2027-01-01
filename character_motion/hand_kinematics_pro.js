@@ -14,7 +14,7 @@
  *   #10 Finger FABRIK Surface Contact IK (soft-pad projection & hinge clamp)
  */
 
-import { HAND_PRESETS, applyHandState, blendHandState } from './hand_rig.js';
+import { HAND_PRESETS, applyHandState, blendHandState, applyFingerJointOverrides } from './hand_rig.js';
 import { fbmNoise1D } from './natural_motion_v2.js';
 
 const _clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
@@ -167,14 +167,17 @@ export function getDefaultPalmInwardYaw(presetName, isLeft = true) {
 
 export function applyForearmTwist(arm, hand, targetTwistRad, opts = {}) {
   if (!arm || !hand?.wrist) return 0;
-  const maxTwist = opts.maxTwist ?? 1.56; // ~89° anatomical pronation/inward palm rest
+  const hasDedicatedForearm = Boolean(arm.forearm?.rotation);
+  const maxTwist = opts.maxTwist ?? (hasDedicatedForearm ? 3.15 : 1.56); // Full ±180° on dedicated forearm; legacy elbow capped safe!
   const tw = _clamp(targetTwistRad, -maxTwist, maxTwist);
-  // Keep sleeve/elbow twist subtle (<=0.52 rad) while wrist carries the balance so total yaw == tw!
-  const elbowTw = _clamp(tw * 0.36, -0.52, 0.52);
-  if (arm.elbow?.rotation) {
-    arm.elbow.rotation.y = elbowTw;
+  // v7.7.0+: Prefer dedicated `arm.forearm` twist bone (keeps elbow a clean 1-DOF hinge!).
+  // Falls back safely to `arm.elbow.rotation.y` (capped ±0.58) on legacy rigs without `arm.forearm`.
+  const twistNode = hasDedicatedForearm ? arm.forearm : arm.elbow;
+  const twistAmt = hasDedicatedForearm ? _clamp(tw * 0.45, -1.35, 1.35) : _clamp(tw * 0.38, -0.58, 0.58);
+  if (twistNode?.rotation) {
+    twistNode.rotation.y = twistAmt;
   }
-  hand.wrist.rotation.y = tw - (arm.elbow?.rotation ? elbowTw : 0);
+  hand.wrist.rotation.y = tw - (twistNode?.rotation ? twistAmt : 0);
   return tw;
 }
 
@@ -256,12 +259,13 @@ const _FINGER_SEG_LENGTHS = {
   index:  [0.038, 0.028, 0.022],
   middle: [0.043, 0.031, 0.024],
   pinky:  [0.031, 0.023, 0.019],
-  thumb:  [0.038, 0.033],
+  thumb:  [0.034, 0.020, 0.017],
+  thumb2: [0.038, 0.033],
 };
 
 /**
  * #10b — Apply Finger FABRIK Surface Contact IK directly onto REAL `buildArticulatedHand()` bones!
- * Reads live world positions of `mcp -> pip -> dip -> tip` (or thumb `cmc -> mcp -> tip`), solves
+ * Reads live world positions of `mcp -> pip -> dip -> tip` (or thumb `cmc -> mcp -> ip -> tip`), solves
  * FABRIK against `targetWorldPos`, and writes clamped physiological hinge rotations straight onto
  * each bone's `rotation.x` (so fingertips genuinely wrap around props with soft-pad contact!).
  */
@@ -272,12 +276,15 @@ export function applyFABRIKToHand(THREE, hand, fingerName, targetWorldPos, opts 
   if (!finger) return null;
 
   const isThumb = fName === 'thumb';
+  const hasThumbIp = isThumb && Boolean(finger.ip);
   const joints = isThumb
-    ? [finger.cmc, finger.mcp].filter(Boolean)
+    ? [finger.cmc, finger.mcp, finger.ip].filter(Boolean)
     : [finger.mcp, finger.pip, finger.dip].filter(Boolean);
   if (joints.length < 2) return null;
 
-  const segLens = _FINGER_SEG_LENGTHS[fName] || [0.038, 0.028, 0.022];
+  const segLens = isThumb
+    ? (hasThumbIp ? _FINGER_SEG_LENGTHS.thumb : _FINGER_SEG_LENGTHS.thumb2)
+    : (_FINGER_SEG_LENGTHS[fName] || [0.038, 0.028, 0.022]);
   const lastLen = segLens[joints.length - 1] ?? 0.022;
 
   hand.wrist?.updateWorldMatrix?.(true, true);
@@ -294,14 +301,14 @@ export function applyFABRIKToHand(THREE, hand, fingerName, targetWorldPos, opts 
 
   const solved = solveFingerFABRIK(THREE, jointPositions, targetWorldPos, opts);
   const limits = isThumb
-    ? [[-1.35, 0.35], [-1.30, 0.15]]
+    ? (hasThumbIp ? [[-1.35, 0.42], [-1.28, 0.36], [-1.35, 0.30]] : [[-1.35, 0.35], [-1.30, 0.15]])
     : [[-1.55, 0.25], [-1.90, 0.0], [-1.40, 0.0]];
 
   const parentQuat = new THREE.Quaternion();
   const invParentQuat = new THREE.Quaternion();
   const segWorld = new THREE.Vector3();
   const angles = {};
-  const jointKeys = isThumb ? ['cmcX', 'mcpX'] : ['mcpX', 'pipX', 'dipX'];
+  const jointKeys = isThumb ? (hasThumbIp ? ['cmcX', 'mcpX', 'ipX'] : ['cmcX', 'mcpX']) : ['mcpX', 'pipX', 'dipX'];
 
   for (let i = 0; i < joints.length; i++) {
     const j = joints[i];
@@ -395,11 +402,17 @@ export function evaluateProHandPipeline(hand, arm, tSec, opts = {}) {
     st = handSt;
   }
 
-  // #7 Palmar arch cupping coupled to grip tightness
+  // #7 Palmar arch cupping coupled to grip tightness + optional per-finger splay overrides
   st.cup = computePalmarArchCup(st, force);
+  if (opts.perFinger && typeof opts.perFinger === 'object') {
+    if (opts.perFinger.splayI !== undefined) st.splayI = opts.perFinger.splayI;
+    if (opts.perFinger.splayM !== undefined) st.splayM = opts.perFinger.splayM;
+    if (opts.perFinger.splayP !== undefined) st.splayP = opts.perFinger.splayP;
+    if (opts.perFinger.thumbIpFlex !== undefined) st.thumbIpFlex = opts.perFinger.thumbIpFlex;
+  }
   applyHandState(hand, st, tSec, { seed, tremor, drumAmt });
 
-  // #4 Forearm pronation/supination twist + #5 inertial wrist drag (v7.3.0 FIX: palms face inward toward thighs during walk/idle!)
+  // #4 Forearm pronation/supination twist + #5 inertial wrist drag (v7.7.0: uses dedicated forearm bone when present!)
   const basePalmYaw = opts.palmYaw !== undefined ? opts.palmYaw : getDefaultPalmInwardYaw(presetName, isLeft);
   const twistTarget = basePalmYaw + (isLeft ? -1 : 1) * (armShX * 0.14);
   applyForearmTwist(arm, hand, twistTarget);
@@ -410,6 +423,18 @@ export function evaluateProHandPipeline(hand, arm, tSec, opts = {}) {
     const drag = computeHandDragOffset(pitchSampler, tSec);
     hand.wrist.rotation.x = _clamp(-armElX * 0.16 + drag.dragX * 0.42 + fbmNoise1D(tSec * 1.35, seed + 23, 2) * 0.07, -0.45, 0.45);
     hand.wrist.rotation.z = _clamp(fbmNoise1D(tSec * 1.10, seed + 29, 2) * 0.10, -0.32, 0.32);
+  }
+  // Independent per-joint overrides (applied after preset/twist so individual fingers hit exact poses!)
+  if (opts.fingerJointOverrides) {
+    applyFingerJointOverrides(hand, opts.fingerJointOverrides, false);
+  }
+  // Live 4-finger FABRIK contact IK when target world points are provided
+  if (opts.THREE && opts.fingerTargets && typeof opts.fingerTargets === 'object') {
+    for (const [fName, tgt] of Object.entries(opts.fingerTargets)) {
+      if (tgt && ['thumb', 'index', 'middle', 'pinky'].includes(fName)) {
+        applyFABRIKToHand(opts.THREE, hand, fName, tgt, { iters: 8 });
+      }
+    }
   }
   return st;
 }

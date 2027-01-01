@@ -12,6 +12,7 @@
  *   7. Living idle breathing, subtle micro weight drift & irregular auto-blink
  */
 
+import * as THREE from './three.module.js';
 import {
   evaluateOrganicMicroLayer,
   blendMaskedPoseLayers,
@@ -269,8 +270,8 @@ export const POSE_LIBRARY = {
     pelvisY: 0.725, pelvisX: -0.012, pelvisRoll: -0.018, pelvisYaw: 0.04,
     torsoPitch: -0.02, torsoYaw: -0.04, torsoRoll: -0.02,
     headPitch: -0.04, headYaw: 0.05, headRoll: 0.04,
-    // XZY: shoulderY=+1.55 aligns elbow hinge so elbowX=-1.45 lifts forearm STRAIGHT UP beside ear!
-    armL: { shoulderX: -0.22, shoulderY: 1.55, shoulderZ: 1.72, elbowX: -1.42 },
+    // v7.7.0 FIX: Clear lateral elbow angle keeps waving 4-finger hand cleanly OUTSIDE head/ear silhouette!
+    armL: { shoulderX: -0.32, shoulderY: 0.35, shoulderZ: 1.48, elbowX: -1.18 },
     armR: { shoulderX: -0.08, shoulderY: 0.0, shoulderZ: -0.08, elbowX: -0.22 },
     legL: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
     legR: { hipX: 0, kneeX: 0.03, ankleX: -0.03 },
@@ -555,16 +556,35 @@ export function applyCharacterMotion(char, st) {
   const sxz = 1.0 / Math.sqrt(sy); // volume preservation!
   char.torsoGrp.scale.set(sxz, sy, sxz);
 
-  // v6.14.0 Reset real multi-segment spine, clavicles & split ball/toe pivots (100% scrubbing-safe!)
+  // v7.8.0 Reset real multi-segment spine, neck, clavicles, forearm twist & split ball/toe pivots (100% scrubbing-safe!)
+  // Keep lowerSpine at 0 when torsoGrp already carries full lumbar torsoPitch/Yaw/Roll (ZERO 1.35x double-bend!).
   if (char.lowerSpine?.rotation) char.lowerSpine.rotation.set(0, 0, 0);
-  if (char.chest?.rotation) char.chest.rotation.set(0, 0, 0);
-  if (char.clavicleL?.rotation) char.clavicleL.rotation.set(0, 0, 0);
-  if (char.clavicleR?.rotation) char.clavicleR.rotation.set(0, 0, 0);
+  if (char.chest?.rotation) char.chest.rotation.set(st.chestPitch || 0, st.chestYaw || 0, st.chestRoll || 0);
+  if (char.neck?.rotation) char.neck.rotation.set(0, 0, 0);
+  if (char.clavicleL?.rotation) char.clavicleL.rotation.set(0, 0, st.clavicleLZ || 0);
+  if (char.clavicleR?.rotation) char.clavicleR.rotation.set(0, 0, st.clavicleRZ || 0);
 
+  const hp = st.headPitch || 0, hy = st.headYaw || 0, hr = st.headRoll || 0;
   char.headPivot.rotation.order = 'YXZ';
-  char.headPivot.rotation.set(st.headPitch || 0, st.headYaw || 0, st.headRoll || 0);
-  // Counter-scale headPivot so breathing/squash never distorts head sphere or glasses!
-  if (char.headPivot.scale?.set) {
+  const hasExplicitNeck = st.neckPitch !== undefined || st.neckYaw !== undefined || st.neckRoll !== undefined;
+  if (char.neck?.rotation) {
+    char.neck.rotation.order = 'YXZ';
+    if (hasExplicitNeck) {
+      char.neck.rotation.set(st.neckPitch || 0, st.neckYaw || 0, st.neckRoll || 0);
+      char.headPivot.rotation.set(hp, hy, hr);
+    } else {
+      // Organic 38% neck / 62% head split (same total orientation, smoother human turn!)
+      char.neck.rotation.set(hp * 0.38, hy * 0.38, hr * 0.38);
+      char.headPivot.rotation.set(hp * 0.62, hy * 0.62, hr * 0.62);
+    }
+  } else {
+    char.headPivot.rotation.set(hp, hy, hr);
+  }
+  // Counter-scale headPivot (or neck) so breathing/squash never distorts head sphere or glasses!
+  if (char.neck?.scale?.set) {
+    char.neck.scale.set(1.0 / sxz, 1.0 / sy, 1.0 / sxz);
+    if (char.headPivot.scale?.set) char.headPivot.scale.set(1, 1, 1);
+  } else if (char.headPivot.scale?.set) {
     char.headPivot.scale.set(1.0 / sxz, 1.0 / sy, 1.0 / sxz);
   }
 
@@ -572,9 +592,11 @@ export function applyCharacterMotion(char, st) {
   char.armL.shoulder.rotation.order = 'XZY';
   char.armL.shoulder.rotation.set(st.armL.shoulderX || 0, st.armL.shoulderY || 0, st.armL.shoulderZ || 0);
   char.armL.elbow.rotation.set(st.armL.elbowX || 0, 0, 0);
+  if (char.armL.forearm?.rotation) char.armL.forearm.rotation.set(0, 0, 0);
   char.armR.shoulder.rotation.order = 'XZY';
   char.armR.shoulder.rotation.set(st.armR.shoulderX || 0, st.armR.shoulderY || 0, st.armR.shoulderZ || 0);
   char.armR.elbow.rotation.set(st.armR.elbowX || 0, 0, 0);
+  if (char.armR.forearm?.rotation) char.armR.forearm.rotation.set(0, 0, 0);
 
   // XZY order: Ry(hipY) aligns knee plane FIRST, then Rz(hipZ) abducts/spreads leg, Rx(hipX) swings forward/back!
   char.legL.hip.rotation.order = 'XZY';
@@ -582,13 +604,13 @@ export function applyCharacterMotion(char, st) {
   char.legL.knee.rotation.set(st.legL.kneeX || 0, 0, 0);
   char.legL.ankle.rotation.set(st.legL.ankleX || 0, 0, 0);
   if (char.legL.ball?.rotation) char.legL.ball.rotation.set(0, 0, 0);
-  if (char.legL.toe?.rotation) char.legL.toe.rotation.set(0, 0, 0);
+  if (char.legL.toe?.rotation) char.legL.toe.rotation.set(st.toeLX || 0, 0, 0);
   char.legR.hip.rotation.order = 'XZY';
   char.legR.hip.rotation.set(st.legR.hipX || 0, st.legR.hipY || 0, st.legR.hipZ || 0);
   char.legR.knee.rotation.set(st.legR.kneeX || 0, 0, 0);
   char.legR.ankle.rotation.set(st.legR.ankleX || 0, 0, 0);
   if (char.legR.ball?.rotation) char.legR.ball.rotation.set(0, 0, 0);
-  if (char.legR.toe?.rotation) char.legR.toe.rotation.set(0, 0, 0);
+  if (char.legR.toe?.rotation) char.legR.toe.rotation.set(st.toeRX || 0, 0, 0);
 
   // v7.0.0 FIX: Reset stale __gazeLead when no lookTarget is active, and consume live __gazeLead cleanly!
   if (!st.lookTarget) {
@@ -596,9 +618,29 @@ export function applyCharacterMotion(char, st) {
     else char.__gazeLead = null;
   }
 
-  // v6.14.0+: Unified 5-Stage Situation-Directed Pipeline (Stages 1-5 run automatically in strict order!)
+  // v7.8.0: Pass optional BVH/GLB retargeted wrist/forearm twist & 4-finger curls cleanly into Stage 3!
+  let pipeInput = st;
+  if (st.forearmLY !== undefined || st.wristLY !== undefined || st.forearmRY !== undefined || st.wristRY !== undefined || st.handL || st.handR) {
+    pipeInput = { ...st };
+    if (pipeInput.palmYawL === undefined && (st.forearmLY !== undefined || st.wristLY !== undefined)) {
+      pipeInput.palmYawL = (st.forearmLY || 0) + (st.wristLY || 0);
+    }
+    if (pipeInput.palmYawR === undefined && (st.forearmRY !== undefined || st.wristRY !== undefined)) {
+      pipeInput.palmYawR = (st.forearmRY || 0) + (st.wristRY || 0);
+    }
+    const _toOv = (h) => ({
+      thumb: { mcp: { x: -(h.thumbFlex ?? 0.22) * 0.85 }, ip: { x: -(h.thumbFlex ?? 0.22) * 0.65 } },
+      index: { mcp: { x: -(h.curlI ?? 0.28) * 1.4 }, pip: { x: -(h.curlI ?? 0.28) * 1.5 } },
+      middle: { mcp: { x: -(h.curlM ?? 0.38) * 1.4 }, pip: { x: -(h.curlM ?? 0.38) * 1.5 } },
+      pinky: { mcp: { x: -(h.curlP ?? 0.48) * 1.4 }, pip: { x: -(h.curlP ?? 0.48) * 1.5 } },
+    });
+    if (st.handL && !pipeInput.fingerJointOverridesL) pipeInput.fingerJointOverridesL = _toOv(st.handL);
+    if (st.handR && !pipeInput.fingerJointOverridesR) pipeInput.fingerJointOverridesR = _toOv(st.handR);
+  }
+
+  // v7.7.0/v7.8.0: Always pass THREE (st.THREE || THREE) so Stage 2 Terrain Foot IK & Stage 3 Finger FABRIK NEVER silently skip!
   const tCur = st.tSec ?? st.time ?? 0;
-  const pipeReport = evaluateActorPipeline(st.THREE || null, char, tCur, st);
+  const pipeReport = evaluateActorPipeline(st.THREE || THREE, char, tCur, pipeInput);
   const fm = pipeReport.faceMicro || {};
   const sacc = fm.saccade || { dx: 0, dy: 0 };
   const cBlink = fm.blinkInfo;

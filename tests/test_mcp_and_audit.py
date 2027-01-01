@@ -76,7 +76,7 @@ def main():
             "studio_package_toonforge_zip",
             "studio_plan_new_prop",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "7.6.0"
+        assert init["result"]["serverInfo"]["version"] == "7.9.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -2283,7 +2283,7 @@ console.log('V700_DIRECTOR_ENGINE_OK');
                 "name": "studio_package_toonforge_zip",
                 "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_locked.zip")},
             }, req_id=119)["result"]["content"][0]["text"])
-            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.6.0", f"default fail-closed v70 zip failed: {pkg_v70}"
+            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.9.0", f"default fail-closed v70 zip failed: {pkg_v70}"
             with zipfile.ZipFile(pkg_v70["output_zip"], "r") as zf:
                 assert "release_manifest.json" in zf.namelist() and "picture_lock.json" in zf.namelist()
             # Tamper test: mutating app.js after picture lock MUST block packaging!
@@ -2655,9 +2655,9 @@ console.log('V730_MATURE_REALISM_JS_OK totalYawL=' + totalYawL.toFixed(2) + ' ob
             assert res_v73.returncode == 0 and "V730_MATURE_REALISM_JS_OK" in res_v73.stdout, f"v7.3.0 JS test failed: {res_v73.stderr}\n{res_v73.stdout}"
             print(res_v73.stdout.strip())
 
-        # 5. [RULE-077..086] Audit checks + server version 7.6.0
+        # 5. [RULE-077..087] Audit checks + server version 7.9.0
         init_info = rpc(proc, "initialize", {}, req_id=128)
-        assert init_info["result"]["serverInfo"]["version"] == "7.6.0", f"Unexpected version: {init_info}"
+        assert init_info["result"]["serverInfo"]["version"] == "7.9.0", f"Unexpected version: {init_info}"
         v73_bad = os.path.join(tmp, "bad_v73")
         os.makedirs(v73_bad, exist_ok=True)
         with open(os.path.join(v73_bad, "index.html"), "w") as f:
@@ -2876,7 +2876,7 @@ assert.ok(routed.food_prop.includes('pizza') && routed.food_prop.includes('chai_
 assert.ok(routed.special_prop.includes('magic_wand') && routed.special_prop.includes('portal_ring'));
 assert.ok(routed.vehicle_prop.includes('suv'));
 const wp = planWorldFromTopic('birthday party with pizza, cake, gift box and sofa');
-assert.equal(wp.schemaVersion, '7.6.0');
+assert.equal(wp.schemaVersion, '7.9.0');
 assert.ok(wp.recommendedProps.food_prop.includes('birthday_cake'));
 console.log('V760_ALL_71_PROPS_JS_OK total=' + allIds.length);
 """
@@ -2910,6 +2910,504 @@ console.log('V760_ALL_71_PROPS_JS_OK total=' + allIds.length);
         m76 = " | ".join(aud_76["warnings"] + aud_76["issues"])
         assert m76.count("[RULE-086]") >= 4, f"Expected all 4 [RULE-086] warnings: {m76}"
         print("V760_7CAT_PROPS_AND_ARTISAN_TESTS_OK")
+
+        # --- v7.7.0 Phase 1 Human-Level Animation Foundation (4-Finger Design Preserved!) ---
+        v77_node = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { createHeroFamilyNPC } from './vendor/hero_npc.js';
+import { setFingerJoint, applyFingerJointOverrides, upgradeActorHands, HAND_PRESETS } from './vendor/hand_rig.js';
+import { applyForearmTwist, applyFABRIKToHand } from './vendor/hand_kinematics_pro.js';
+import { applyCharacterMotion, POSE_LIBRARY } from './vendor/char3d_anim.js';
+import { bakeMotionTimeline, applySmoothBakedActing, CH } from './vendor/smooth_motion.js';
+import { evaluateActorPipeline } from './vendor/anim_pipeline.js';
+
+const _noop = () => {};
+const _grad = { addColorStop: _noop };
+globalThis.document = {
+  createElement: () => ({
+    width: 512, height: 512,
+    getContext: () => ({
+      save: _noop, restore: _noop, beginPath: _noop, closePath: _noop, clip: _noop,
+      clearRect: _noop, fillRect: _noop, roundRect: _noop, fill: _noop, stroke: _noop,
+      translate: _noop, rotate: _noop, scale: _noop, moveTo: _noop, lineTo: _noop,
+      quadraticCurveTo: _noop, bezierCurveTo: _noop, arc: _noop, ellipse: _noop,
+      fillText: _noop, strokeRect: _noop, drawImage: _noop,
+      createRadialGradient: () => _grad, createLinearGradient: () => _grad,
+    }),
+  }),
+};
+
+// 1. Default Hero has REAL articulated 4-finger hands + neck + forearm + wrist + thumb.ip (ZERO 5th/ring finger!)
+const hero = createToon3DCharacter({ scale: 1.0 });
+assert.equal(hero._handsUpgraded, true, 'Hero must default to articulated 4-finger hands!');
+assert.ok(hero.hands?.L && hero.hands?.R, 'Hero must expose actor.hands.{L,R}!');
+assert.equal(hero.hands.L.digitCount, 4, 'Must strictly keep 4-finger design!');
+assert.equal(hero.hands.R.digitCount, 4, 'Must strictly keep 4-finger design!');
+assert.equal(hero.hands.L.ring, undefined, 'NO 5th/ring finger allowed!');
+assert.equal(hero.hands.R.ring, undefined, 'NO 5th/ring finger allowed!');
+assert.ok(hero.hands.L.thumb?.ip && hero.hands.R.thumb?.ip, 'Thumb must have 3 independent joints (cmc, mcp, ip)!');
+assert.ok(hero.neck && hero.armL.forearm && hero.armR.forearm && hero.armL.wrist && hero.armR.wrist, 'Missing neck/forearm/wrist bones!');
+
+// Exact rest silhouette preservation (neck + headPivot = 0.29m, forearm + wrist = -0.236m!)
+hero.root.updateMatrixWorld(true);
+const hcWp = new THREE.Vector3(); hero.headCenter.getWorldPosition(hcWp);
+const expectedHeadY = 0.72 + 0.06 + 0.30 + 0.21 + 0.08 + 0.255;
+assert.ok(Math.abs(hcWp.y - expectedHeadY) < 0.002, `Head world Y drifted: ${hcWp.y} vs ${expectedHeadY}`);
+
+// Legacy opt-out still works cleanly
+const legacyHero = createToon3DCharacter({ scale: 1.0, articulatedHands: false });
+assert.equal(legacyHero.hands, null);
+assert.equal(legacyHero._handsUpgraded, false);
+upgradeActorHands(THREE, legacyHero);
+assert.ok(legacyHero.hands?.L?.thumb?.ip && legacyHero.armL.wrist, 'upgradeActorHands must work on legacy forearm rig!');
+
+// NPC parity check
+const npc = createHeroFamilyNPC(THREE, { outfit: 'suit_coat' });
+assert.ok(npc.neck && npc.armL.forearm && npc.hands?.L?.thumb?.ip && !npc.hands.L.ring, 'NPC missing v7.7.0 parity!');
+
+// 2. Independent per-joint bending, rotation & splay across all 4 digits
+const okJ = setFingerJoint(hero.hands.R, 'index', 'pip', { x: -1.15, z: 0.08 });
+assert.equal(okJ, true);
+assert.ok(Math.abs(hero.hands.R.index.pip.rotation.x + 1.15) < 0.001);
+const cnt = applyFingerJointOverrides(hero.hands.R, { thumb: { ip: { x: -0.92 } }, pinky: { dip: { x: -0.88 } }, middle: { mcp: { y: 0.14, z: -0.10 } } });
+assert.equal(cnt, 3);
+assert.ok(Math.abs(hero.hands.R.thumb.ip.rotation.x + 0.92) < 0.001);
+
+// 3. Forearm twist uses dedicated forearm bone (elbow.rotation.y remains 0!)
+hero.armL.elbow.rotation.y = 0;
+applyForearmTwist(hero.armL, hero.hands.L, -1.35);
+assert.equal(hero.armL.elbow.rotation.y, 0, 'Elbow hinge Y must stay 0 when forearm bone exists!');
+assert.ok(Math.abs(hero.armL.forearm.rotation.y) > 0.35 && Math.abs((hero.armL.forearm.rotation.y + hero.hands.L.wrist.rotation.y) - (-1.35)) < 0.01);
+
+// 4. applyCharacterMotion auto-supplies THREE (Stage 2 Terrain Foot IK runs!) + splits neck/head 38/62 + independent L/R Stage 3 hand poses!
+const pRep = evaluateActorPipeline(THREE, hero, 0.5, {
+  handPresetL: 'fist',
+  handPresetR: 'point',
+  fingerJointOverridesR: { thumb: { ip: { x: -0.85 } } },
+});
+assert.ok(pRep.handL.curlI > 0.8 && pRep.handR.curlI < 0.25, 'Independent L/R hand presets failed in Stage 3!');
+assert.ok(Math.abs(hero.hands.R.thumb.ip.rotation.x + 0.85) < 0.01, 'Per-joint override lost in Stage 3!');
+applyCharacterMotion(hero, {
+  ...POSE_LIBRARY.idle,
+  tSec: 0.8,
+  headYaw: 0.60,
+  groundYFn: () => 0.08,
+});
+assert.ok(hero.neck.rotation.y > 0.18 && hero.headPivot.rotation.y > 0.30, 'Neck/head 38/62 split failed!');
+assert.ok(hero.armL.elbow.rotation.y === 0, 'applyCharacterMotion leaked elbow twist onto hinge!');
+
+// 5. Generic 3-joint thumb FABRIK + generic bakeMotionTimeline (arbitrary 4s duration, NOT hardcoded 40s!)
+const fabTh = applyFABRIKToHand(THREE, hero.hands.R, 'thumb', new THREE.Vector3(-0.26, 0.90, 0.12), { iters: 8 });
+assert.ok(fabTh && fabTh.angles.ipX !== undefined, '3-joint thumb FABRIK missing ipX!');
+const baked4 = bakeMotionTimeline('hero_demo', (out, _k, t) => {
+  out[CH.pelvisY] = 0.72;
+  out[CH.headY] = Math.sin(t * 2) * 0.4;
+  out[CH.lShX] = -0.6 * Math.sin(t);
+  out[CH.rShX] = -0.8 * Math.cos(t);
+  out[CH.rhI] = HAND_PRESETS.point.curlI;
+  out[CH.rhM] = HAND_PRESETS.point.curlM;
+  out[CH.rhP] = HAND_PRESETS.point.curlP;
+}, { durationSec: 4.0, hz: 60 });
+assert.equal(baked4.durationSec, 4.0);
+assert.equal(baked4.frameCount, 241);
+console.log('V770_PHASE1_4FINGER_RIG_OK digits=4 neckSplit=ok forearmTwist=ok baked4Frames=' + baked4.frameCount);
+"""
+        res_v77 = subprocess.run(["node", "--input-type=module", "-e", v77_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v77.returncode == 0 and "V770_PHASE1_4FINGER_RIG_OK" in res_v77.stdout, f"v7.7.0 Phase 1 JS test failed: {res_v77.stderr}\n{res_v77.stdout}"
+        print(res_v77.stdout.strip())
+
+        # --- v7.8.0 Phase 2 Multi-Bone BVH Retargeting, GLB AnimationClip Adapter & Ground Foot-Lock ---
+        bvh_p2_path = os.path.join(tmp, "mixamo_5finger_kick.bvh")
+        # Synthetic Mixamo-style BVH containing Spine, Spine1(chest), Neck, Head, clavicles, toes, AND 5 fingers (Ring1 MUST be ignored!)
+        bvh_p2_txt = """HIERARCHY
+ROOT mixamorig:Hips
+{
+  OFFSET 0 0.90 0
+  CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+  JOINT mixamorig:Spine
+  {
+    OFFSET 0 0.12 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT mixamorig:Spine1
+    {
+      OFFSET 0 0.18 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT mixamorig:Neck
+      {
+        OFFSET 0 0.16 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT mixamorig:Head
+        {
+          OFFSET 0 0.12 0
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          End Site { OFFSET 0 0.20 0 }
+        }
+      }
+      JOINT mixamorig:LeftShoulder
+      {
+        OFFSET 0.08 0.14 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT mixamorig:LeftArm
+        {
+          OFFSET 0.12 0 0
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          JOINT mixamorig:LeftForeArm
+          {
+            OFFSET 0 -0.26 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT mixamorig:LeftHand
+            {
+              OFFSET 0 -0.24 0
+              CHANNELS 3 Zrotation Xrotation Yrotation
+              JOINT mixamorig:LeftHandThumb1 { OFFSET 0.02 -0.03 0.02
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.04 0 } }
+              JOINT mixamorig:LeftHandIndex1 { OFFSET 0.02 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.05 0 } }
+              JOINT mixamorig:LeftHandMiddle1 { OFFSET 0 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.05 0 } }
+              JOINT mixamorig:LeftHandRing1 { OFFSET -0.02 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.05 0 } }
+              JOINT mixamorig:LeftHandPinky1 { OFFSET -0.03 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.04 0 } }
+            }
+          }
+        }
+      }
+      JOINT mixamorig:RightShoulder
+      {
+        OFFSET -0.08 0.14 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT mixamorig:RightArm
+        {
+          OFFSET -0.12 0 0
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          JOINT mixamorig:RightForeArm
+          {
+            OFFSET 0 -0.26 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT mixamorig:RightHand
+            {
+              OFFSET 0 -0.24 0
+              CHANNELS 3 Zrotation Xrotation Yrotation
+              JOINT mixamorig:RightHandThumb1 { OFFSET -0.02 -0.03 0.02
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.04 0 } }
+              JOINT mixamorig:RightHandIndex1 { OFFSET -0.02 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.05 0 } }
+              JOINT mixamorig:RightHandMiddle1 { OFFSET 0 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.05 0 } }
+              JOINT mixamorig:RightHandRing1 { OFFSET 0.02 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.05 0 } }
+              JOINT mixamorig:RightHandPinky1 { OFFSET 0.03 -0.05 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site { OFFSET 0 -0.04 0 } }
+            }
+          }
+        }
+      }
+    }
+  }
+  JOINT mixamorig:LeftUpLeg
+  {
+    OFFSET 0.11 0 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT mixamorig:LeftLeg
+    {
+      OFFSET 0 -0.45 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT mixamorig:LeftFoot
+      {
+        OFFSET 0 -0.45 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT mixamorig:LeftToeBase
+        {
+          OFFSET 0 0 0.12
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          End Site { OFFSET 0 0 0.06 }
+        }
+      }
+    }
+  }
+  JOINT mixamorig:RightUpLeg
+  {
+    OFFSET -0.11 0 0
+    CHANNELS 3 Zrotation Xrotation Yrotation
+    JOINT mixamorig:RightLeg
+    {
+      OFFSET 0 -0.45 0
+      CHANNELS 3 Zrotation Xrotation Yrotation
+      JOINT mixamorig:RightFoot
+      {
+        OFFSET 0 -0.45 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT mixamorig:RightToeBase
+        {
+          OFFSET 0 0 0.12
+          CHANNELS 3 Zrotation Xrotation Yrotation
+          End Site { OFFSET 0 0 0.06 }
+        }
+      }
+    }
+  }
+}
+MOTION
+Frames: 12
+Frame Time: 0.0333333
+"""
+        # Exact channel count = 3 + 3 * (1 + 4 + 2*(4+5) + 2*4) = 3 + 3*(31) = 96 floats!
+        import math as _m2
+        bvh_rows = []
+        for fi in range(12):
+            u = fi / 11.0
+            s = _m2.sin(u * _m2.pi)
+            vals = [0.0] * 96
+            vals[1] = 0.90 + 0.01 * s
+            vals[6:9] = [0.0, 5.0 * s, 8.0 * s]       # Spine
+            vals[9:12] = [3.0 * s, 8.0 * s, 14.0 * s] # Spine1 chest
+            vals[12:15] = [0.0, -4.0 * s, -12.0 * s]  # Neck
+            vals[15:18] = [0.0, -3.0 * s, -6.0 * s]   # Head
+            vals[18:21] = [10.0 * s, 0.0, 0.0]        # LShoulder
+            vals[21:24] = [20.0 * s, -15.0 * s, 0.0]  # LArm
+            vals[24:27] = [0.0, -25.0 * s, 0.0]       # LForeArm
+            vals[27:30] = [0.0, 10.0 * s, 35.0 * s]   # LHand
+            vals[30:33] = [0.0, 40.0 * s, 0.0]        # LThumb1
+            vals[33:36] = [0.0, 55.0 * s, 0.0]        # LIndex1
+            vals[36:39] = [0.0, 60.0 * s, 0.0]        # LMiddle1
+            vals[39:42] = [0.0, 88.0 * s, 0.0]        # LRing1 (MUST BE IGNORED!)
+            vals[42:45] = [0.0, 70.0 * s, 0.0]        # LPinky1
+            vals[45:48] = [-8.0 * s, 0.0, 0.0]        # RShoulder
+            vals[48:51] = [-22.0 * s, -20.0 * s, 0.0] # RArm
+            vals[51:54] = [0.0, -30.0 * s, 0.0]       # RForeArm
+            vals[54:57] = [0.0, -10.0 * s, -40.0 * s] # RHand
+            vals[57:60] = [0.0, 20.0 * s, 0.0]        # RThumb1
+            vals[60:63] = [0.0, 15.0 * s, 0.0]        # RIndex1
+            vals[63:66] = [0.0, 55.0 * s, 0.0]        # RMiddle1
+            vals[66:69] = [0.0, 85.0 * s, 0.0]        # RRing1 (MUST BE IGNORED!)
+            vals[69:72] = [0.0, 65.0 * s, 0.0]        # RPinky1
+            vals[84:87] = [0.0, -68.0 * s, 0.0]       # RUpLeg kick forward
+            vals[87:90] = [0.0, 22.0 * s, 0.0]        # RLeg knee bend
+            vals[90:93] = [0.0, 10.0 * s, 0.0]        # RFoot
+            vals[93:96] = [0.0, -28.0 * s, 0.0]       # RToeBase flex
+            bvh_rows.append(" ".join(f"{v:.3f}" for v in vals))
+        with open(bvh_p2_path, "w") as f:
+            f.write(bvh_p2_txt + "\n".join(bvh_rows) + "\n")
+        bvh_p2_out = os.path.join(tmp, "bvh_p2_clip.json")
+        ret_p2 = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_retarget_motion",
+            "arguments": {"bvh_path": bvh_p2_path, "output_path": bvh_p2_out, "fps": 30},
+        }, req_id=138)["result"]["content"][0]["text"])
+        assert ret_p2["ok"] is True, f"Phase 2 BVH retarget failed: {ret_p2}"
+        with open(bvh_p2_out, "r") as f:
+            clip_p2 = json.load(f)
+        assert clip_p2["schema_version"] == "2.0" and clip_p2["digit_count"] == 4, f"Bad clip schema: {clip_p2.keys()}"
+        assert not any("ring" in b.lower() for b in clip_p2["bones_mapped"]), f"Ring finger leaked into BVH retarget: {clip_p2['bones_mapped']}"
+        mid_f = clip_p2["frames"][len(clip_p2["frames"]) // 2]
+        for req_k in ("chestPitch", "chestYaw", "neckPitch", "neckYaw", "clavicleLZ", "clavicleRZ",
+                      "forearmLY", "wristLX", "wristLY", "forearmRY", "wristRX", "wristRY",
+                      "toeLX", "toeRX", "handL", "handR", "footContactL", "footContactR"):
+            assert req_k in mid_f, f"Missing Phase 2 BVH channel '{req_k}' in {mid_f.keys()}"
+        assert set(mid_f["handL"].keys()) == {"thumbFlex", "curlI", "curlM", "curlP"}, f"Bad 4-finger handL keys: {mid_f['handL']}"
+        assert mid_f["footContactL"] is True, f"Planted left foot should be in contact: {mid_f}"
+
+        v78_node = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { retargetGLBAnimationClip, sampleMocapClip, applyTwoPassFootLock, applyMocapRootAndMotion } from './vendor/char3d_mocap.js';
+import { applyCharacterMotion } from './vendor/char3d_anim.js';
+
+const _noop = () => {};
+const _grad = { addColorStop: _noop };
+globalThis.document = {
+  createElement: () => ({
+    width: 512, height: 512,
+    getContext: () => ({
+      save: _noop, restore: _noop, beginPath: _noop, closePath: _noop, clip: _noop,
+      clearRect: _noop, fillRect: _noop, roundRect: _noop, fill: _noop, stroke: _noop,
+      translate: _noop, rotate: _noop, scale: _noop, moveTo: _noop, lineTo: _noop,
+      quadraticCurveTo: _noop, bezierCurveTo: _noop, arc: _noop, ellipse: _noop,
+      fillText: _noop, strokeRect: _noop, drawImage: _noop,
+      createRadialGradient: () => _grad, createLinearGradient: () => _grad,
+    }),
+  }),
+};
+
+const q = (ax, ay, az, deg) => {
+  const qt = new THREE.Quaternion().setFromEuler(new THREE.Euler(THREE.MathUtils.degToRad(ax), THREE.MathUtils.degToRad(ay), THREE.MathUtils.degToRad(az), 'YXZ'));
+  return [qt.x, qt.y, qt.z, qt.w];
+};
+const qt = (name, times, degs) => new THREE.QuaternionKeyframeTrack(name + '.quaternion', times, degs.flatMap((d) => q(d[0], d[1], d[2])));
+const ts = [0, 0.5, 1.0];
+const clip = new THREE.AnimationClip('mixamo_wave_test', 1.0, [
+  new THREE.VectorKeyframeTrack('mixamorig:Hips.position', ts, [0, 0.72, 0,  0, 0.76, 0.15,  0, 0.72, 0.30]),
+  qt('mixamorig:Hips', ts, [[0,0,0],[2,8,0],[0,0,0]]),
+  qt('mixamorig:Spine1', ts, [[0,0,0],[-5,14,4],[0,0,0]]),
+  qt('mixamorig:Neck', ts, [[0,0,0],[-3,-10,2],[0,0,0]]),
+  qt('mixamorig:LeftArm', ts, [[0,0,0],[-20,18,72],[0,0,0]]),
+  qt('mixamorig:LeftForeArm', ts, [[0,0,0],[-68,0,0],[0,0,0]]),
+  qt('mixamorig:LeftHand', ts, [[0,0,0],[12,35,0],[0,0,0]]),
+  qt('mixamorig:LeftHandIndex1', ts, [[0,0,0],[60,0,0],[0,0,0]]),
+  qt('mixamorig:LeftHandRing1', ts, [[0,0,0],[90,0,0],[0,0,0]]), // MUST be excluded!
+  qt('mixamorig:LeftUpLeg', ts, [[0,0,0],[-15,0,0],[0,0,0]]),
+  qt('mixamorig:LeftLeg', ts, [[0,0,0],[22,0,0],[0,0,0]]),
+  qt('mixamorig:LeftFoot', ts, [[0,0,0],[-7,0,0],[0,0,0]]),
+  qt('mixamorig:LeftToeBase', ts, [[0,0,0],[-22,0,0],[0,0,0]]),
+]);
+
+// 1. Retarget GLB AnimationClip (verify 4-finger strictness, NO ring leak, contact flags & normalized curls!)
+const rClip = retargetGLBAnimationClip(THREE, clip, { fps: 30 });
+assert.equal(rClip.schema_version, '2.0');
+assert.equal(rClip.digit_count, 4);
+assert.equal(rClip.source_format, 'glb_animation_clip');
+assert.ok(!rClip.bones_mapped.some((b) => b.toLowerCase().includes('ring')), 'GLB retarget leaked ring bone!');
+const sMid = sampleMocapClip(0.5, rClip);
+assert.ok(sMid.chestYaw > 0.15 && sMid.neckYaw < -0.10, 'GLB chest/neck yaw lost!');
+assert.ok(sMid.handL && sMid.handL.curlI > 0.65 && sMid.handL.curlI < 0.90, `Unexpected normalized index curl: ${sMid.handL?.curlI}`);
+assert.ok(sMid.footContactL !== undefined && sMid.footContactR !== undefined, 'GLB clip missing FK footContact flags!');
+
+// 2. Verify applyCharacterMotion applies chest WITHOUT 1.35x double-bend on lowerSpine!
+const hero = createToon3DCharacter({ scale: 1.0 });
+const lockRes = applyMocapRootAndMotion(hero, { ...sMid, footContactL: true, footContactR: false }, {
+  THREE, groundFootLock: true, groundYFn: () => 0.0, applyRoot: true,
+});
+assert.ok(Math.abs(hero.lowerSpine.rotation.x) < 0.015, `lowerSpine should have only subtle micro-sway (no 1.35x double-bend), got ${hero.lowerSpine.rotation.x}`);
+assert.ok(Math.abs(hero.chest.rotation.y - sMid.chestYaw) < 0.002);
+assert.ok(hero.hands.L.index.mcp.rotation.x < -0.80, 'GLB 4-finger curl did not drive Stage 3 hand!');
+assert.ok(lockRes && Math.abs(lockRes.errL) < 0.015, `Foot lock failed to pin planted footL: ${JSON.stringify(lockRes)}`);
+
+// 3. Verify ground foot-lock onto tilted ramp groundYFn(x, z) (including steep +0.36m rise!)
+const rampRes = applyTwoPassFootLock(THREE, hero, { ...sMid, footContactL: true, footContactR: false }, {
+  groundYFn: (_x, z) => 0.36 + 0.10 * z,
+});
+assert.ok(rampRes.locked && Math.abs(rampRes.errL) < 0.015 && rampRes.errR <= 0.015, `Ramp foot lock failed: ${JSON.stringify(rampRes)}`);
+
+// 4. Legacy v1.0 mock clip backward compat (no new Phase 2 fields)
+const legacyClip = {
+  fps: 30, duration_sec: 1.0,
+  frames: [{ pelvisX: 0, pelvisY: 0.72, pelvisZ: 0, pelvisPitch: 0, pelvisYaw: 0, pelvisRoll: 0,
+    torsoPitch: 0.1, torsoYaw: 0, torsoRoll: 0, headPitch: 0, headYaw: 0.2, headRoll: 0,
+    armL: { shoulderX: 0, shoulderY: 0, shoulderZ: 0, elbowX: -0.2 }, armR: { shoulderX: 0, shoulderY: 0, shoulderZ: 0, elbowX: -0.2 },
+    legL: { hipX: 0, kneeX: 0, ankleX: 0 }, legR: { hipX: 0, kneeX: 0, ankleX: 0 } }],
+};
+const legSt = sampleMocapClip(0.0, legacyClip);
+assert.equal(applyMocapRootAndMotion(hero, legSt), null);
+console.log('V780_PHASE2_MOCAP_GLB_FOOTLOCK_OK digits=4 ringExcluded=true footErrL=' + lockRes.errL + ' rampErrL=' + rampRes.errL);
+"""
+        res_v78 = subprocess.run(["node", "--input-type=module", "-e", v78_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v78.returncode == 0 and "V780_PHASE2_MOCAP_GLB_FOOTLOCK_OK" in res_v78.stdout, f"v7.8.0 Phase 2 JS test failed: {res_v78.stderr}\n{res_v78.stdout}"
+        print(res_v78.stdout.strip())
+
+        # --- v7.9.0 Phase 3 Compound Action Sequencer, 12-CMU Bridge, Props Grips & [RULE-087] ---
+        plan_p3 = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_plan_char_anim",
+            "arguments": {
+                "character_id": "hero",
+                "duration_sec": 8.0,
+                "beats": [
+                    {"id": "kick", "t_start": 0.0, "t_end": 1.6, "pose": "play_football", "expr": "proud"},
+                    {"id": "cmu", "t_start": 1.6, "t_end": 3.4, "pose": "soccer_kick", "expr": "happy"},
+                    {"id": "sip", "t_start": 3.4, "t_end": 5.6, "pose": "eat_and_drink", "prop": "coffee_mug", "expr": "loving"},
+                    {"id": "work", "t_start": 5.6, "t_end": 8.0, "pose": "type_computer", "prop": "hinged_laptop", "expr": "deadpan"},
+                ],
+            },
+        }, req_id=139)["result"]["content"][0]["text"])
+        assert plan_p3["ok"] is True, f"Phase 3 plan failed: {plan_p3}"
+        tl_p3 = plan_p3["timeline"]
+        assert tl_p3["schema_version"] == "2.0" and tl_p3["digit_count"] == 4
+        assert tl_p3["beats"][0]["action_kind"] == "compound"
+        assert tl_p3["beats"][1]["action_kind"] == "cmu_mocap" and tl_p3["beats"][1]["cmu_bvh_path"] == "010/10_01.bvh"
+        assert tl_p3["beats"][2]["prop_grip"]["hand_preset"] == "bar_grip" and tl_p3["beats"][2]["prop_grip"]["upright"] is True
+        assert tl_p3["beats"][3]["prop_grip"]["socket_id"] == "world"
+
+        # [RULE-087] audit triggers cleanly on all 3 checks
+        v79_bad = os.path.join(tmp, "bad_v79")
+        os.makedirs(v79_bad, exist_ok=True)
+        with open(os.path.join(v79_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="8.0"/>')
+        with open(os.path.join(v79_bad, "app.js"), "w") as f:
+            f.write(
+                "import { evaluateCompoundAction } from './vendor/action_sequencer.js';\n"
+                "const badHand = { digitCount: 5 };\n"
+                "const badPose = POSE_LIBRARY['play_football'];\n"
+                "const st = evaluateCompoundAction('eat_and_drink', 0.5);\n"
+            )
+        aud_79 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v79_bad, "strict_director": False}}, req_id=140)["result"]["content"][0]["text"])
+        m79 = " | ".join(aud_79["warnings"] + aud_79["issues"])
+        assert m79.count("[RULE-087]") >= 3, f"Expected all 3 [RULE-087] warnings: {m79}"
+
+        v79_node = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { listAllPropIds, createPropById } from './vendor/prop_registry.js';
+import {
+  CMU_MOCAP_ACTIONS, CMU_MOCAP_ACTION_IDS,
+  COMPOUND_ACTIONS, COMPOUND_ACTION_IDS,
+  ACTION_PROP_GRIP_MAP,
+  evaluateCompoundAction, createActionSequencer, sampleActionSequence, applyActionSequenceToActor,
+} from './vendor/action_sequencer.js';
+
+const _noop = () => {}; const _grad = { addColorStop: _noop };
+globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => ({ save: _noop, restore: _noop, beginPath: _noop, closePath: _noop, clip: _noop, clearRect: _noop, fillRect: _noop, roundRect: _noop, fill: _noop, stroke: _noop, translate: _noop, rotate: _noop, scale: _noop, moveTo: _noop, lineTo: _noop, quadraticCurveTo: _noop, bezierCurveTo: _noop, arc: _noop, ellipse: _noop, fillText: _noop, strokeRect: _noop, drawImage: _noop, createRadialGradient: () => _grad, createLinearGradient: () => _grad }) }) };
+
+// 1. All 12 CMU presets & all 9 compound actions present & valid
+assert.equal(CMU_MOCAP_ACTION_IDS.length, 12, 'Expected 12 CMU presets!');
+assert.equal(COMPOUND_ACTION_IDS.length, 9, 'Expected 9 compound actions!');
+const allPropIds = new Set(listAllPropIds());
+for (const pid of Object.keys(ACTION_PROP_GRIP_MAP)) {
+  assert.ok(allPropIds.has(pid), `ACTION_PROP_GRIP_MAP references unknown prop id: ${pid}`);
+}
+
+// 2. Evaluate all 9 compound actions across full phase cycle [0..1] (finite, 4-finger strict, zero ring!)
+for (const aid of COMPOUND_ACTION_IDS) {
+  for (const u of [0.0, 0.25, 0.5, 0.75, 1.0]) {
+    const st = evaluateCompoundAction(aid, u);
+    assert.equal(st.digitCount, 4, `${aid} must stay 4-finger!`);
+    assert.ok(Number.isFinite(st.pelvisY) && Number.isFinite(st.armL.shoulderX) && Number.isFinite(st.legR.hipX), `${aid} NaN at u=${u}`);
+    assert.equal(st.fingerJointOverridesL?.ring, undefined, `${aid} leaked ring L!`);
+    assert.equal(st.fingerJointOverridesR?.ring, undefined, `${aid} leaked ring R!`);
+  }
+}
+
+// 3. Action sequencer cross-fade across compound action + CMU fallback + pose + laptop FSM sync!
+const hero = createToon3DCharacter({ scale: 1.0 });
+const laptop = createPropById(THREE, 'hinged_laptop');
+let lapState = null;
+const origSet = laptop.setState.bind(laptop);
+laptop.setState = (s, p) => { lapState = s; return origSet(s, p); };
+const seq = createActionSequencer([
+  { action: 'play_football', duration: 1.6 },
+  { action: 'dance_salsa', duration: 1.8 },
+  { action: 'type_computer', duration: 2.0, prop: 'hinged_laptop' },
+  { action: 'use_phone', duration: 2.0, prop: 'smartphone' },
+  { action: 'wave', duration: 1.2 },
+]);
+assert.equal(seq.digitCount, 4);
+const midBlend = sampleActionSequence(1.72, seq);
+assert.ok(Number.isFinite(midBlend.pelvisY), 'Crossfade returned NaN!');
+const rType = applyActionSequenceToActor(THREE, hero, 4.2, seq, {
+  groundFootLock: true, groundYFn: () => 0.0, propHandles: { hinged_laptop: laptop },
+});
+assert.equal(lapState, 'open', 'Laptop did not auto-open during type_computer!');
+assert.ok(hero.hands.L.index.mcp.rotation.x < -0.25 && hero.hands.R.index.mcp.rotation.x < -0.25, '4-finger typing bend missing!');
+const rPhone = applyActionSequenceToActor(THREE, hero, 6.2, seq, { groundFootLock: true, groundYFn: () => 0.0 });
+assert.ok(rPhone.state.fingerJointOverridesR?.thumb?.ip !== undefined, 'use_phone missing thumb.ip scroll!');
+assert.ok(hero.hands.R.digitCount === 4 && hero.hands.R.ring === undefined, 'Hero lost 4-finger strictness!');
+console.log('V790_PHASE3_ACTION_SEQUENCER_OK actions=' + COMPOUND_ACTION_IDS.length + ' cmu=' + CMU_MOCAP_ACTION_IDS.length + ' props=' + Object.keys(ACTION_PROP_GRIP_MAP).length + ' laptop=' + lapState);
+"""
+        res_v79 = subprocess.run(["node", "--input-type=module", "-e", v79_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v79.returncode == 0 and "V790_PHASE3_ACTION_SEQUENCER_OK" in res_v79.stdout, f"v7.9.0 Phase 3 JS test failed: {res_v79.stderr}\n{res_v79.stdout}"
+        print(res_v79.stdout.strip())
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

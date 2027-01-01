@@ -330,15 +330,22 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
     elbow.position.set(side * 0.080, -0.228, 0.006);
     shoulder.add(elbow);
     addPart(THREE, elbow, geos.foreArm, geos.foreArmOut, mShirt, inkBody, [0, -0.098, 0.014], [0.12, 0, 0]);
-    addPart(THREE, elbow, geos.cuff, geos.cuffOut, mCuff, inkThin, [0, -0.182, 0.024], [0.12, 0, 0]);
+
+    // Dedicated forearm twist pivot at sleeve cuff exit (v7.7.0 — Hero parity!)
+    const forearm = new THREE.Group();
+    forearm.name = side > 0 ? 'forearmL' : 'forearmR';
+    forearm.position.set(0, -0.182, 0.024);
+    forearm.rotation.order = 'YXZ';
+    elbow.add(forearm);
+    addPart(THREE, forearm, geos.cuff, geos.cuffOut, mCuff, inkThin, [0, 0, 0], [0.12, 0, 0]);
 
     // Real articulated 4-finger hand matching Purple Hero v2 (ZERO sphere mitten balls, inward resting palms!)
     const handRig = buildArticulatedHand(THREE, { side, inkHex, handScale, matHand: outfit === 'suit_coat' ? mSkin : mHand });
-    handRig.wrist.position.set(0, -0.236, 0.032);
+    handRig.wrist.position.set(0, -0.054, 0.008);
     handRig.wrist.rotation.y = side > 0 ? -1.35 : 1.35;
-    elbow.add(handRig.wrist);
+    forearm.add(handRig.wrist);
     applyHandState(handRig, HAND_PRESETS.relax, 0, { side });
-    return { clavicle, arm: { shoulder, elbow, _articulatedHand: handRig }, handRig };
+    return { clavicle, arm: { shoulder, elbow, forearm, wrist: handRig.wrist, _articulatedHand: handRig }, handRig };
   }
   const armRBundle = makeArm(-1);
   const armLBundle = makeArm( 1);
@@ -377,9 +384,15 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
   const legR = makeLeg(-1);
   const legL = makeLeg( 1);
 
+  const neck = new THREE.Group();
+  neck.name = 'neck';
+  neck.position.set(0, 0.21, 0.004);
+  neck.rotation.order = 'YXZ';
+  chest.add(neck);
+
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.29, 0.01);
-  chest.add(headPivot);
+  headPivot.position.set(0, 0.08, 0.006);
+  neck.add(headPivot);
   const headCenter = new THREE.Group();
   headCenter.position.set(0, 0.255, 0);
   headPivot.add(headCenter);
@@ -448,7 +461,7 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
   }
 
   const rig = {
-    root, pelvis, torsoGrp, lowerSpine, chest,
+    root, pelvis, torsoGrp, lowerSpine, chest, neck,
     clavicleL: armLBundle.clavicle, clavicleR: armRBundle.clavicle,
     headPivot, headCenter,
     armL: armLBundle.arm, armR: armRBundle.arm,

@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-086]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-087]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -661,7 +661,7 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-046] Scrub-safe 60Hz Second-Order Dynamics smooth motion baker gate
-    if uses_toon3d and dur_val >= 10.0 and not any(k in js for k in ("smooth_motion", "bakeActorTimeline", "bakeCustomActorTimeline", "applySmoothBakedActing")):
+    if uses_toon3d and dur_val >= 10.0 and not any(k in js for k in ("smooth_motion", "bakeMotionTimeline", "bakeActorTimeline", "bakeCustomActorTimeline", "applySmoothBakedActing")):
         warnings.append(
             "[RULE-046] Robotic snap risk: multi-shot toon3D reel >= 10s without vendor/smooth_motion.js 60Hz Float32Array Second-Order Dynamics baker!"
         )
@@ -1067,6 +1067,21 @@ def tool_audit_scene(args: dict) -> dict:
         warnings.append(
             "[RULE-086] Interactive prop missing `.setState(...)` animation/FSM control (door/switch/laptop/fridge/keypad will stay frozen)."
         )
+
+    # [RULE-087] Action Sequencer, Intentional 4-Finger Design & Prop-Grip Integrity Guard (`v7.9.0`)
+    if re.search(r"\b(?:digitCount|fingerCount)\s*[:=]\s*5\b|\.hands(?:\.[LR])?\.ring\b", js_nocomments):
+        warnings.append(
+            "[RULE-087] 5th/ring finger detected! Characters intentionally have EXACTLY 4 fingers (`thumb`, `index`, `middle`, `pinky`)."
+        )
+    if re.search(r"\bPOSE_LIBRARY\s*(?:\.\s*|\[\s*['\"])(?:play_football|dance_routine|fight_exchange|sit_and_stand|sleep_lie_down|eat_and_drink|type_computer|use_phone|pickup_carry_place)\b", js_nocomments):
+        warnings.append(
+            "[RULE-087] Compound action read directly from `POSE_LIBRARY`! Use `action_sequencer.js` (`evaluateCompoundAction` / `sampleActionSequence`)."
+        )
+    if re.search(r"['\"](?:eat_and_drink|use_phone|pickup_carry_place)['\"]", js_nocomments) and re.search(r"\b(?:evaluateCompoundAction|sampleActionSequence|applyActionSequenceToActor)\s*\(", js_calls_only):
+        if not re.search(r"\b(?:ACTION_PROP_GRIP_MAP|handPreset|mountHandPropToHand|attachPropToSocket|propHandles|prop\s*:)\b", js_nocomments):
+            warnings.append(
+                "[RULE-087] Handheld compound action missing prop grip/socket wiring (`ACTION_PROP_GRIP_MAP` / `handPreset` / `propHandles` / `mountHandPropToHand`)."
+            )
 
     if strict_vram:
         for w in list(warnings):

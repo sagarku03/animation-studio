@@ -400,7 +400,7 @@ export function planWorldFromTopic(topicText = '', opts = {}) {
   const hasRainHint = /\b(rain|baarish|barish|monsoon|storm|toofan|flood)\b/i.test(String(topicText || ''));
   const recommendedProps = resolvePropsFromTopic(topicText);
   return {
-    schemaVersion: '7.6.0',
+    schemaVersion: '7.9.0',
     biomeId: biome.id,
     label: biome.label,
     skyMood: opts.skyMood || (hasRainHint ? 'cool_mystery' : biome.skyMood),

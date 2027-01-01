@@ -354,7 +354,8 @@ export function applyLookAtLead(actor, targetFnOrPos, tSec, opts = {}) {
     if (actor.pelvis?.position?.y !== undefined) {
       const pY = actor.pelvis.position.y;
       const spineH = (actor.lowerSpine?.position?.y || 0) + (actor.chest?.position?.y || 0);
-      const headH = actor.headPivot?.position?.y ?? 0.65;
+      const neckH = actor.neck?.position?.y || 0;
+      const headH = (actor.headPivot?.position?.y ?? 0.65) + neckH;
       const centerH = actor.headCenter?.position?.y ?? 0.255;
       const rawH = pY + (spineH > 0 ? spineH + headH : headH) + centerH;
       if (Number.isFinite(rawH) && rawH > 0.35) eyeOffsetY = rawH * scY;
@@ -392,7 +393,20 @@ export function applyLookAtLead(actor, targetFnOrPos, tSec, opts = {}) {
     if (additive) actor.torsoGrp.rotation.y += torsoYaw;
     else actor.torsoGrp.rotation.y = torsoYaw;
   }
-  if (actor.headPivot?.rotation) {
+  if (actor.neck?.rotation && actor.headPivot?.rotation) {
+    // Organic 38% neck / 62% skull turn split!
+    if (additive) {
+      actor.neck.rotation.y += headYaw * 0.38;
+      actor.neck.rotation.x += headPitch * 0.38;
+      actor.headPivot.rotation.y += headYaw * 0.62;
+      actor.headPivot.rotation.x += headPitch * 0.62;
+    } else {
+      actor.neck.rotation.y = headYaw * 0.38;
+      actor.neck.rotation.x = headPitch * 0.38;
+      actor.headPivot.rotation.y = headYaw * 0.62;
+      actor.headPivot.rotation.x = headPitch * 0.62;
+    }
+  } else if (actor.headPivot?.rotation) {
     if (additive) {
       actor.headPivot.rotation.y += headYaw;
       actor.headPivot.rotation.x += headPitch;
