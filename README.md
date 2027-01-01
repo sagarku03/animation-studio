@@ -11,12 +11,12 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 | Folder | Kya Hai Inside |
 | :--- | :--- |
 | [`camera/`](camera/README.md) | Camera angles, `C¹` smooth splines, horizon lock, auto whip blur, `CAMERA_FORMULA.md` (`6` JS) |
-| [`director/`](director/README.md) | Creative Director playbook, storyboard & 3-layer rules |
-| [`character_face/`](character_face/README.md) | Face pack `72`, Mouth pack `28`, Lip-sync runtime, SDF head (`6` JS) |
-| [`character_motion/`](character_motion/README.md) | Walk/IK, hands/fingers, mocap, body acting, `60Hz` smooth motion (`8` JS) |
+| [`director/`](director/README.md) | Director runtime engine (`fx_fsm`, `blocking_solver`, `prop_sockets`, `continuity_guard`), playbook & 3-layer rules (`4` JS) |
+| [`character_face/`](character_face/README.md) | Face pack `72`, Mouth pack `28`, Lip-sync runtime, micro saccades/blink/pupil/JALI (`7` JS) |
+| [`character_motion/`](character_motion/README.md) | 5-stage `anim_pipeline`, `situation_director`, minimum-jerk human smoother, Feix/FABRIK hands, foot roll/balance/XPBD cloth, `60Hz` smooth motion (`15` JS) |
 | [`characters/`](characters/README.md) | Purple Hero v2 rig, NPCs, outfits, 2D/360° cast (`7` JS) |
 | [`world/`](world/README.md) | Buildings, trees, density, streets, cars, lagoon, crowd (`12` JS) |
-| [`lighting_fx/`](lighting_fx/README.md) | Post-FX, shaders, PBR textures, sky, water, rain (`8` JS) |
+| [`lighting_fx/`](lighting_fx/README.md) | Post-FX, shaders, PBR textures, SSS skin, silk, carved sandstone, sky, water (`9` JS) |
 | [`audio/`](audio/README.md) | Voiceover/pause alignment, music/SFX mix & lip-sync links |
 | [`qa_tools/`](qa_tools/README.md) | Scene validator & production QA standard (`1` JS) |
 | [`third_party/`](third_party/README.md) | Three.js `r170`, `GLTFLoader`, decoders (`5` JS) |
@@ -33,7 +33,7 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
    - Fluid mechanics, Fresnel & Wet-Rim optics, geological triplanar cliff shaders, non-cone alpha foliage, and high-contrast 2048px lighting rules.
    - Anti-blur & anti-flicker engineering checklist (Z-fighting avoidance, deterministic SSAO, smooth gradient noise, `smoothstep`/`pow` bounds guards).
    - Mandatory **Keyframe-First Check + Full MP4 Render -> Watch -> Fix** verification loop.
-   - **[Hybrid 2D-in-3D Guide](characters/hybrid_2d_in_3d_guide.md)** · **[Film Director & 360° Guide](director/film_director_and_360_guide.md)** · **[3D Character Guide](characters/char3d_guide.md)** · **[Creative Director Playbook](director/creative_director_playbook.md)** · **[Unified Camera Hub](camera/README.md)** · **[Camera Shooting Guide](camera/camera_shooting_guide.md)** · **[v6 Production Standard](qa_tools/v6_production_standard.md)**.
+   - **[Hybrid 2D-in-3D Guide](characters/hybrid_2d_in_3d_guide.md)** · **[Film Director & 360° Guide](director/film_director_and_360_guide.md)** · **[3D Character Guide](characters/char3d_guide.md)** · **[Director Playbook](director/creative_director_playbook.md)** · **[Unified Camera Hub](camera/README.md)** · **[Camera Shooting Guide](camera/camera_shooting_guide.md)** · **[v6 Production Standard](qa_tools/v6_production_standard.md)**.
 2. **Offline Zero-CDN Studio Modules (Materialized to `vendor/` for ToonForge ZIPs)**
    - `characters2d.js` — Volumetric 2D-in-3D character & pillowy shading kit.
    - `character360.js` — **True 360° 5-view / 8-direction `atan2` turnaround rig** (Front, 3/4 Front, Side, 3/4 Back, Back + mirror with hysteresis).
@@ -63,8 +63,8 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 3. **Reusable Asset Registry & Part Library (`assets/`)**
    - `catalog.json`, `palettes.json` (60-30-10 harmony), `prefabs/world_prefabs.json` (17 3D prefabs), and `parts/` (`14` hair, `14` tops, `8` bottoms, `6` footwear, `8` accessories — 100% region-neutral & copyright-free).
 4. **Modular Zero-Dependency Python MCP Server ([`mcp_server/`](mcp_server/server.py))**
-   - Split cleanly into `common.py`, `scaffold.py`, `storyboard.py`, `director.py`, `assets.py`, `audio.py`, `audit.py`, `verify.py`, `library.py`, `char3d_preview.py`, `char3d_anim.py`, `char3d_mocap.py`, `char3d_motion_preview.py`, **`lipsync.py`**, and thin `server.py` (**`v6.0.0`**) — zero mandatory `pip install` (optional NumPy/Pillow fast paths).
-   - **24 Tools:**
+   - Split cleanly into `common.py`, `scaffold.py`, `storyboard.py`, `director.py`, `director_gate.py`, `assets.py`, `audio.py`, `audit.py`, `verify.py`, `library.py`, `char3d_preview.py`, `char3d_anim.py`, `char3d_mocap.py`, `char3d_motion_preview.py`, `lipsync.py`, and thin `server.py` (**`v7.0.0`**) — zero mandatory `pip install` (optional NumPy/Pillow fast paths).
+   - **25 Tools:**
      - `studio_scaffold_project` — Scaffolds `photoreal_3d` or `hybrid_2d_in_3d` with **full Studio Kit parity**, `assets/` library (hybrid), `createUnifiedLightRig`, `cinema_post`, `cinema_camera`, and `window.__validateScene()`.
      - `studio_plan_film_storyboard` — Validates & writes `director_blueprint.json` (`style_bible`, `color_script`, Shot Grammar DSL, `portals[]`, 180°/30° rules, `[RULE-024]` cast signature uniqueness matching `motion_fx.js`, FG/MG/BG layers, `time_mode`).
      - `studio_search_library` — Searches `assets/catalog.json`, 3D prefabs, and 2D character parts returning exact `bbox_m`, `pivot`, `sockets`, and `default_params`.
@@ -84,7 +84,8 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
      - `studio_align_voice_pauses` — Offline adaptive-noise-floor RMS silence detector + DP line-to-pause aligner + lip-sync envelope + **`viseme_track` (`X/A/B/C/D/E/F`)**.
      - `studio_mix_audio_lufs` — Mixes voiceover + sidechain-ducked music bed + timed SFX cues normalized to `-14 LUFS` via `ffmpeg`.
      - `studio_generate_lipsync_data` — Offline audio DSP + Devanagari/Hinglish/English `14`-viseme G2P lip-sync generator emitting `lipsync_data.js` wired to `vendor/lipsync_runtime.js` (`-2f` visual lead, hard `MBP` seals, McNeill beat peaks, Pearson `r`).
-     - `studio_audit_scene` — Recursive ES module static + syntax audit across `app.js`, split local modules, and authored `vendor/*.js` enforcing **`[RULE-001]`..`[RULE-048]`** (incl. blocking `[RULE-038]` ban on floating 2D comic overlays!) + SHA-256 vendor drift warnings (`strict_director`, `strict_vram`).
+     - `studio_audit_scene` — Recursive ES module static + syntax audit across `app.js`, split local modules, and authored `vendor/*.js` enforcing **`[RULE-001]`..`[RULE-074]`** (incl. blocking `[RULE-038]` ban on floating 2D comic overlays & `[RULE-070..074]` NPC parity/FX FSM/prop sockets/Zero-Bypass gates!) + SHA-256 vendor drift warnings (`strict_director`, `strict_vram`).
+     - `studio_approve_picture_lock` — Zero-Bypass Director gatekeeper writing cryptographic SHA-256 `picture_lock.json`.
      - `studio_verify_keyframes` — Zero-dependency headless Chromium CDP verifier (renders keyframes, captures console/WebGL shader errors, executes `window.__validateScene()`, detects blank frames, stitches JPEG contact sheet).
      - `studio_package_toonforge_zip` — Audits and packs `index.html`, `app.js`, `director_blueprint.json`, audio, `vendor/`, `assets/`, `textures/`, and `models/` into an offline-ready ToonForge `.zip`.
 

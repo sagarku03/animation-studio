@@ -2,7 +2,8 @@
 
 > Jab bhi **"colors / shadows / glow / blur / sky / rain / water / PBR textures sahi karo"** bolna ho, sirf is folder ko kholo.
 
-## Is Folder Me Kya Hai (`8` JS + Cookbook)
+## Is Folder Me Kya Hai (`9` JS + Cookbook)
+- **`realistic_materials.js`** — **Realistic Materials (`v6.11.0`):** SSS skin shader (`onBeforeCompile` backlit wrap-diffuse + ear/cheek glow), anisotropic silk sheen (`MeshPhysicalMaterial`), and carved sandstone PBR frieze + matte guard (`[RULE-064]`)
 - **`cinema_post.js`** — HDR offscreen pipeline, `SSAO`/`SSGI`, God Rays, Bloom (`>=1.04`), FXAA, AgX/ACES, directional whip blur
 - **`procedural_pbr.js`** — Scratched metal, leather, Voronoi cobble, helical thread & flower builders
 - **`sky_weather.js`** — Ghibli volumetric cumulus sky & cloud-shadow sweep

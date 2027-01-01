@@ -159,9 +159,13 @@ export function drawBoldCavity(ctx, mx, my, mw, mh, opts = {}, ink = BOLD_INK) {
       ctx.quadraticCurveTo(0, -hh * 0.10 + th + 12, -hw * 0.90, topCornerY + th);
       ctx.closePath();
       ctx.fill();
+    } else if (round > 0.72) {
+      // v6.14.0 FIX: keep tall JALI-stretched round O/OH mouths crisp (no giant white top half!)
+      const th = Math.max(10, Math.min(26, hh * 0.22 * teethTop));
+      ctx.fillRect(-hw * 0.92, -hh * 0.74, hw * 1.84, th);
     } else {
-      const th = Math.max(14, Math.min(34, hh * 0.34 * teethTop));
-      ctx.fillRect(-hw * 0.96, -hh * 0.85, hw * 1.92, th + hh * 0.46);
+      const th = Math.max(14, Math.min(30, hh * 0.28 * teethTop));
+      ctx.fillRect(-hw * 0.96, -hh * 0.85, hw * 1.92, th + hh * 0.40);
     }
   }
 
@@ -193,9 +197,15 @@ export function drawExpressionMouth(ctx, mx, my, baseW, st, opts = {}) {
   const ink = opts.ink || BOLD_INK;
   const strokeW = opts.strokeW ?? 14.5;
   const tSec = opts.tSec ?? 0;
-  const mw = baseW * (st.mouthW ?? 0.92);
-  const mh = Math.max(26, (st.mouthH ?? 0.0) * 86);
-  const skew = (st.mouthSkew ?? 0.0) * 28;
+  // v6.14.0 Live JALI jaw-lip decoupling + L/R smile asymmetry!
+  const pucker = clamp(opts.lipPucker ?? st._lipPucker ?? 0, 0, 1);
+  const rawJaw = opts.jawAction !== undefined ? clamp(opts.jawAction, 0, 1.35) : (st._jawAction !== undefined ? clamp(st._jawAction, 0, 1.35) : null);
+  const jawMod = rawJaw !== null && rawJaw > 0.01 ? rawJaw : null;
+  const asymDiff = ((opts.smileAsymR ?? st._smileAsymR ?? 0) - (opts.smileAsymL ?? st._smileAsymL ?? 0));
+  const mw = baseW * (st.mouthW ?? 0.92) * (1.0 - pucker * 0.44);
+  const rawMh = Math.max(26, (st.mouthH ?? 0.0) * 86);
+  const mh = jawMod !== null ? Math.max(20, rawMh * (0.45 + jawMod * 0.90) + jawMod * 26) : rawMh;
+  const skew = ((st.mouthSkew ?? 0.0) + asymDiff * 2.2) * 28;
   const mType = st.mouthType || 'curve';
 
   ctx.save();
@@ -332,8 +342,13 @@ export function drawVisemeMouth(ctx, mx, my, baseW, visName, vOpen = 0.65, emoti
   }
 
   const openScale = emotionTag === 'scream' ? 1.18 : (emotionTag === 'deadpan' ? 0.76 : (emotionTag === 'scared' ? 1.10 : 1.0));
-  const mw = baseW * vs.w * (emotionTag === 'happy' ? 1.06 : (emotionTag === 'angry' ? 0.96 : 1.0));
-  const mh = Math.max(36, vs.h * 116 * clamp(vOpen * 0.62 + 0.46, 0.50, 1.06) * openScale);
+  // v6.14.0 JALI jaw-lip decoupling: lipPucker narrows & rounds lips; jawAction opens mandible independently!
+  const pucker = clamp(opts.lipPucker ?? 0, 0, 1);
+  const jawMod = opts.jawAction !== undefined && opts.jawAction !== null ? clamp(opts.jawAction, 0, 1.35) : null;
+  const mw = baseW * vs.w * (emotionTag === 'happy' ? 1.06 : (emotionTag === 'angry' ? 0.96 : 1.0)) * (1.0 - pucker * 0.42);
+  const baseMh = vs.h * 116 * clamp(vOpen * 0.62 + 0.46, 0.50, 1.06) * openScale;
+  const mh = Math.max(28, jawMod !== null ? (baseMh * (0.35 + jawMod * 0.95) + jawMod * 18) : baseMh);
+  const effRound = clamp(vs.round + pucker * 0.55, 0, 1);
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -365,16 +380,17 @@ export function drawVisemeMouth(ctx, mx, my, baseW, visName, vOpen = 0.65, emoti
   }
 
   const jitter = (emotionTag === 'scared' || emotionTag === 'scream') ? tSec * 42 : 0;
+  const asymTilt = ((opts.smileAsymR ?? 0) - (opts.smileAsymL ?? 0)) * 2.0;
   drawBoldCavity(ctx, mx, my, mw, mh, {
-    round: vs.round,
+    round: effRound,
     curvedSmileTop: emotionTag === 'happy' && (visName === 'AA' || visName === 'EE'),
     teethTop: vs.teethTop,
     teethBot: emotionTag === 'angry' ? Math.max(0.85, vs.teethBot) : vs.teethBot,
     tongue: vs.tongue,
     tongueUp: visName === 'L' || visName === 'TH' || visName === 'RR',
-    flatTop: visName === 'SS' || visName === 'EE' || visName === 'DD' || visName === 'CH' || emotionTag === 'angry',
+    flatTop: (visName === 'SS' || visName === 'EE' || visName === 'DD' || visName === 'CH' || emotionTag === 'angry') && effRound < 0.70,
     dimples: emotionTag === 'happy' && (visName === 'AA' || visName === 'EE'),
-    angrySkew: emotionTag === 'angry' ? 0.65 : 0.0,
+    angrySkew: (emotionTag === 'angry' ? 0.65 : 0.0) + asymTilt,
     screamJitter: jitter,
     strokeW,
   }, ink);

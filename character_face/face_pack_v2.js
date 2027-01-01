@@ -556,18 +556,30 @@ export function drawFaceStateToCanvas(ctx, st, profile = {}, tSec = 0) {
   drawSingleEye(ctx, L.cx + L.eyeXOff, L.eyeY,  1, st.eyeStyleR, rx, ry, st, profile, ink, tSec);
 
   const bThick = profile.browThick || 18.0;
-  drawBoldBeanBrow(ctx, L.cx - L.eyeXOff, L.browBaseY, -1, st.browYL, st.browTiltL, st.browArchL, bThick, ink, L.safeMinY);
-  drawBoldBeanBrow(ctx, L.cx + L.eyeXOff, L.browBaseY,  1, st.browYR, st.browTiltR, st.browArchR, bThick, ink, L.safeMinY);
+  // v6.14.0 Real Canvas2D L/R eyebrow asymmetry!
+  const baL = clamp(st._browAsymL ?? 0, -0.45, 0.45);
+  const baR = clamp(st._browAsymR ?? 0, -0.45, 0.45);
+  drawBoldBeanBrow(ctx, L.cx - L.eyeXOff, L.browBaseY, -1, st.browYL + baL * 1.6, st.browTiltL - baL * 0.45, st.browArchL + Math.abs(baL) * 0.25, bThick, ink, L.safeMinY);
+  drawBoldBeanBrow(ctx, L.cx + L.eyeXOff, L.browBaseY,  1, st.browYR + baR * 1.6, st.browTiltR + baR * 0.45, st.browArchR + Math.abs(baR) * 0.25, bThick, ink, L.safeMinY);
 
-  // Delegate mouth drawing straight to standalone Pack 2 (`scene_mouth_pack.js`)!
+  // Delegate mouth drawing straight to standalone Pack 2 (`mouth_pack.js`) w/ live JALI + asymmetry!
   const mx = L.cx + clamp((st.mouthShiftX || 0) * 40, -44, 44);
   const vis = st._viseme || 'REST';
   const vOpen = st._visemeOpen || 0.0;
+  const mouthOpts = {
+    ink,
+    strokeW: 15.0,
+    tSec,
+    jawAction: st._jawAction,
+    lipPucker: st._lipPucker,
+    smileAsymL: st._smileAsymL ?? 0,
+    smileAsymR: st._smileAsymR ?? 0,
+  };
   const talkActive = (vis !== 'REST' && (vOpen > 0.03 || vis === 'MBP'));
   if (talkActive) {
-    drawVisemeMouth(ctx, mx, L.mouthY, L.mouthW, vis, vOpen, st.emotionTag || 'neutral', { ink, strokeW: 15.0, tSec });
+    drawVisemeMouth(ctx, mx, L.mouthY, L.mouthW, vis, vOpen, st.emotionTag || 'neutral', mouthOpts);
   } else {
-    drawExpressionMouth(ctx, mx, L.mouthY, L.mouthW, st, { ink, strokeW: 15.0, tSec });
+    drawExpressionMouth(ctx, mx, L.mouthY, L.mouthW, st, mouthOpts);
   }
 
   drawTearsAndSweat(ctx, L, st, ink, tSec);
@@ -667,10 +679,17 @@ export function upgradeActorFace(THREE, actor, opts = {}) {
     st._blinkR = st.eyeStyleR.startsWith('arc_') || st.eyeStyleR === 'squeeze' || st.eyeStyleR === 'closed' ? 0 : bVal;
     st._viseme = optsIn.viseme || 'REST';
     st._visemeOpen = clamp(optsIn.visemeOpen ?? 0.0, 0, 1);
+    // v6.14.0 JALI jaw-lip decoupling + real L/R brow & smile asymmetry!
+    st._jawAction = optsIn.jawAction !== undefined ? clamp(optsIn.jawAction, 0, 1.35) : undefined;
+    st._lipPucker = optsIn.lipPucker !== undefined ? clamp(optsIn.lipPucker, 0, 1.0) : undefined;
+    st._browAsymL = clamp(optsIn.browAsymL ?? optsIn.browL ?? 0, -0.45, 0.45);
+    st._browAsymR = clamp(optsIn.browAsymR ?? optsIn.browR ?? 0, -0.45, 0.45);
+    st._smileAsymL = clamp(optsIn.smileAsymL ?? optsIn.smileL ?? 0, -0.45, 0.45);
+    st._smileAsymR = clamp(optsIn.smileAsymR ?? optsIn.smileR ?? 0, -0.45, 0.45);
 
     const q = (x) => Math.round((x || 0) * 20);
     const animTick = (st.pupilJitter > 0 || st.eyeStyleL === 'spiral_dizzy' || st.tears > 0.8 || st.mouthType === 'scream' || st.mouthType === 'wavy' || st.vein > 0.25) ? Math.floor(tSec * 24) : 0;
-    const key = `${exprName}|${st._viseme}|${q(st._visemeOpen)}|${q(st.gazeX)}|${q(st.gazeY)}|${q(bVal)}|${q(st.sweat)}|${q(st.tears)}|${q(st.blush)}|${animTick}`;
+    const key = `${exprName}|${st._viseme}|${q(st._visemeOpen)}|${q(st.gazeX)}|${q(st.gazeY)}|${q(st.pupilScale)}|${q(st._jawAction)}|${q(st._lipPucker)}|${q(st._browAsymL)}|${q(st._browAsymR)}|${q(st._smileAsymL)}|${q(st._smileAsymR)}|${q(bVal)}|${q(st.sweat)}|${q(st.tears)}|${q(st.blush)}|${animTick}`;
     if (key !== lastKey) {
       lastKey = key;
       drawFaceStateToCanvas(ctx, st, profile, tSec);

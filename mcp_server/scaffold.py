@@ -135,6 +135,38 @@ import {{ updateTexelSnappedShadow, checkSubjectsInSafeZoneNDC, enforceDepthPrec
 import {{ createMultiCamSequencer }} from './vendor/multicam_sequencer.js';
 import {{ createCinemaPostPipeline }} from './vendor/cinema_post.js';
 import {{ createSceneValidator }} from './vendor/scene_validator.js';
+import {{
+  applyNaturalMotionEnhancements,
+  evaluateOrganicMicroLayer,
+  computeMomentumLean,
+  sampleSpringSettled,
+  applySpineTwistChain,
+  applyClavicleLift,
+  applyLookAtLead,
+  solveTerrainFootIK,
+  blendMaskedPoseLayers,
+  evaluateInertializedTransition,
+}} from './vendor/natural_motion_v2.js';
+import {{
+  createSpringBoneChain,
+  createVerletClothMesh,
+  createFollowingPetalsAndWater,
+}} from './vendor/secondary_physics.js';
+import {{
+  createSkinSSSMaterial,
+  createRealisticSilkMaterial,
+  createCarvedSandstoneMaterial,
+}} from './vendor/realistic_materials.js';
+import {{ evaluateActorPipeline }} from './vendor/anim_pipeline.js';
+import {{ sampleHumanizedPose, minimumJerk, evaluateBSplineC2, asymmetricEase, applySuccessiveJointBreak, applyRootVelocityCoupling, blendPoseMinimumJerk }} from './vendor/human_smooth_core.js';
+import {{ SITUATION_PROFILES, resolveSituationProfile, applySituationToPipelineContext }} from './vendor/situation_director.js';
+import {{ evaluateProHandPipeline, solveFingerFABRIK, applyFABRIKToHand, selectGraspForProp }} from './vendor/hand_kinematics_pro.js';
+import {{ createXPBDClothMesh, evaluateJumpArcPose, applyReverseFootRoll, computeBalanceRecovery, evaluateResidualHitReaction, applyCorrectiveMuscleBulge }} from './vendor/biomechanics_pro.js';
+import {{ sampleMicroSaccades, evaluateCoupledBlinkAndNod, computePupilDilation, evaluateJaliJawLip, applyFacialAsymmetry, createDynamicWrinkleMaterial }} from './vendor/face_micro_life.js';
+import {{ evaluateWeatherFSM, evaluateUmbrellaOpenCascade }} from './vendor/fx_fsm.js';
+import {{ solveVIPUmbrellaTarget, checkShieldCoverage9Ray, buildHorseshoeFormation, checkCameraSightlineCorridor }} from './vendor/blocking_solver.js';
+import {{ createPropRoot, attachPropToSocket, applyPropStateAtTime, checkPropContact, checkUprightBowl, checkPropScreenFootprint }} from './vendor/prop_sockets.js';
+import {{ validateCausalDAG, checkObjectCounts, checkCrossCutTeleports }} from './vendor/continuity_guard.js';
 
 const DURATION = {duration_sec};
 
@@ -431,6 +463,38 @@ import {{ updateTexelSnappedShadow, checkSubjectsInSafeZoneNDC, enforceDepthPrec
 import {{ createMultiCamSequencer }} from './vendor/multicam_sequencer.js';
 import {{ createCinemaPostPipeline }} from './vendor/cinema_post.js';
 import {{ createSceneValidator }} from './vendor/scene_validator.js';
+import {{
+  applyNaturalMotionEnhancements,
+  evaluateOrganicMicroLayer,
+  computeMomentumLean,
+  sampleSpringSettled,
+  applySpineTwistChain,
+  applyClavicleLift,
+  applyLookAtLead,
+  solveTerrainFootIK,
+  blendMaskedPoseLayers,
+  evaluateInertializedTransition,
+}} from './vendor/natural_motion_v2.js';
+import {{
+  createSpringBoneChain,
+  createVerletClothMesh,
+  createFollowingPetalsAndWater,
+}} from './vendor/secondary_physics.js';
+import {{
+  createSkinSSSMaterial,
+  createRealisticSilkMaterial,
+  createCarvedSandstoneMaterial,
+}} from './vendor/realistic_materials.js';
+import {{ evaluateActorPipeline }} from './vendor/anim_pipeline.js';
+import {{ sampleHumanizedPose, minimumJerk, evaluateBSplineC2, asymmetricEase, applySuccessiveJointBreak, applyRootVelocityCoupling, blendPoseMinimumJerk }} from './vendor/human_smooth_core.js';
+import {{ SITUATION_PROFILES, resolveSituationProfile, applySituationToPipelineContext }} from './vendor/situation_director.js';
+import {{ evaluateProHandPipeline, solveFingerFABRIK, applyFABRIKToHand, selectGraspForProp }} from './vendor/hand_kinematics_pro.js';
+import {{ createXPBDClothMesh, evaluateJumpArcPose, applyReverseFootRoll, computeBalanceRecovery, evaluateResidualHitReaction, applyCorrectiveMuscleBulge }} from './vendor/biomechanics_pro.js';
+import {{ sampleMicroSaccades, evaluateCoupledBlinkAndNod, computePupilDilation, evaluateJaliJawLip, applyFacialAsymmetry, createDynamicWrinkleMaterial }} from './vendor/face_micro_life.js';
+import {{ evaluateWeatherFSM, evaluateUmbrellaOpenCascade }} from './vendor/fx_fsm.js';
+import {{ solveVIPUmbrellaTarget, checkShieldCoverage9Ray, buildHorseshoeFormation, checkCameraSightlineCorridor }} from './vendor/blocking_solver.js';
+import {{ createPropRoot, attachPropToSocket, applyPropStateAtTime, checkPropContact, checkUprightBowl, checkPropScreenFootprint }} from './vendor/prop_sockets.js';
+import {{ validateCausalDAG, checkObjectCounts, checkCrossCutTeleports }} from './vendor/continuity_guard.js';
 
 const DURATION = {duration_sec};
 

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SERVER = os.path.join(REPO, "mcp_server", "server.py")
@@ -69,11 +70,12 @@ def main():
             "studio_retarget_motion",
             "studio_direct_storyboard",
             "studio_critique_storyboard",
+            "studio_approve_picture_lock",
             "studio_preview_motion",
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "6.9.0"
+        assert init["result"]["serverInfo"]["version"] == "7.0.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -675,7 +677,7 @@ Frame Time: 0.0333333
         out_zip = os.path.join(tmp, "demo_reel.zip")
         pkg_res = rpc(proc, "tools/call", {
             "name": "studio_package_toonforge_zip",
-            "arguments": {"project_dir": proj, "output_zip": out_zip},
+            "arguments": {"project_dir": proj, "output_zip": out_zip, "strict_director": False, "allow_legacy": True},
         }, req_id=14)
         pkg_data = json.loads(pkg_res["result"]["content"][0]["text"])
         assert pkg_data["ok"] is True and pkg_data["bytes"] > 100000
@@ -684,7 +686,7 @@ Frame Time: 0.0333333
         hyb_zip = os.path.join(tmp, "hybrid_reel.zip")
         hyb_pkg = rpc(proc, "tools/call", {
             "name": "studio_package_toonforge_zip",
-            "arguments": {"project_dir": hyb_dir, "output_zip": hyb_zip},
+            "arguments": {"project_dir": hyb_dir, "output_zip": hyb_zip, "strict_director": False, "allow_legacy": True},
         }, req_id=15)
         hyb_pkg_data = json.loads(hyb_pkg["result"]["content"][0]["text"])
         assert hyb_pkg_data["ok"] is True and hyb_pkg_data["files_count"] >= 4, f"Expected bundled hybrid zip, got: {hyb_pkg_data}"
@@ -1052,7 +1054,7 @@ console.log('NODE_UNIT_OK');
             nr = subprocess.run(["node", "--input-type=module", "-e", node_test], cwd=REPO, capture_output=True, text=True)
             assert nr.returncode == 0 and "NODE_UNIT_OK" in nr.stdout, f"Node unit tests failed: {nr.stderr}\n{nr.stdout}"
 
-        # v3.8 Creative Director tools: studio_direct_storyboard + studio_critique_storyboard + [RULE-032] + +Z/squint preview
+        # v3.8 Director tools: studio_direct_storyboard + studio_critique_storyboard + [RULE-032] + +Z/squint preview
         cd_proj = os.path.join(tmp, "cd_test")
         os.makedirs(cd_proj, exist_ok=True)
         dr_res = rpc(proc, "tools/call", {
@@ -1165,7 +1167,7 @@ console.log('NODE_UNIT_OK');
             f.write("\nimport { evaluateCameraRig, applyEvaluatedCamera } from './vendor/camera_rig.js';\nconst _cr = evaluateCameraRig({ move: 'dolly_zoom', tStart: 0, tEnd: 2 }, 0.5); console.log(Boolean(applyEvaluatedCamera), _cr.fov);\n")
         cr_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": cam_rig_dir}}, req_id=98)["result"]["content"][0]["text"])
         assert cr_aud["ok"] is True and not cr_aud["issues"] and not cr_aud["warnings"], f"camera_rig.js must pass audit with 0 issues/warnings: {cr_aud}"
-        cr_pkg = json.loads(rpc(proc, "tools/call", {"name": "studio_package_toonforge_zip", "arguments": {"project_dir": cam_rig_dir, "output_zip": os.path.join(tmp, "cam_rig_ok.zip")}}, req_id=99)["result"]["content"][0]["text"])
+        cr_pkg = json.loads(rpc(proc, "tools/call", {"name": "studio_package_toonforge_zip", "arguments": {"project_dir": cam_rig_dir, "output_zip": os.path.join(tmp, "cam_rig_ok.zip"), "strict_director": False, "allow_legacy": True}}, req_id=99)["result"]["content"][0]["text"])
         assert cr_pkg["ok"] is True, f"Expected camera_rig.js project to package cleanly: {cr_pkg}"
 
         # _analyze_frame_luma catches dark Noir frame even with bright caption bar!
@@ -1500,6 +1502,796 @@ console.log('V690_CAMERA_HUB_OK blurFast=' + blurFast.strength.toFixed(2) + ' sg
             aud_v69 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_spline_dir}}, req_id=109)["result"]["content"][0]["text"])
             assert any("[RULE-059]" in w for w in aud_v69["warnings"]), f"Expected [RULE-059]: {aud_v69}"
             assert any("[RULE-060]" in w for w in aud_v69["warnings"]), f"Expected [RULE-060]: {aud_v69}"
+
+            # --- v6.11.0 All 14 Natural Motion, Secondary Physics & Realistic Material Keywords Tests ---
+            v611_js_test = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import {
+  perlin1D, fbmNoise1D, evaluateOrganicMicroLayer,
+  computeMomentumLean, createSpringDamper, sampleSpringSettled,
+  applySpineTwistChain, applyClavicleLift, applyLookAtLead,
+  solveTerrainFootIK, blendMaskedPoseLayers, evaluateInertializedTransition,
+  applyNaturalMotionEnhancements,
+} from './vendor/natural_motion_v2.js';
+import {
+  createSpringBoneChain, createVerletClothMesh, createFollowingPetalsAndWater,
+} from './vendor/secondary_physics.js';
+import {
+  createSkinSSSMaterial, createRealisticSilkMaterial, createCarvedSandstoneMaterial,
+  buildSilkWeaveMaps, buildCarvedSandstoneMaps,
+} from './vendor/realistic_materials.js';
+
+// #5 Perlin / FBM non-repeating & deterministic
+assert.equal(perlin1D(1.37, 5), perlin1D(1.37, 5));
+assert.notEqual(fbmNoise1D(1.37, 5), fbmNoise1D(1.37 + Math.PI * 2, 5));
+const m1 = evaluateOrganicMicroLayer(2.4, 3, 'calm');
+const m2 = evaluateOrganicMicroLayer(2.4, 3, 'calm');
+assert.deepEqual(m1, m2);
+assert.ok(m1.breath >= 0 && m1.breath <= 1);
+
+// #1 Acceleration Tilt / Momentum Lean (accelerating forward => positive pitch, curving => non-zero roll)
+const accelLean = computeMomentumLean((t) => [0, 0, t * t * 1.5], 1.0);
+assert.ok(accelLean.pitch > 0.05 && accelLean.accelFwd > 0, `Expected forward accel pitch: ${JSON.stringify(accelLean)}`);
+const turnLean = computeMomentumLean((t) => [Math.sin(t * 1.2) * 3, 0, Math.cos(t * 1.2) * 3], 1.0);
+assert.ok(Math.abs(turnLean.roll) > 0.04, `Expected banking roll on curve: ${JSON.stringify(turnLean)}`);
+
+// #2 Spring-Damper overshoot & scrub-safe determinism
+const sp1 = sampleSpringSettled((t) => (t >= 0.5 ? 1.0 : 0.0), 0.72, { freq: 3.0, zeta: 0.45 });
+const sp2 = sampleSpringSettled((t) => (t >= 0.5 ? 1.0 : 0.0), 0.72, { freq: 3.0, zeta: 0.45 });
+assert.equal(sp1.value, sp2.value);
+assert.ok(sp1.value > 0.95 && sp1.value < 1.35, `Expected realistic overshoot: ${sp1.value}`);
+const spLate = sampleSpringSettled((t) => (t >= 0.5 ? 1.0 : 0.0), 2.0, { freq: 3.0, zeta: 0.45 });
+assert.ok(Math.abs(spLate.value - 1.0) < 0.03, `Expected settle near 1.0: ${spLate.value}`);
+const sd = createSpringDamper({ freq: 4.0, zeta: 0.7 });
+assert.ok(Number.isFinite(sd.step(1.0, 1/60)));
+
+// Helper mock rig (supports clavicle restY, head/torso/pelvis/legs/face)
+const makeRig = () => ({
+  root: { position: new THREE.Vector3(0, 0, 0), rotation: new THREE.Euler(0, 0, 0) },
+  pelvis: { position: new THREE.Vector3(0, 0.72, 0), rotation: new THREE.Euler(0, 0, 0) },
+  torsoGrp: { rotation: new THREE.Euler(0, 0, 0), scale: new THREE.Vector3(1, 1, 1) },
+  headPivot: { rotation: new THREE.Euler(0, 0, 0), scale: new THREE.Vector3(1, 1, 1) },
+  armL: { shoulder: { position: new THREE.Vector3(0.24, 0.5, 0), rotation: new THREE.Euler(-1.8, 0, 0.1), userData: {} }, elbow: { rotation: new THREE.Euler(0, 0, 0) } },
+  armR: { shoulder: { position: new THREE.Vector3(-0.24, 0.5, 0), rotation: new THREE.Euler(0, 0, -0.1), userData: {} }, elbow: { rotation: new THREE.Euler(0, 0, 0) } },
+  legL: { hip: { rotation: new THREE.Euler(0, 0, 0) }, knee: { rotation: new THREE.Euler(0, 0, 0) }, ankle: { rotation: new THREE.Euler(0, 0, 0) } },
+  legR: { hip: { rotation: new THREE.Euler(0, 0, 0) }, knee: { rotation: new THREE.Euler(0, 0, 0) }, ankle: { rotation: new THREE.Euler(0, 0, 0) } },
+  face: { gx: 0, gy: 0, setGaze(x, y) { this.gx = x; this.gy = y; } },
+});
+
+// #3 Spine twist chain distributes yaw across pelvis -> torsoGrp -> headPivot
+const r3 = makeRig();
+applySpineTwistChain(r3, { targetYaw: 1.0, additive: false });
+assert.ok(r3.pelvis.rotation.y > 0 && r3.torsoGrp.rotation.y > r3.pelvis.rotation.y && r3.headPivot.rotation.y > r3.pelvis.rotation.y);
+assert.ok(Math.abs((r3.pelvis.rotation.y + r3.torsoGrp.rotation.y + r3.headPivot.rotation.y) - 1.0) < 1e-4);
+
+// #4 Clavicle / Shoulder Lift (rest-safe — calling twice gives exact same Y!)
+const cl1 = applyClavicleLift(r3, { breathPhase: 0.8 });
+const yAfter1 = r3.armL.shoulder.position.y;
+const cl2 = applyClavicleLift(r3, { breathPhase: 0.8 });
+assert.equal(r3.armL.shoulder.position.y, yAfter1, 'Clavicle lift must be idempotent/rest-safe');
+assert.ok(cl1.liftL > cl1.liftR && cl2.liftL > 0.02, 'Raised left arm must lift higher than resting right arm');
+
+// #6 Look-At + Eye/Head Lead
+const r6 = makeRig();
+const look = applyLookAtLead(r6, (t) => [t * 2.0, 1.5, 4.0], 0.5, { blendWeight: 1.0 });
+assert.ok(look.eyeYaw !== 0 || look.headYaw !== 0);
+assert.ok(Math.abs(r6.torsoGrp.rotation.y) < Math.abs(r6.headPivot.rotation.y) + 0.05);
+
+// #7 Foot Locking + Terrain Slope IK (function AND Raycaster!)
+const r7 = makeRig();
+const slopeFn = (x, z) => x * 0.4 + z * 0.2;
+const ikRes = solveTerrainFootIK(THREE, r7, slopeFn, { legL: { footY: 0, footZ: 0.1 }, legR: { footY: 0, footZ: -0.1 } });
+assert.ok(ikRes.pelvisDrop > 0.02 && Math.abs(ikRes.slopeL.pitch) > 0.1, `Expected slope IK adjust: ${JSON.stringify(ikRes)}`);
+const slopePlane = new THREE.Mesh(new THREE.PlaneGeometry(10, 10), new THREE.MeshBasicMaterial());
+slopePlane.rotation.x = -Math.PI * 0.5;
+slopePlane.position.y = -0.12;
+slopePlane.updateMatrixWorld(true);
+const r7b = makeRig();
+const rcRes = solveTerrainFootIK(THREE, r7b, new THREE.Raycaster(), { legL: { footY: 0, footZ: 0 }, legR: { footY: 0, footZ: 0 } }, { meshes: [slopePlane] });
+assert.ok(Math.abs(rcRes.gyBase - (-0.12)) < 0.02, `Expected Raycaster ground hit -0.12, got ${rcRes.gyBase}`);
+
+// #8 Animation Layering & Masks
+const baseP = { pelvisY: 0.72, torsoPitch: 0.05, headYaw: 0, armL: { shoulderX: 0.3 }, armR: { shoulderX: -0.3 }, legL: { hipX: 0.4 }, legR: { hipX: -0.4 } };
+const upP = { torsoPitch: 0.2, headYaw: 0.5, armL: { shoulderX: -1.4 }, legL: { hipX: 0.0 } };
+const layered = blendMaskedPoseLayers(baseP, upP, { masks: { armL: 1.0, head: 1.0, torso: 0.5, legs: 0.0 }, microLayer: m1, microWeight: 0.2 });
+assert.equal(layered.legL.hipX, 0.4, 'Legs must remain locked to locomotion base mask');
+assert.ok(layered.armL.shoulderX < -1.3, 'Left arm must follow upper gesture mask');
+
+// #9 C1 Inertialization / Dead-Blend (zero jump across switchT!)
+const fA = (t) => ({ pelvisY: 0.72, torsoPitch: 0.1 * t, armL: { shoulderX: 0.4 * t }, armR: { shoulderX: 0 }, legL: { hipX: 0 }, legR: { hipX: 0 } });
+const fB = (t) => ({ pelvisY: 0.68, torsoPitch: 0.4, armL: { shoulderX: -1.2 }, armR: { shoulderX: 0 }, legL: { hipX: 0 }, legR: { hipX: 0 } });
+const preI = evaluateInertializedTransition(fA, fB, 0.999, 1.0, 0.14);
+const postI = evaluateInertializedTransition(fA, fB, 1.001, 1.0, 0.14);
+const endI = evaluateInertializedTransition(fA, fB, 2.2, 1.0, 0.14);
+assert.ok(Math.abs(postI.armL.shoulderX - preI.armL.shoulderX) < 0.02, `Expected C1 smooth inertialization across switchT: ${preI.armL.shoulderX} -> ${postI.armL.shoulderX}`);
+assert.ok(Math.abs(endI.armL.shoulderX - (-1.2)) < 0.02, `Expected inertialization to settle on target: ${endI.armL.shoulderX}`);
+
+// #10 Spring Bones deterministic overshoot
+const boneA = new THREE.Object3D(), boneB = new THREE.Object3D();
+const sb = createSpringBoneChain(THREE, [boneA, boneB], { evalAnchorVelFn: (t) => [t > 0.5 ? 2.5 : 0, 0, 0] });
+const out1 = sb.update(1.1);
+const out2 = sb.update(1.1);
+assert.deepEqual(out1, out2, 'Spring bones must be 100% deterministic/scrub-safe');
+assert.ok(Math.abs(boneB.rotation.z) > 0.01 && Number.isFinite(boneA.rotation.x));
+
+// #11 Verlet Cloth + Petals/Water Follow (zero NaN, pinned top, dynamic displacement!)
+const cloth = createVerletClothMesh(THREE, { width: 0.6, height: 0.9, cols: 6, rows: 8, pinMode: 'top' });
+const pTop0 = cloth.mesh.geometry.attributes.position.getY(0);
+cloth.update(1.6, [1.8, 0, -0.5]);
+const posAttr = cloth.mesh.geometry.attributes.position;
+assert.equal(posAttr.getY(0), pTop0, 'Top pinned cloth vertex must stay anchored');
+let maxDisp = 0;
+for (let i = 0; i < posAttr.count; i++) {
+  assert.ok(Number.isFinite(posAttr.getX(i)) && Number.isFinite(posAttr.getY(i)) && Number.isFinite(posAttr.getZ(i)));
+  maxDisp = Math.max(maxDisp, Math.abs(posAttr.getZ(i)));
+}
+assert.ok(maxDisp > 0.05, `Expected cloth wind/wake drape displacement, got ${maxDisp}`);
+const pw = createFollowingPetalsAndWater(THREE, { petalCount: 16, rippleCount: 4 });
+pw.update(1.2, (t) => [t * 1.2, 0, t * 0.4]);
+assert.equal(pw.petals.count, 16);
+assert.equal(pw.ripples.length, 4);
+
+// #12 SSS Skin, #13 Anisotropic Silk, #14 Carved Sandstone materials
+const skinMat = createSkinSSSMaterial(THREE, { color: '#f2c7ae', sssColor: '#ff5a3c' });
+assert.equal(skinMat.userData.__materialKind, 'sss_skin');
+assert.ok(typeof skinMat.onBeforeCompile === 'function');
+const silkMaps = buildSilkWeaveMaps(THREE, { size: 32 });
+assert.equal(silkMaps.heightField.length, 32 * 32);
+const silkMat = createRealisticSilkMaterial(THREE, { color: '#9e1f4d', size: 32 });
+assert.equal(silkMat.userData.__materialKind, 'realistic_silk');
+assert.ok(silkMat.sheen > 0.5);
+const sandMaps = buildCarvedSandstoneMaps(THREE, { size: 32 });
+assert.equal(sandMaps.aoField.length, 32 * 32);
+const sandMat = createCarvedSandstoneMaterial(THREE, { size: 32 });
+assert.equal(sandMat.userData.__materialKind, 'carved_sandstone');
+assert.ok(sandMat.roughness >= 0.84 && sandMat.metalness === 0.0);
+
+// Wrapper smoke check
+const rW = makeRig();
+const enh = applyNaturalMotionEnhancements(THREE, rW, 1.5, { evalPosFn: (t) => [0, 0, t * 1.2], lookTarget: [2, 1.5, 4], groundYFn: () => 0, secondaryChains: [sb] });
+assert.ok(enh.micro && enh.lean && enh.clavicle && enh.look && enh.footIK);
+console.log('V6110_ALL_14_KEYWORDS_OK maxClothDisp=' + maxDisp.toFixed(3));
+"""
+            res_v611 = subprocess.run(["node", "--input-type=module", "-e", v611_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_v611.returncode == 0 and "V6110_ALL_14_KEYWORDS_OK" in res_v611.stdout, f"v6.11.0 14-keyword JS test failed: {res_v611.stderr} {res_v611.stdout}"
+
+            # v6.11.0 static audit checks for [RULE-061..064] + [CD-40]
+            bad_v611 = os.path.join(tmp, "bad_v611")
+            os.makedirs(bad_v611, exist_ok=True)
+            with open(os.path.join(bad_v611, "index.html"), "w") as f:
+                f.write('<meta name="duration" content="12.0"/><script type="module" src="./app.js"></script>')
+            with open(os.path.join(bad_v611, "app.js"), "w") as f:
+                f.write(
+                    "import { createToon3DCharacter } from './vendor/char3d_rig.js';\n"
+                    "hero.shoulder.rotation.x = Math.sin(t * 4.0);\n"
+                    "const prop = 'silk saree pallu on carved sandstone temple wall with petals';\n"
+                    "hero.walk();\n"
+                )
+            aud_v611 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_v611}}, req_id=110)["result"]["content"][0]["text"])
+            for rtag in ("[RULE-061]", "[RULE-062]", "[RULE-063]", "[RULE-064]"):
+                assert any(rtag in w for w in aud_v611["warnings"]), f"Expected {rtag} in {aud_v611['warnings']}"
+
+            cq_v611 = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_critique_storyboard",
+                "arguments": {"blueprint": {
+                    "title": "Silk Temple Walk",
+                    "duration_sec": 12.0,
+                    "shots": [
+                        {"id": "s1", "shot_type": "ws", "location_id": "t", "t_start": 0.0, "t_end": 2.0, "camera_move": "push_in", "motivated_by": "follow walk", "action": "hero walks in silk saree across carved sandstone with petals"},
+                    ],
+                }},
+            }, req_id=111)["result"]["content"][0]["text"])
+            assert any("[CD-40]" in w for w in cq_v611["warnings"]), f"Expected [CD-40] in {cq_v611['warnings']}"
+
+            # --- v6.12.0 Unified 5-Stage Pipeline + All 22 New Hand/Biomechanics/Face Micro-Life Tests ---
+            v612_js_test = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import {
+  OPPOSITION_TYPES, FEIX_GRASP_TAXONOMY, selectGraspForProp,
+  computeGravityRelaxedHand, solveTendonCoupling, evaluateFingerArcPath,
+  sampleCascadeFingerPose, computePalmarArchCup, applyForearmTwist,
+  computeHandDragOffset, solveFingerFABRIK, evaluateProHandPipeline,
+} from './vendor/hand_kinematics_pro.js';
+import {
+  computeReverseFootRoll, applyReverseFootRoll, computeBalanceRecovery,
+  evaluateResidualHitReaction, evaluateJumpArcPose, applyCorrectiveMuscleBulge,
+  createXPBDClothMesh,
+} from './vendor/biomechanics_pro.js';
+import {
+  sampleMicroSaccades, evaluateCoupledBlinkAndNod, computePupilDilation,
+  evaluateJaliJawLip, applyFacialAsymmetry, createDynamicWrinkleMaterial,
+} from './vendor/face_micro_life.js';
+import { DEFAULT_STUDIO_PIPELINE, evaluateActorPipeline } from './vendor/anim_pipeline.js';
+import { buildArticulatedHand } from './vendor/hand_rig.js';
+
+// Hand/Finger 10 keywords
+assert.ok(OPPOSITION_TYPES.pad_to_pad && OPPOSITION_TYPES.palm_to_pad && OPPOSITION_TYPES.lateral_side);
+assert.equal(selectGraspForProp({ shape: 'card' }).name, 'lateral_key');
+assert.equal(selectGraspForProp({ shape: 'sphere', width: 0.12, height: 0.12, depth: 0.12 }).name, 'sphere_power');
+const gr = computeGravityRelaxedHand(1.2, { wristPitch: -0.4, armSpeed: 0.5 });
+assert.ok(gr.curlP > gr.curlI, 'Relaxed staircase curl: pinky > index');
+const tc = solveTendonCoupling(0.7, 0.0);
+assert.ok(tc.pipX < tc.mcpX && tc.dipX < -0.5);
+const arcM = evaluateFingerArcPath(0.0, 1.0, 0.5, 0.2);
+assert.ok(Number.isFinite(arcM) && arcM >= 0 && arcM <= 1);
+const casStart = sampleCascadeFingerPose({ curlP: 0, curlM: 0, curlI: 0 }, { curlP: 1, curlM: 1, curlI: 1 }, 1.06, 1.0, { duration: 0.24, staggerSec: 0.05 });
+assert.ok(casStart.curlP > casStart.curlM && casStart.curlM > casStart.curlI, 'Temporal cascade: pinky leads -> middle -> index');
+assert.ok(computePalmarArchCup(gr, 0.5) > gr.cup);
+const fabPts = solveFingerFABRIK(THREE, [[0,0,0], [0,-0.04,0], [0,-0.07,0], [0,-0.09,0]], [0.05, -0.05, 0.02], { surfaceNormal: [0,0,1], padOffset: 0.005 });
+assert.ok(fabPts[3].distanceTo(new THREE.Vector3(0.05, -0.05, 0.025)) < 0.015, 'FABRIK tip must converge to target');
+const hand = buildArticulatedHand(THREE, { side: 1 });
+const arm = { shoulder: { rotation: new THREE.Euler(-0.8, 0, 0), position: new THREE.Vector3(0.24, 0.5, 0), userData: {} }, elbow: { rotation: new THREE.Euler(-0.6, 0, 0), scale: new THREE.Vector3(1,1,1) } };
+applyForearmTwist(arm, hand, 0.9);
+assert.ok(Math.abs(arm.elbow.rotation.y) > 0.3 && Math.abs(hand.wrist.rotation.y) > 0.2);
+assert.ok(Number.isFinite(computeHandDragOffset((t) => Math.sin(t * 4), 1.2).dragX));
+assert.ok(evaluateProHandPipeline(hand, arm, 0.5, { presetName: 'fist' }));
+
+// Biomechanics 6 keywords
+const rfHeel = computeReverseFootRoll(-0.25);
+const rfToe = computeReverseFootRoll(0.65);
+assert.ok(rfHeel.heelLift < 0 && rfToe.toeBend > 0.2 && rfToe.ballPivot > 0.3);
+const balFast = computeBalanceRecovery((t) => [t * 2.5, 0, 0], 1.0);
+assert.equal(balFast.strategy, 'stepping_recovery');
+const hitRx = evaluateResidualHitReaction(1.08, { t: 1.0, strength: 1.0, dirZ: -1 });
+assert.ok(hitRx.active && hitRx.kpScale < 1.0 && Math.abs(hitRx.torsoPitch) > 0.05);
+assert.equal(evaluateJumpArcPose(0.2, { startY: 0.5, landY: 0 }).phase, 'anticipation');
+const xpbd = createXPBDClothMesh(THREE, { cols: 6, rows: 8 });
+const xr = xpbd.update(0.9, [1.2, 0, -0.4]);
+assert.ok(xr.mesh.geometry.attributes.aTension.count === 48);
+
+// Face micro-life 6 keywords
+const sac = sampleMicroSaccades(1.3, 0.8, 1);
+assert.ok(sac.freqHz > 2.0 && Number.isFinite(sac.dx));
+const cb = evaluateCoupledBlinkAndNod(2.0, { gazeShiftTimes: [2.0], arousal: 0.5 });
+assert.ok(cb.coupled && cb.blink > 0.8 && cb.headDipPitch > 0);
+assert.ok(computePupilDilation(1.0, { arousal: 1.0, ambientLight: 0.1 }) > computePupilDilation(1.0, { arousal: 0.0, ambientLight: 0.9 }));
+const jali = evaluateJaliJawLip('M', 0.8, 'neutral', 0.5);
+assert.ok(jali.lipPucker > 0.8 && jali.jawAction < 0.35, 'JALI decouples closed M lips from jaw!');
+const asym = applyFacialAsymmetry({ brow: 1.0, smile: 1.0 }, 2, 0.5, 0.08);
+assert.notEqual(asym.browL, asym.browR);
+const wm = createDynamicWrinkleMaterial(THREE, new THREE.MeshStandardMaterial({ color: '#eec5aa' }), { tension: 0.6 });
+assert.equal(wm.userData.__materialKind, 'dynamic_wrinkle');
+
+// Unified 5-stage pipeline ordering & full execution check (v6.14.0 adds Stage 1 Situation Director!)
+const stages = DEFAULT_STUDIO_PIPELINE.listStages();
+assert.equal(stages.length, 5);
+assert.ok(stages[0].priority < stages[1].priority && stages[1].priority < stages[2].priority && stages[2].priority < stages[3].priority && stages[3].priority < stages[4].priority);
+const actor = {
+  root: { position: new THREE.Vector3(), rotation: new THREE.Euler() },
+  pelvis: { position: new THREE.Vector3(0, 0.72, 0), rotation: new THREE.Euler() },
+  torsoGrp: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) },
+  headPivot: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) },
+  armL: arm, armR: { shoulder: { rotation: new THREE.Euler(), position: new THREE.Vector3(-0.24, 0.5, 0), userData: {} }, elbow: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) } },
+  legL: { hip: { rotation: new THREE.Euler() }, knee: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) }, ankle: { rotation: new THREE.Euler() } },
+  legR: { hip: { rotation: new THREE.Euler() }, knee: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) }, ankle: { rotation: new THREE.Euler() } },
+  hands: { L: hand, R: null },
+};
+const rep = evaluateActorPipeline(THREE, actor, 1.2, { evalPosFn: (t) => [t, 0, 0], legL: { ankleX: 0.4 }, hitEvent: { t: 1.1, strength: 0.8 }, groundYFn: () => 0 });
+assert.ok(rep.footRollL && rep.balance && rep.handL && rep.residualHit && rep.muscleBulge && rep.faceMicro);
+applyCorrectiveMuscleBulge(actor);
+console.log('V6120_ALL_22_KEYWORDS_OK stages=' + stages.length + ' xpbdCons=' + xpbd.constraintCount);
+"""
+            res_v612 = subprocess.run(["node", "--input-type=module", "-e", v612_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_v612.returncode == 0 and "V6120_ALL_22_KEYWORDS_OK" in res_v612.stdout, f"v6.12.0 22-keyword JS test failed: {res_v612.stderr} {res_v612.stdout}"
+
+            # v6.12.0 static audit checks for [RULE-065..067] + [CD-41]
+            bad_v612 = os.path.join(tmp, "bad_v612")
+            os.makedirs(bad_v612, exist_ok=True)
+            with open(os.path.join(bad_v612, "index.html"), "w") as f:
+                f.write('<meta name="duration" content="12.0"/><script type="module" src="./app.js"></script>')
+            with open(os.path.join(bad_v612, "app.js"), "w") as f:
+                f.write("import { createToon3DCharacter } from './vendor/char3d_rig.js';\nconst dropBounce = 0.5;\n")
+            aud_v612 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_v612}}, req_id=112)["result"]["content"][0]["text"])
+            for rtag in ("[RULE-065]", "[RULE-066]", "[RULE-067]"):
+                assert any(rtag in w for w in aud_v612["warnings"]), f"Expected {rtag} in {aud_v612['warnings']}"
+            cq_v612 = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_critique_storyboard",
+                "arguments": {"blueprint": {
+                    "title": "Jump & Grab",
+                    "duration_sec": 12.0,
+                    "shots": [
+                        {"id": "s1", "shot_type": "cu", "location_id": "t", "t_start": 0.0, "t_end": 2.0, "camera_move": "push_in", "motivated_by": "follow jump", "action": "hero jumps and grabs hand"},
+                    ],
+                }},
+            }, req_id=113)["result"]["content"][0]["text"])
+            assert any("[CD-41]" in w for w in cq_v612["warnings"]), f"Expected [CD-41] in {cq_v612['warnings']}"
+
+            # --- v6.13.0 Anti-Robot Human Smoothness Core & Gait/Ankle/Drag Regression Tests ---
+            v613_js_test = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import {
+  minimumJerk, minimumJerkVelocity, asymmetricEase, evaluateBSplineC2,
+  applySuccessiveJointBreak, applyRootVelocityCoupling, blendPoseMinimumJerk,
+} from './vendor/human_smooth_core.js';
+import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './vendor/char3d_anim.js';
+import { buildArticulatedHand } from './vendor/hand_rig.js';
+
+// #37 Flash & Hogan minimum-jerk boundary + bell-shaped peak=1.875
+assert.equal(minimumJerk(0), 0);
+assert.equal(minimumJerk(1), 1);
+assert.equal(minimumJerkVelocity(0), 0);
+assert.equal(minimumJerkVelocity(1), 0);
+assert.ok(Math.abs(minimumJerkVelocity(0.5) - 1.875) < 1e-6);
+
+// #41 Asymmetric ease strictly bounded [0,1]
+assert.ok(asymmetricEase(0.3, 0.32) > 0.35 && asymmetricEase(1.0) === 1.0);
+
+// #40 C2 Cubic B-spline passes smoothly
+const bp = evaluateBSplineC2([[0,0,0],[1,2,0],[3,1,0],[4,0,0]], 0.5);
+assert.ok(bp.length === 3 && bp.every(Number.isFinite));
+
+// C2 gait regression: hip/knee max accel must drop WAY below old 138.7/207.7 rad/s^2 snap + humanizer drops >=20% more!
+import { sampleHumanizedPose } from './vendor/human_smooth_core.js';
+const dt = 1 / 60;
+const gs = Array.from({ length: 181 }, (_, i) => evaluateGait(i * dt, { dist: i * dt * 1.15, speed: 1.15 }));
+const hs = Array.from({ length: 181 }, (_, i) => sampleHumanizedPose((t) => evaluateGait(t, { dist: t * 1.15, speed: 1.15 }), i * dt));
+const peakA = (arr, limb, joint) => {
+  let mx = 0;
+  for (let i = 2; i < arr.length; i++) mx = Math.max(mx, Math.abs((arr[i][limb][joint] - 2 * arr[i - 1][limb][joint] + arr[i - 2][limb][joint]) / (dt * dt)));
+  return mx;
+};
+const maxHipA = peakA(gs, 'legL', 'hipX'), maxKneeA = peakA(gs, 'legL', 'kneeX');
+const humHipA = peakA(hs, 'legL', 'hipX'), humKneeA = peakA(hs, 'legL', 'kneeX');
+assert.ok(maxHipA < 95 && maxKneeA < 140, `Gait accel spikes too high! hip=${maxHipA.toFixed(1)} knee=${maxKneeA.toFixed(1)}`);
+assert.ok(humHipA < maxHipA * 0.80 && humKneeA < maxKneeA * 0.80, `Humanizer must smooth >=20%! raw=${maxHipA.toFixed(1)}/${maxKneeA.toFixed(1)} hum=${humHipA.toFixed(1)}/${humKneeA.toFixed(1)}`);
+
+// #38 & #39 Critically-damped smoother slashes step-pose snap dramatically!
+const stepPose = (t) => (t >= 0.5 ? { ...POSE_LIBRARY.point, tSec: t } : { ...POSE_LIBRARY.idle, tSec: t });
+const rawJump = Math.abs(stepPose(0.501).armR.shoulderX - stepPose(0.499).armR.shoulderX);
+const smBefore = sampleHumanizedPose(stepPose, 0.499);
+const smAfter = sampleHumanizedPose(stepPose, 0.501);
+const smJump = Math.abs(smAfter.armR.shoulderX - smBefore.armR.shoulderX);
+assert.ok(smJump < rawJump * 0.05, `Expected >=95% snap reduction: raw=${rawJump.toFixed(3)} sm=${smJump.toFixed(3)}`);
+
+// Ankle double-add bug fixed!
+const mock = {
+  root: { position: new THREE.Vector3(), rotation: new THREE.Euler() },
+  pelvis: { position: new THREE.Vector3(0,0.72,0), rotation: new THREE.Euler() },
+  torsoGrp: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) },
+  headPivot: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) },
+  armL: { shoulder: { position: new THREE.Vector3(0.24,0.5,0), rotation: new THREE.Euler(), userData: {} }, elbow: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) } },
+  armR: { shoulder: { position: new THREE.Vector3(-0.24,0.5,0), rotation: new THREE.Euler(), userData: {} }, elbow: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) } },
+  legL: { hip: { rotation: new THREE.Euler() }, knee: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) }, ankle: { rotation: new THREE.Euler() } },
+  legR: { hip: { rotation: new THREE.Euler() }, knee: { rotation: new THREE.Euler(), scale: new THREE.Vector3(1,1,1) }, ankle: { rotation: new THREE.Euler() } },
+  hands: { L: buildArticulatedHand(THREE, { side: 1 }), R: buildArticulatedHand(THREE, { side: -1 }) },
+};
+applyCharacterMotion(mock, { ...POSE_LIBRARY.idle, legL: { hipX: 0, kneeX: 0, ankleX: 0.3 }, tSec: 0.5 });
+assert.ok(Math.abs(mock.legL.ankle.rotation.x) <= 0.30, `Ankle double-add still present! got ${mock.legL.ankle.rotation.x}`);
+assert.ok(Number.isFinite(applyRootVelocityCoupling(POSE_LIBRARY.idle, (t) => [t * 2, 0, 0], 1.0).torsoRoll));
+assert.ok(Number.isFinite(blendPoseMinimumJerk(POSE_LIBRARY.idle, POSE_LIBRARY.wave, 0.5).armL.shoulderX));
+console.log(`V6130_ANTI_ROBOT_OK hipA=${maxHipA.toFixed(1)} kneeA=${maxKneeA.toFixed(1)} ankleX=${mock.legL.ankle.rotation.x.toFixed(3)} snapDrop=${((1-smJump/rawJump)*100).toFixed(1)}%`);
+"""
+            res_v613 = subprocess.run(["node", "--input-type=module", "-e", v613_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_v613.returncode == 0 and "V6130_ANTI_ROBOT_OK" in res_v613.stdout, f"v6.13.0 anti-robot JS test failed: {res_v613.stderr} {res_v613.stdout}"
+            print(res_v613.stdout.strip())
+            # [RULE-068] + [RULE-069] static check
+            aud_v613 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_v612}}, req_id=114)["result"]["content"][0]["text"])
+            assert any("[RULE-068]" in w for w in aud_v613["warnings"]), f"Expected [RULE-068] in {aud_v613['warnings']}"
+            assert any("[RULE-069]" in w for w in aud_v613["warnings"]), f"Expected [RULE-069] in {aud_v613['warnings']}"
+
+            # --- v6.14.0 Situation Director + Real Rig Bones + FABRIK Hand Apply + Live Face JALI/Asymmetry ---
+            v614_js_test = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { SITUATION_PROFILES, SITUATION_NAMES, resolveSituationProfile, applySituationToPipelineContext } from './vendor/situation_director.js';
+import { DEFAULT_STUDIO_PIPELINE, evaluateActorPipeline } from './vendor/anim_pipeline.js';
+import { applyFABRIKToHand } from './vendor/hand_kinematics_pro.js';
+import { buildArticulatedHand, upgradeActorHands } from './vendor/hand_rig.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { applySpineTwistChain, applyClavicleLift } from './vendor/natural_motion_v2.js';
+import { applyReverseFootRoll } from './vendor/biomechanics_pro.js';
+import { drawExpressionMouth, drawVisemeMouth } from './vendor/mouth_pack.js';
+import { drawFaceStateToCanvas, EXPRESSION_PRESETS } from './vendor/face_pack_v2.js';
+import { applyCharacterMotion, POSE_LIBRARY } from './vendor/char3d_anim.js';
+
+// Mock minimal 2D canvas context capturing draw calls so we verify REAL pixel/path differences!
+function makeMockCtx() {
+  const ops = [];
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  const ctx = {
+    ops,
+    save: noop, restore: noop, beginPath: noop, closePath: noop, clip: noop,
+    clearRect: (...a) => ops.push(['clear', ...a]),
+    fillRect: (...a) => ops.push(['fillRect', ...a]),
+    roundRect: (...a) => ops.push(['roundRect', ...a]),
+    fill: noop, stroke: noop,
+    translate: (...a) => ops.push(['tr', ...a]),
+    rotate: (...a) => ops.push(['rot', ...a]),
+    scale: (...a) => ops.push(['scl', ...a]),
+    moveTo: (...a) => ops.push(['M', ...a]),
+    lineTo: (...a) => ops.push(['L', ...a]),
+    quadraticCurveTo: (...a) => ops.push(['Q', ...a]),
+    bezierCurveTo: (...a) => ops.push(['B', ...a]),
+    arc: (...a) => ops.push(['arc', ...a]),
+    ellipse: (...a) => ops.push(['ell', ...a]),
+    createRadialGradient: () => grad,
+    createLinearGradient: () => grad,
+    fillText: noop,
+  };
+  return ctx;
+}
+globalThis.document = {
+  createElement: () => ({ width: 512, height: 512, getContext: () => makeMockCtx() }),
+};
+
+// 1. Situation Director has 13 profiles (incl. deadpan_stoic) & drives pipeline Stage 1 automatically
+assert.equal(SITUATION_NAMES.length, 13);
+assert.equal(resolveSituationProfile({ expr: 'deadpan' }).id, 'deadpan_stoic');
+assert.equal(resolveSituationProfile({ expr: 'terror_scream' }).id, 'shock_panic');
+assert.equal(resolveSituationProfile({ speed: 1.8 }).id, 'urgent_sprint');
+assert.equal(resolveSituationProfile({ expr: 'sad' }).id, 'sad_slump');
+const merged = applySituationToPipelineContext({ expr: 'angry' });
+assert.equal(merged.situation, 'angry_confront');
+assert.equal(merged.handPreset, 'fist');
+assert.ok(merged.asymmetryFactor >= 0.12 && merged.clothWindMul > 1.0);
+const stNames = DEFAULT_STUDIO_PIPELINE.listStages().map((s) => s.name);
+assert.ok(stNames[0] === 'stage1_situation_director' && stNames.length === 5, `Unexpected stages: ${stNames}`);
+
+// 2. Real char3d_rig.js anatomy bones (lowerSpine, chest, clavicleL/R, legL/R ball & toe)
+const hero = createToon3DCharacter({ scale: 1.0 });
+assert.ok(hero.lowerSpine && hero.chest && hero.clavicleL && hero.clavicleR, 'Missing spine/clavicle bones');
+assert.ok(hero.legL.ball && hero.legL.toe && hero.legR.ball && hero.legR.toe, 'Missing split ball/toe bones');
+hero.armL.shoulder.rotation.x = -1.6;
+const cl = applyClavicleLift(hero, { breathPhase: 0.7 });
+assert.ok(hero.clavicleL.rotation.z > 0.05 && cl.liftL > 0.02, 'clavicleL pivot did not lift!');
+const spChain = applySpineTwistChain(hero, { targetYaw: 0.8, additive: false });
+assert.ok(spChain.length >= 4 && Math.abs(hero.lowerSpine.rotation.y) > 0.05 && Math.abs(hero.chest.rotation.y) > 0.05, 'Multi-segment spine twist failed!');
+const rf = applyReverseFootRoll(hero.legL, 0.62);
+assert.ok(hero.legL.ball.rotation.x < -0.1 && hero.legL.toe.rotation.x < -0.1, 'Split ball/toe did not counter-flex during push-off!');
+
+// Verify applyCharacterMotion resets lowerSpine/chest/clavicles/ball/toe cleanly (zero drift across scrubs!)
+applyCharacterMotion(hero, { ...POSE_LIBRARY.idle, tSec: 0.5, expr: 'happy' });
+assert.ok(Number.isFinite(hero.chest.rotation.y) && Math.abs(hero.chest.rotation.y) < 0.05);
+
+// 3. applyFABRIKToHand moves REAL mcp/pip/dip rotations to touch targetWorldPos!
+upgradeActorHands(THREE, hero);
+const hR = hero.hands.R;
+hero.root.updateMatrixWorld(true);
+const idxMcpWp = new THREE.Vector3();
+hR.index.mcp.getWorldPosition(idxMcpWp);
+const fabTarget = idxMcpWp.clone().add(new THREE.Vector3(0.0, -0.045, 0.055));
+const fabRes = applyFABRIKToHand(THREE, hR, 'index', fabTarget, { iters: 10 });
+assert.ok(fabRes && fabRes.tipError < 0.022, `FABRIK tipError too large: ${fabRes?.tipError}`);
+assert.ok(hR.index.mcp.rotation.x < -0.2, 'FABRIK did not actually rotate index.mcp!');
+
+// 4. mouth_pack.js + face_pack_v2.js physically change drawn canvas paths for jawAction, lipPucker, browAsym, smileAsym!
+const cBase = makeMockCtx(), cPuck = makeMockCtx(), cJaw = makeMockCtx();
+drawVisemeMouth(cBase, 256, 350, 96, 'AA', 0.8, 'neutral', {});
+drawVisemeMouth(cPuck, 256, 350, 96, 'AA', 0.8, 'neutral', { lipPucker: 0.9 });
+drawVisemeMouth(cJaw,  256, 350, 96, 'AA', 0.8, 'neutral', { jawAction: 1.25 });
+assert.notEqual(JSON.stringify(cBase.ops), JSON.stringify(cPuck.ops), 'lipPucker had zero draw effect!');
+assert.notEqual(JSON.stringify(cBase.ops), JSON.stringify(cJaw.ops), 'jawAction had zero draw effect!');
+
+const fSym = makeMockCtx(), fAsym = makeMockCtx();
+drawFaceStateToCanvas(fSym, { ...EXPRESSION_PRESETS.happy, _blinkL: 0, _blinkR: 0, _browAsymL: 0, _browAsymR: 0, _smileAsymL: 0, _smileAsymR: 0 }, {}, 0);
+drawFaceStateToCanvas(fAsym, { ...EXPRESSION_PRESETS.happy, _blinkL: 0, _blinkR: 0, _browAsymL: 0.25, _browAsymR: -0.20, _smileAsymL: 0.15, _smileAsymR: -0.15 }, {}, 0);
+assert.notEqual(JSON.stringify(fSym.ops), JSON.stringify(fAsym.ops), 'Facial asymmetry had zero draw effect!');
+
+// 5. Pipeline Stage 1 auto-routes hand/pupil/asymmetry inside evaluateActorPipeline
+const pRep = evaluateActorPipeline(THREE, hero, 1.0, { expr: 'terror_scream', viseme: 'O', visemeOpen: 0.8 });
+assert.equal(pRep.situation.id, 'shock_panic');
+assert.ok(pRep.faceMicro.jali.lipPucker > 0.5 && pRep.faceMicro.asym.asymmetryRatio !== 1.0);
+console.log(`V6140_ALL_REAL_OK sits=${SITUATION_NAMES.length} stages=${stNames.length} fabErr=${fabRes.tipError.toFixed(4)}m ballX=${hero.legL.ball.rotation.x.toFixed(3)} toeX=${hero.legL.toe.rotation.x.toFixed(3)} clavZ=${hero.clavicleL.rotation.z.toFixed(3)}`);
+"""
+            res_v614 = subprocess.run(["node", "--input-type=module", "-e", v614_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_v614.returncode == 0 and "V6140_ALL_REAL_OK" in res_v614.stdout, f"v6.14.0 test failed: {res_v614.stderr} {res_v614.stdout}"
+            print(res_v614.stdout.strip())
+
+            # --- v6.15.0 Hero-Grade Cast Parity Upgrade (suit_coat + lifted hair + Hero-Grade NPC + [RULE-070]) ---
+            v615_js_test = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { createHeroFamilyNPC } from './vendor/hero_npc.js';
+
+function makeMockCtx() {
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  return {
+    save: noop, restore: noop, beginPath: noop, closePath: noop, clip: noop,
+    clearRect: noop, fillRect: noop, roundRect: noop, fill: noop, stroke: noop,
+    translate: noop, rotate: noop, scale: noop, moveTo: noop, lineTo: noop,
+    quadraticCurveTo: noop, bezierCurveTo: noop, arc: noop, ellipse: noop,
+    drawImage: noop, fillText: noop,
+    createRadialGradient: () => grad, createLinearGradient: () => grad,
+  };
+}
+globalThis.document = {
+  createElement: () => ({ width: 512, height: 512, getContext: () => makeMockCtx() }),
+};
+
+// 1. char3d_rig suit_coat + lifted parted_short/slick_back hair
+const butler = createToon3DCharacter({ outfit: 'suit_coat', hairStyle: 'parted_short', glasses: true, scale: 1.0 });
+assert.ok(butler.lowerSpine && butler.chest && butler.clavicleL && butler.legL.ball && butler.legL.toe);
+
+// 2. Hero-Grade createHeroFamilyNPC matches Purple Hero v2 anatomy, 4-finger hands & face_pack_v2!
+const guard = createHeroFamilyNPC(THREE, {
+  outfit: 'suit_coat', shirt: '#7c8696', tieColor: '#7d202f', hairStyle: 'slick_back', glasses: true, expr: 'determined', seed: 4,
+});
+assert.equal(guard.isHeroGradeNPC, true);
+assert.ok(guard.lowerSpine && guard.chest && guard.clavicleL && guard.clavicleR, 'NPC missing spine/clavicles');
+assert.ok(guard.legL.ball && guard.legL.toe && guard.legR.ball && guard.legR.toe, 'NPC missing split ball/toe');
+assert.ok(guard.hands?.L?.index?.pip && guard.hands?.R?.thumb?.cmc, 'NPC missing real 4-finger hands!');
+guard.update(1.0, { mode: 'run', speed: 1.5, dist: 1.5, expr: 'determined', situation: 'urgent_sprint' });
+assert.ok(Number.isFinite(guard.legL.knee.rotation.x) && guard.legL.knee.rotation.x > 0.01, 'NPC gait IK did not bend knee!');
+guard.update(3.48 - 4 * 0.73, { mode: 'idle', expr: 'neutral' });
+console.log('V6150_HERO_NPC_PARITY_OK');
+"""
+            res_v615 = subprocess.run(["node", "--input-type=module", "-e", v615_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_v615.returncode == 0 and "V6150_HERO_NPC_PARITY_OK" in res_v615.stdout, f"v6.15.0 NPC parity test failed: {res_v615.stderr} {res_v615.stdout}"
+            print(res_v615.stdout.strip())
+
+            bad_npc = os.path.join(tmp, "bad_npc_v615")
+            os.makedirs(bad_npc, exist_ok=True)
+            with open(os.path.join(bad_npc, "index.html"), "w") as f:
+                f.write('<meta name="duration" content="12.0"/><script type="module" src="./app.js"></script>')
+            with open(os.path.join(bad_npc, "app.js"), "w") as f:
+                f.write("import { createToon3DCharacter } from './vendor/char3d_rig.js';\nfunction createLiteCoatGuard() { const eyeGeo = new THREE.SphereGeometry(0.028, 8, 6); return eyeGeo; }\n")
+            aud_v615 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_npc}}, req_id=115)["result"]["content"][0]["text"])
+            assert any("[RULE-070]" in w for w in aud_v615["warnings"]), f"Expected [RULE-070] in {aud_v615['warnings']}"
+
+            # --- v7.0.0 Step 3 Bug Fixes + Director Engine (fx_fsm, blocking_solver, prop_sockets, continuity_guard) + Zero-Bypass Gate ---
+            v70_js_test = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { applyLookAtLead } from './vendor/natural_motion_v2.js';
+import { applyCharacterMotion, POSE_LIBRARY } from './vendor/char3d_anim.js';
+import { PLAYABLE_VERBS, resolveSituationProfile, applySituationToPipelineContext } from './vendor/situation_director.js';
+import { evaluateActorPipeline } from './vendor/anim_pipeline.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { WEATHER_STATES, evaluateWeatherFSM, evaluateUmbrellaOpenCascade, validateWeatherTimeline } from './vendor/fx_fsm.js';
+import { solveVIPUmbrellaTarget, checkShieldCoverage9Ray, buildHorseshoeFormation, checkCameraSightlineCorridor, renderBlockingOverheadSVG } from './vendor/blocking_solver.js';
+import { PROP_STATES, SOCKET_REGISTRY, createPropRoot, attachPropToSocket, applyPropStateAtTime, checkPropContact, checkUprightBowl, checkPropScreenFootprint, auditProps } from './vendor/prop_sockets.js';
+import { validateCausalDAG, checkObjectCounts, checkCrossCutTeleports, checkEnvironmentTimeline } from './vendor/continuity_guard.js';
+
+function makeMockCtx() {
+  const noop = () => {};
+  const grad = { addColorStop: noop };
+  return {
+    save: noop, restore: noop, beginPath: noop, closePath: noop, clip: noop,
+    clearRect: noop, fillRect: noop, roundRect: noop, fill: noop, stroke: noop,
+    translate: noop, rotate: noop, scale: noop, moveTo: noop, lineTo: noop,
+    quadraticCurveTo: noop, bezierCurveTo: noop, arc: noop, ellipse: noop,
+    drawImage: noop, fillText: noop,
+    createRadialGradient: () => grad, createLinearGradient: () => grad,
+  };
+}
+globalThis.document = {
+  createElement: () => ({ width: 512, height: 512, getContext: () => makeMockCtx() }),
+};
+
+// Step 3 Bug Fixes verification:
+// (a) applyLookAtLead eye leads head (eyeLeadSec > headLeadSec) & scales with char scale (not hardcoded 1.52!)
+const leadSmall = applyLookAtLead({ position: { x: 0, y: 0, z: 0 }, scale: 0.5 }, [0, 1.5, 4]);
+const leadBig   = applyLookAtLead({ position: { x: 0, y: 0, z: 0 }, scale: 1.5 }, [0, 1.5, 4]);
+assert.ok(leadSmall.eyeLeadSec > leadSmall.headLeadSec, 'Eyes must lead head!');
+assert.ok(leadSmall.headPitch < 0 && leadBig.headPitch > 0, `Eye height must scale with rig (kid looks UP, giant looks DOWN): small=${leadSmall.headPitch} big=${leadBig.headPitch}`);
+// (b) char3d_anim consumes __gazeLead on rig (char.face.update path) and clears it when lookTarget omitted
+let lastFaceOpts = null;
+const fakeLeadActor = createToon3DCharacter({ scale: 1.0 });
+fakeLeadActor.face = { update: (_t, opts) => { lastFaceOpts = opts; } };
+fakeLeadActor.faceV16 = null;
+applyCharacterMotion(fakeLeadActor, { ...POSE_LIBRARY.idle, lookTarget: [2.0, 1.6, 3.0], tSec: 0.5, expr: 'happy' });
+const glActive = fakeLeadActor.userData?.__gazeLead || fakeLeadActor.__gazeLead;
+assert.ok(glActive && Math.abs(lastFaceOpts.gazeX) > 0.01, '__gazeLead must be consumed into liveFaceOpts.gazeX!');
+applyCharacterMotion(fakeLeadActor, { ...POSE_LIBRARY.idle, tSec: 0.6, expr: 'happy' });
+assert.equal(fakeLeadActor.userData?.__gazeLead ?? fakeLeadActor.__gazeLead, null, 'Stale __gazeLead must clear when !lookTarget!');
+// (c) deadpan_stoic + PLAYABLE_VERBS strict filter + anim_pipeline auto-honors clamped situationPosturePitch/Roll
+assert.equal(resolveSituationProfile({ expr: 'bored' }).id, 'deadpan_stoic');
+assert.ok(Array.isArray(PLAYABLE_VERBS) && PLAYABLE_VERBS.includes('conceal') && PLAYABLE_VERBS.includes('confront'));
+const ctxSit = applySituationToPipelineContext({ expr: 'sad', playableVerb: 'shield', subtext: 'hiding loss' });
+assert.equal(ctxSit.playableVerb, 'shield');
+assert.equal(ctxSit.subtext, 'hiding loss');
+assert.equal(applySituationToPipelineContext({ playableVerb: 'be_sad_potato' }).playableVerb, null, 'Adjectives must be rejected!');
+const pSad = evaluateActorPipeline(THREE, fakeLeadActor, 1.0, { expr: 'sad', torsoPitch: 0, torsoRoll: 0 });
+const sadSpineSum = Math.abs((fakeLeadActor.lowerSpine?.rotation.x || 0) + (fakeLeadActor.chest?.rotation.x || 0) + (fakeLeadActor.torsoGrp?.rotation.x || 0));
+assert.ok(pSad.situation.id === 'sad_slump' && sadSpineSum > 0.02, `Stage 5 must auto-honor clamped situationPosturePitch! got ${sadSpineSum}`);
+// Verify spineGain (1.35 on urgent_sprint) never pushes situationPosturePitch past +-0.14 clamp!
+fakeLeadActor.lowerSpine.rotation.set(0, 0, 0); fakeLeadActor.chest.rotation.set(0, 0, 0); fakeLeadActor.torsoGrp.rotation.set(0, 0, 0);
+evaluateActorPipeline(THREE, fakeLeadActor, 1.0, { situation: 'urgent_sprint', situationPosturePitch: 0.14 });
+const totalPitch = fakeLeadActor.lowerSpine.rotation.x + fakeLeadActor.chest.rotation.x + fakeLeadActor.torsoGrp.rotation.x;
+assert.ok(totalPitch <= 0.145, `Posture pitch exceeded clamp: ${totalPitch}`);
+
+// Director fx_fsm.js: ZERO premature rain + reject "" + smooth early clearing + no sliced thunder!
+const wTl = { triggerCueSec: 12.0, overcastLeadSec: 2.0, firstDropWindowSec: 0.6, rampDownpourSec: 2.0 };
+assert.equal(validateWeatherTimeline({ triggerCueSec: '' }).ok, false, 'Empty triggerCueSec must fail!');
+assert.equal(validateWeatherTimeline({ triggerCueSec: 5.0, rampDownpourSec: -1 }).ok, false);
+assert.equal(evaluateWeatherFSM(0.0, wTl).isRaining, false);
+assert.equal(evaluateWeatherFSM(11.5, wTl).state, WEATHER_STATES.OVERCAST);
+assert.equal(evaluateWeatherFSM(11.5, wTl).rainIntensity, 0);
+assert.equal(evaluateWeatherFSM(12.0, wTl).rainIntensity, 0, 'FIRST_DROP must start smoothly at 0.0!');
+assert.equal(evaluateWeatherFSM(12.1, wTl).state, WEATHER_STATES.FIRST_DROP);
+assert.equal(evaluateWeatherFSM(12.1, wTl).isRaining, true);
+assert.ok(evaluateWeatherFSM(15.0, wTl).rainIntensity > 0.95);
+assert.equal(evaluateWeatherFSM(15.0, wTl).state, WEATHER_STATES.DOWNPOUR);
+// Early clear before ramp completes must NOT spike upward!
+const earlyClearTl = { triggerCueSec: 2.0, firstDropWindowSec: 1.0, rampDownpourSec: 4.0, clearStartSec: 2.5, clearRampSec: 2.0 };
+const ecAt = evaluateWeatherFSM(2.50, earlyClearTl).rainIntensity;
+const ecAfter = evaluateWeatherFSM(2.60, earlyClearTl).rainIntensity;
+assert.ok(ecAfter <= ecAt && ecAfter < 0.05, `Early clear spiked upward: at2.5=${ecAt} at2.6=${ecAfter}`);
+// Pre-rain thunder tail must NOT pop in at triggerCueSec
+assert.equal(evaluateWeatherFSM(12.05, { triggerCueSec: 12.0, thunderCueSec: 11.9 }).thunderFlash, 0);
+const umbPre = evaluateUmbrellaOpenCascade(11.8, 12.0);
+const umbMid = evaluateUmbrellaOpenCascade(12.15, 12.0);
+assert.equal(umbPre.started, false);
+assert.ok(umbMid.started && umbMid.ribProgress[0] > umbMid.ribProgress[7], 'Ribs must stagger open (+0.02s/rib)!');
+assert.equal(validateWeatherTimeline(wTl, 40.0).ok, true);
+
+// Director blocking_solver.js: VIP-world-space target + 9-ray shield (default 9/9) + clearance cap + horseshoe + sightline + SVG
+const vipHead = [0, 1.65, 0];
+const guardHead = [0.9, 1.72, -0.3];
+const target = solveVIPUmbrellaTarget(vipHead, [0.4, -0.9, 0.0]);
+assert.ok(Math.abs(target.canopyCenter[0] - (vipHead[0] - 0.32 * (0.4 / 0.9))) < 0.01, 'Geometric upwind lead mismatch!');
+const covOK = checkShieldCoverage9Ray(target.canopyCenter, 0.65, vipHead, guardHead, [0.4, -0.9, 0.0]);
+assert.equal(covOK.covered, true, `Expected 9/9 VIP shield coverage: ${JSON.stringify(covOK)}`);
+assert.equal(covOK.raysHit, 9);
+assert.equal(checkShieldCoverage9Ray([0, 2.8, 0], 0.65, vipHead, guardHead, [0, -1, 0]).covered, false, 'Too-high canopy must fail!');
+const covSelf = checkShieldCoverage9Ray([guardHead[0], guardHead[1] + 0.3, guardHead[2]], 0.65, vipHead, guardHead, [0, -1, 0]);
+assert.equal(covSelf.covered, false);
+assert.equal(covSelf.shieldsVipOverGuard, false);
+const hs = buildHorseshoeFormation([0, 0, 0], [0, 1.6, 5.0], { count: 4, fovDeg: 45, aspect: 16 / 9 });
+assert.ok(hs.cutoutHalfDeg >= 35 && hs.slots.length === 4);
+const slBad = checkCameraSightlineCorridor([0, 1.4, 5], [0, 1.4, 0], [{ id: 'g1', pos: [0, 0, 2.5], radius: 0.35 }]);
+assert.equal(slBad.clear, false);
+const svg = renderBlockingOverheadSVG([{ id: 'VIP', role: 'vip', pos: [0, 0, 0], yaw: 0 }], [0, 2, 5], [0, 1, 0]);
+assert.ok(svg.startsWith('<svg') && svg.includes('VIP'));
+
+// Director prop_sockets.js: gripAnchor root + socket attach + contact + upright + footprint (off-screen/near-plane!) + FSM
+const spoonMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.28, 0.04));
+const spoonRoot = createPropRoot(THREE, spoonMesh, { id: 'silver_spoon', gripAnchor: [0, -0.1, 0], isPunchlineCU: true });
+const handPalm = new THREE.Group(); handPalm.position.set(0.3, 1.1, 0.2);
+attachPropToSocket(spoonRoot, handPalm, { socketId: 'hand_R_palm' });
+assert.equal(checkPropContact(THREE, spoonRoot, handPalm, { closeUp: true }).ok, true);
+assert.equal(checkUprightBowl(THREE, spoonRoot).ok, true);
+const farHand = new THREE.Group(); farHand.position.set(0.5, 1.1, 0.2);
+assert.equal(checkPropContact(THREE, spoonRoot, farHand, { closeUp: true }).ok, false);
+const cuCam = new THREE.PerspectiveCamera(40, 16 / 9, 0.1, 50);
+cuCam.position.set(0.3, 1.15, 0.8); cuCam.lookAt(0.3, 1.1, 0.2);
+const fpOK = checkPropScreenFootprint(THREE, spoonRoot, cuCam, 1280, 720, { isPunchlineCU: true });
+assert.equal(fpOK.ok, true, `Expected >=40px punchline CU spoon, got ${JSON.stringify(fpOK)}`);
+const offMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2)); offMesh.position.set(-10, 1.1, -5);
+assert.equal(checkPropScreenFootprint(THREE, offMesh, cuCam, 1280, 720).ok, false, 'Off-screen prop must fail!');
+const straddleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 1.0)); straddleMesh.position.set(0.3, 1.15, 0.8);
+assert.equal(checkPropScreenFootprint(THREE, straddleMesh, cuCam, 1280, 720).reason, 'STRADDLES_NEAR_PLANE');
+const psBad = applyPropStateAtTime(1.0, {
+  id: 'key',
+  events: [{ t: 1.0, state: PROP_STATES.GRASPED, owner: 'A' }, { t: 1.0, state: PROP_STATES.GRASPED, owner: 'B' }],
+});
+assert.equal(psBad.ok, false);
+assert.equal(applyPropStateAtTime(1.0, { id: 'k2', events: [{ t: 0.5, state: PROP_STATES.USED, owner: 'A' }] }).ok, false, 'stowed->used must fail!');
+assert.equal(applyPropStateAtTime(2.0, { id: 'k3', initialState: PROP_STATES.GRASPED, initialOwner: 'A', events: [{ t: 1.0, state: PROP_STATES.GRASPED, owner: 'B' }] }).ok, false, 'Takeover without release must fail!');
+assert.ok(SOCKET_REGISTRY.umbrella_shaft_R && auditProps(THREE, [{ id: 's', propRoot: spoonRoot, handPalm, requireUpright: true }], cuCam, 1280, 720).ok);
+
+// Director continuity_guard.js: causal DAG cycle/order/negative-lag + object count + NaN teleport
+assert.equal(validateCausalDAG({ nodes: [{ id: 'cue', t: 10 }, { id: 'rain', t: 10.2 }], edges: [{ from: 'cue', to: 'rain' }] }).ok, true);
+assert.equal(validateCausalDAG({ nodes: [{ id: 'cue', t: 10 }, { id: 'rain', t: 0.0 }], edges: [{ from: 'cue', to: 'rain' }] }).ok, false);
+assert.equal(validateCausalDAG({ nodes: [{ id: 'cue', t: 10 }, { id: 'rain', t: 5.0 }], edges: [{ from: 'cue', to: 'rain', minLagSec: -10 }] }).ok, false);
+assert.equal(validateCausalDAG({ nodes: [{ id: 'a', t: 1 }, { id: 'b', t: 2 }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'a' }] }).ok, false);
+assert.equal(checkObjectCounts([{ id: 'umbrellas', initialCount: 20 }], { umbrellas: 18 }).ok, false);
+assert.equal(checkObjectCounts([{ id: 'umbrellas', initialCount: 20, events: [{ t: 5, delta: -2, reason: 'wind blew away' }] }], { umbrellas: 18 }, 6).ok, true);
+assert.equal(checkCrossCutTeleports({ hero: [0, 0, 0] }, { hero: [9, 0, 0] }, { elapsedSec: 0.2 }).ok, false);
+assert.equal(checkCrossCutTeleports({ hero: [0, 0, 0] }, { hero: [NaN, 0, 0] }, { elapsedSec: 0.2 }).ok, false);
+assert.equal(checkEnvironmentTimeline(wTl, 40).ok, true);
+console.log('V700_DIRECTOR_ENGINE_OK');
+"""
+            res_v70 = subprocess.run(["node", "--input-type=module", "-e", v70_js_test], cwd=REPO, capture_output=True, text=True)
+            assert res_v70.returncode == 0 and "V700_DIRECTOR_ENGINE_OK" in res_v70.stdout, f"v7.0.0 JS test failed: {res_v70.stderr}\n{res_v70.stdout}"
+            print(res_v70.stdout.strip())
+
+            # Python VALID_POSES sync check + director_gate.py + [RULE-071..074] + studio_approve_picture_lock + release_manifest.json
+            from mcp_server.char3d_anim import VALID_POSES
+            for p_name in ("clap", "nod", "guard_block", "hit_recoil", "point"):
+                assert p_name in VALID_POSES, f"Missing pose '{p_name}' in VALID_POSES"
+
+            from mcp_server.director_gate import (
+                validate_causal_dag, validate_prop_ledger, verify_transcript_coverage, validate_object_inventories, validate_environment_timeline,
+            )
+            assert validate_causal_dag({"causal_dag": {"nodes": [{"id": "c", "t": 10}, {"id": "r", "t": 2}], "edges": [{"from": "c", "to": "r"}]}})["ok"] is False
+            assert validate_causal_dag({"causal_dag": {"nodes": [{"id": "c", "t": 10}, {"id": "r", "t": 2}], "edges": [{"from": "c", "to": "r", "min_lag_sec": -10}]}})["ok"] is False
+            assert validate_causal_dag({"causal_dag": {"nodes": [{"id": "c", "t": True}], "edges": []}})["ok"] is False
+            assert validate_causal_dag({"causal_dag": {"nodes": [{"id": "c", "t": 1}, {"id": "r", "t": 2}], "edges": [{"from": "c", "to": "r", "min_lag_sec": float("nan")}]}})["ok"] is False
+            # Nested same-owner interval must NOT hide dual-owner overlap + socket occupancy check!
+            assert validate_prop_ledger({"prop_ledger": [
+                {"prop_id": "spoon", "owner": "hero", "t_start": 0, "t_end": 10, "state": "grasped"},
+                {"prop_id": "spoon", "owner": "hero", "t_start": 1, "t_end": 2, "state": "used"},
+                {"prop_id": "spoon", "owner": "guard", "t_start": 3, "t_end": 4, "state": "grasped"},
+            ]})["ok"] is False
+            assert validate_prop_ledger({"prop_ledger": [
+                {"prop_id": "spoon", "owner": "hero", "socket_id": "hand_R_palm", "t_start": 0, "t_end": 5, "state": "grasped"},
+                {"prop_id": "umbrella", "owner": "hero", "socket_id": "hand_R_palm", "t_start": 2, "t_end": 4, "state": "grasped"},
+            ]})["ok"] is False
+            assert validate_prop_ledger({"prop_ledger": [{"prop_id": "s", "owner": "h", "t_start": float("nan"), "t_end": float("nan"), "state": "grasped"}]})["ok"] is False
+            # Transcript 40ms full-span check (2.0s word [0,2] inside [1,2] must FAIL!)
+            assert verify_transcript_coverage([{"word": "long", "start": 0.0, "end": 2.0}], [{"t_start": 1.0, "t_end": 2.0}])["ok"] is False
+            assert verify_transcript_coverage([{"word": "ok", "start": 0.98, "end": 2.02}], [{"t_start": 1.0, "t_end": 2.0}])["ok"] is True
+            assert validate_object_inventories({"object_inventories": [{"id": "umb", "initial_count": True}]})["ok"] is False
+            assert validate_object_inventories({"object_inventories": [{"id": "umb", "initial_count": 20, "events": [{"t": 5, "delta": -2, "reason": ""}]}]})["ok"] is False
+            assert validate_environment_timeline({"environment_timeline": {"trigger_cue_sec": float("nan"), "weather_events": [{"state": "DOWNPOUR", "t": 0}]}})["ok"] is False
+
+            # [RULE-071..074] static audit check (including cupboard false-positive guard + comment stripping!)
+            fp_dir = os.path.join(tmp, "fp_v70")
+            os.makedirs(fp_dir, exist_ok=True)
+            with open(os.path.join(fp_dir, "index.html"), "w") as f:
+                f.write('<meta name="duration" content="5.0"/><script type="module" src="./app.js"></script>')
+            with open(os.path.join(fp_dir, "app.js"), "w") as f:
+                f.write("// umbrella.position.set(0,1,0);\nconst cupboard = new THREE.Group(); cupboard.position.set(1,0,0);\nwindow.renderFrame=()=>{}; window.__toonforgeReady=true;\n")
+            aud_fp = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": fp_dir}}, req_id=120)["result"]["content"][0]["text"])
+            assert not any("[RULE-072]" in w for w in aud_fp["warnings"]), f"Comment/cupboard triggered false positive: {aud_fp['warnings']}"
+
+            bad_v70 = os.path.join(tmp, "bad_v70")
+            os.makedirs(bad_v70, exist_ok=True)
+            with open(os.path.join(bad_v70, "index.html"), "w") as f:
+                f.write('<meta name="duration" content="15.0"/><script type="module" src="./app.js"></script>')
+            with open(os.path.join(bad_v70, "app.js"), "w") as f:
+                f.write(
+                    "import { createToon3DCharacter } from './vendor/char3d_rig.js';\n"
+                    "const rainMesh = createRainSystem();\n"
+                    "silverSpoon.position.copy(targetPos);\n"
+                    "guard.armR.shoulder.add(umbrellaGroup);\n"
+                )
+            aud_v70 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": bad_v70, "strict_director": True}}, req_id=116)["result"]["content"][0]["text"])
+            assert aud_v70["ok"] is False, f"strict_director=True must reject missing blueprint: {aud_v70}"
+            for tag in ("[RULE-071]", "[RULE-072]", "[RULE-073]", "[RULE-074]"):
+                assert any(tag in i for i in aud_v70["issues"]), f"Missing blocking {tag} in {aud_v70['issues']}"
+
+            # Fail-closed default packaging + draft rejection + picture lock tamper detection!
+            fail_def_pkg = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_package_toonforge_zip",
+                "arguments": {"project_dir": proj, "output_zip": os.path.join(tmp, "should_reject_default.zip")},
+            }, req_id=121)["result"]["content"][0]["text"])
+            assert fail_def_pkg["ok"] is False, f"Default packaging MUST fail closed without blueprint/lock: {fail_def_pkg}"
+
+            lock_dir = os.path.join(tmp, "v70_locked_proj")
+            shutil.copytree(proj, lock_dir)
+            dr_v70 = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_direct_storyboard",
+                "arguments": {
+                    "project_dir": lock_dir, "title": "V70 Lock Test", "duration_sec": 14.0,
+                    "script_lines": [
+                        "Billionaire grabbed his umbrella right as thunder hit!",
+                        "Rain poured down hard across the dark marble gate.",
+                        "Guards opened twenty black umbrellas around the car.",
+                        "Wait, why is a silver spoon sticking out?",
+                        "He hides the steel spoon back into his pocket.",
+                        "Look at his calm deadpan face in the crowd!",
+                    ],
+                    "environment_timeline": {"trigger_cue_sec": 3.0},
+                    "causal_dag": {"nodes": [{"id": "thunder", "t": 2.6}, {"id": "rain", "t": 3.0}], "edges": [{"from": "thunder", "to": "rain"}]},
+                },
+            }, req_id=117)["result"]["content"][0]["text"])
+            assert dr_v70["ok"] is True and dr_v70["critique_ok"] is True, f"v70 storyboard failed: {dr_v70}"
+            # Auto-generated draft MUST be rejected by studio_approve_picture_lock!
+            pl_draft = json.loads(rpc(proc, "tools/call", {"name": "studio_approve_picture_lock", "arguments": {"project_dir": lock_dir}}, req_id=122)["result"]["content"][0]["text"])
+            assert pl_draft["ok"] is False and "DRAFT_BLUEPRINT_REJECTED" in " ".join(pl_draft["director_gate"]["errors"]), f"Expected draft rejection: {pl_draft}"
+            # Finalize shots (clear draft_auto_generated flag) -> lock passes -> default fail-closed ZIP passes -> edit app.js -> LOCK_TAMPERED!
+            bp_file = os.path.join(lock_dir, "director_blueprint.json")
+            bp_obj = json.load(open(bp_file))
+            for sh in bp_obj["shots"]:
+                sh.pop("draft_auto_generated", None)
+            with open(bp_file, "w") as f:
+                json.dump(bp_obj, f)
+            pl_res = json.loads(rpc(proc, "tools/call", {"name": "studio_approve_picture_lock", "arguments": {"project_dir": lock_dir}}, req_id=118)["result"]["content"][0]["text"])
+            assert pl_res["ok"] is True and os.path.isfile(pl_res["picture_lock_path"]), f"picture lock failed: {pl_res}"
+            pkg_v70 = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_package_toonforge_zip",
+                "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_locked.zip")},
+            }, req_id=119)["result"]["content"][0]["text"])
+            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.0.0", f"default fail-closed v70 zip failed: {pkg_v70}"
+            with zipfile.ZipFile(pkg_v70["output_zip"], "r") as zf:
+                assert "release_manifest.json" in zf.namelist() and "picture_lock.json" in zf.namelist()
+            # Tamper test: mutating app.js after picture lock MUST block packaging!
+            with open(os.path.join(lock_dir, "app.js"), "a") as f:
+                f.write("\n// post-lock edit\n")
+            pkg_tampered = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_package_toonforge_zip",
+                "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_tampered.zip")},
+            }, req_id=123)["result"]["content"][0]["text"])
+            assert pkg_tampered["ok"] is False and any("LOCK_TAMPERED" in e for e in pkg_tampered["picture_lock_check"]["errors"]), f"Expected LOCK_TAMPERED: {pkg_tampered}"
+            print("V700_DIRECTOR_GATE_AND_LOCK_OK")
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

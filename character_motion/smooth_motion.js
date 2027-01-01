@@ -15,6 +15,9 @@
 import { sampleActorLipSync, sampleCoSpeechBeat, sampleAudioRms } from './lipsync_runtime.js';
 import { HAND_PRESETS, blendHandState, applyHandState } from './hand_rig.js';
 import { applyLapBarGripIK, applyBeltGrabIKv16, sampleStartleWhiplash, sanitizeAndClampRig, fbm1 } from './body_acting.js';
+import { evaluateOrganicMicroLayer, applyClavicleLift, applyLookAtLead } from './natural_motion_v2.js';
+import { applyCorrectiveMuscleBulge, applyReverseFootRoll } from './biomechanics_pro.js';
+import { sampleMicroSaccades, evaluateCoupledBlinkAndNod, computePupilDilation, evaluateJaliJawLip } from './face_micro_life.js';
 
 function clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
 function clamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
@@ -499,31 +502,32 @@ export function applySmoothBakedActing(THREE, actor, baked, tSec, opts = {}) {
   const beltGrabW = clamp01(s[CH.beltGrabW]);
   const drumAmt = clamp01(s[CH.drumAmt]);
 
-  // High-frequency physiological fear tremor & optional acoustic startle (pass startleAtSec: -1 to disable!)
+  // High-frequency physiological fear tremor, organic Perlin micro-layer & optional acoustic startle (pass startleAtSec: -1 to disable!)
   const startleAt = opts.startleAtSec !== undefined ? opts.startleAtSec : 18.60;
   const startle = startleAt >= 0 ? sampleStartleWhiplash(tSec, startleAt) : { hunch: 0, recoilPitch: 0, headWhip: 0, blinkForce: 0, jumpArm: 0 };
-  const shiverBody = fear * (Math.sin(tSec * 15.0 + seed) * 0.008 + fbm1(tSec * 8.0, seed) * 0.012);
-  const kneeShake = fear * Math.sin(tSec * 36.0 + seed * 2) * 0.044;
-  const handTremor = fear * Math.sin(tSec * 62.0 + seed * 3) * 0.036;
+  const micro = evaluateOrganicMicroLayer(tSec, seed, fear > 0.55 ? 'panic' : 'calm');
+  const shiverBody = fear * (fbm1(tSec * 14.0, seed + 3) * 0.008 + fbm1(tSec * 8.0, seed) * 0.012);
+  const kneeShake = fear * fbm1(tSec * 28.0, seed * 2 + 5) * 0.044;
+  const handTremor = fear * fbm1(tSec * 42.0, seed * 3 + 9) * 0.036;
 
   // Lip-sync + gaze triangle (strictly preserving v17.0 bold Face Pack 72 & Mouth Pack 28!)
   const lip = sampleActorLipSync(actorKey, tSec);
 
   // 1. Pelvis
-  actor.pelvis.position.set(s[CH.pelvisX] + shiverBody, s[CH.pelvisY], s[CH.pelvisZ]);
+  actor.pelvis.position.set(s[CH.pelvisX] + shiverBody + micro.pelvisX * 0.35, s[CH.pelvisY] + micro.pelvisY * 0.35, s[CH.pelvisZ]);
 
   // 2. Torso
   actor.torsoGrp.rotation.set(
-    s[CH.torsoX] + startle.hunch * 0.14 + startle.recoilPitch + (opts.extraTorsoPitch ?? 0),
-    s[CH.torsoY],
-    s[CH.torsoZ] + shiverBody * 0.85
+    s[CH.torsoX] + startle.hunch * 0.14 + startle.recoilPitch + micro.torsoPitch * 0.45 + (opts.extraTorsoPitch ?? 0),
+    s[CH.torsoY] + micro.torsoYaw * 0.40,
+    s[CH.torsoZ] + shiverBody * 0.85 + micro.torsoRoll * 0.35
   );
 
   // 3. Head (with anti-gimbal & startle whiplash)
   actor.headPivot.rotation.set(
-    s[CH.headX] + startle.headWhip + (opts.extraHeadPitch ?? 0),
-    s[CH.headY] + (fear > 0.55 ? Math.sin(tSec * 28.0 + seed) * 0.028 * fear : 0),
-    s[CH.headZ]
+    s[CH.headX] + startle.headWhip + micro.headPitch * 0.40 + (opts.extraHeadPitch ?? 0),
+    s[CH.headY] + micro.headYaw * 0.40 + (fear > 0.55 ? fbm1(tSec * 24.0, seed + 13) * 0.030 * fear : 0),
+    s[CH.headZ] + micro.headRoll * 0.35
   );
 
   // 4. Legs & Ankles (alive heel bounce, breathing sympathy, panic brace + tremor!)
@@ -594,8 +598,26 @@ export function applySmoothBakedActing(THREE, actor, baked, tSec, opts = {}) {
     });
   }
 
+  // 9. v6.12.0 Automatic clavicle lift, muscle bulge, reverse foot roll, micro saccades & secondary chains!
+  applyClavicleLift(actor, { breathPhase: micro.breath });
+  applyCorrectiveMuscleBulge(actor);
+  applyReverseFootRoll(actor.legL, s[CH.lAnkX]);
+  applyReverseFootRoll(actor.legR, s[CH.rAnkX]);
+  if (opts.lookTarget) {
+    applyLookAtLead(actor, opts.lookTarget, tSec, { actorYaw: actor.root?.rotation?.y || 0, blendWeight: opts.lookWeight ?? 0.65, additive: true });
+  }
+  const saccade = sampleMicroSaccades(tSec, fear > 0.55 ? 0.9 : 0.25, seed);
+  const cBlink = evaluateCoupledBlinkAndNod(tSec, { arousal: fear, seed });
+  const pupilScale = computePupilDilation(tSec, { arousal: fear, seed });
+  const jali = evaluateJaliJawLip(lip.viseme, lip.open, opts.expr || 'neutral', tSec);
+  if (Array.isArray(opts.secondaryChains)) {
+    for (const ch of opts.secondaryChains) {
+      if (ch && typeof ch.update === 'function') ch.update(tSec);
+    }
+  }
+
   sanitizeAndClampRig(actor);
-  return { barErrM, viseme: lip.viseme, visemeOpen: lip.open, talking: lip.talking, fear, barGripW, beltGrabW };
+  return { barErrM, viseme: lip.viseme, visemeOpen: lip.open, talking: lip.talking, fear, barGripW, beltGrabW, saccade, cBlink, pupilScale, jali };
 }
 
 /**

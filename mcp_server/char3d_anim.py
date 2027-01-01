@@ -13,7 +13,10 @@ import math
 import os
 import random
 
-VALID_POSES = {"idle", "proud", "walk", "run", "pickup", "shock", "hold_prop", "wave", "think"}
+VALID_POSES = {
+    "idle", "proud", "walk", "run", "pickup", "shock", "hold_prop",
+    "wave", "think", "clap", "nod", "guard_block", "hit_recoil", "point",
+}
 VALID_EXPRS = {
     "neutral", "proud", "happy", "laugh", "smug", "shy", "sad", "cry",
     "angry", "furious", "shock", "scared", "worried", "skeptical", "deadpan",

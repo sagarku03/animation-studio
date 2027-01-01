@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v6.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v7.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 24 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 25 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -17,7 +17,8 @@ if __package__ in (None, ""):
     from mcp_server.common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from mcp_server.scaffold import tool_scaffold_project
     from mcp_server.storyboard import tool_plan_film_storyboard
-    from mcp_server.director import tool_critique_storyboard, tool_direct_storyboard
+    from mcp_server.director import evaluate_storyboard_critique, tool_critique_storyboard, tool_direct_storyboard
+    from mcp_server.director_gate import require_approved_blueprint, write_picture_lock
     from mcp_server.assets import (
         tool_fetch_cc0_kit_model,
         tool_fetch_cc0_model,
@@ -42,7 +43,8 @@ else:
     from .common import _parse_glb_external_uris, _safe_rel_path  # noqa: F401
     from .scaffold import tool_scaffold_project
     from .storyboard import tool_plan_film_storyboard
-    from .director import tool_critique_storyboard, tool_direct_storyboard
+    from .director import evaluate_storyboard_critique, tool_critique_storyboard, tool_direct_storyboard
+    from .director_gate import require_approved_blueprint, write_picture_lock
     from .assets import (
         tool_fetch_cc0_kit_model,
         tool_fetch_cc0_model,
@@ -245,12 +247,12 @@ TOOLS = [
     },
     {
         "name": "studio_audit_scene",
-        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-048] (incl. hard ban on 2D comic overlays, articulated hands, 60Hz smooth motion, lip-sync & face coverage) plus SHA-256 vendor drift checks.",
+        "description": "Recursive ES module static + syntax audit across app.js, local sub-modules, and authored vendor/*.js enforcing [RULE-001]..[RULE-074] (incl. hard ban on 2D comic overlays, articulated hands, 60Hz smooth motion, lip-sync, Hero-Grade NPC parity & Director Zero-Bypass gates) plus SHA-256 vendor drift checks.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_dir": {"type": "string"},
-                "strict_director": {"type": "boolean", "description": "When true, failing Creative Director gate ([RULE-032]) becomes a blocking issue."},
+                "strict_director": {"type": "boolean", "description": "When true, failing Director Zero-Bypass gates ([RULE-032] & [RULE-074]) become blocking issues."},
                 "strict_vram": {"type": "boolean", "description": "When true, [RULE-027] VRAM context-loss risks become blocking issues."},
             },
             "required": ["project_dir"],
@@ -419,7 +421,7 @@ TOOLS = [
     },
     {
         "name": "studio_direct_storyboard",
-        "description": "Creative Director brain: converts script lines, VTT word timings, or rich shots into a ShotSheet + director_blueprint.json (beat board, eye-trace targets, tension curve, prop continuity graph, camera motivation) and auto-runs the 10-check critique rubric.",
+        "description": "Director brain: converts script lines, VTT word timings, or rich shots into a ShotSheet + director_blueprint.json (beat board, eye-trace targets, tension curve, prop continuity graph, camera motivation, optional causal_dag/prop_ledger/object_inventories/environment_timeline/scene_breakdown) and auto-runs the critique rubric.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -436,6 +438,11 @@ TOOLS = [
                 "assets": {"type": "array", "items": {"type": "object"}},
                 "style_bible": {"type": "object"},
                 "shots": {"type": "array", "items": {"type": "object"}},
+                "causal_dag": {"type": "object", "description": "Optional causal DAG ({nodes:[{id,t}], edges:[{from,to,min_lag_sec}]})."},
+                "prop_ledger": {"type": "array", "items": {"type": "object"}, "description": "Single-owner prop custody intervals."},
+                "object_inventories": {"type": "array", "items": {"type": "object"}, "description": "Object count conservation ledgers."},
+                "environment_timeline": {"type": "object", "description": "Weather/FX trigger cue timeline preventing premature rain."},
+                "scene_breakdown": {"type": "object", "description": "Dramatic scene breakdown ({objective, obstacle, value_turn})."},
                 "auto_enrich_defaults": {"type": "boolean", "description": "Opt-in only: fill missing defaults on caller-supplied shots (false prevents silent critique score inflation)."},
                 "allow_draft": {"type": "boolean", "description": "Allow returning ok=true even when critique has not yet passed >= 80/100."},
             },
@@ -444,7 +451,7 @@ TOOLS = [
     },
     {
         "name": "studio_critique_storyboard",
-        "description": "Deterministic 10-check Creative Director anti-boring gate ([CD-01]..[CD-10]: 0-3s hook, ASL tension compression, Shannon shot diversity, eye-trace continuity, motivated camera, 180/30 axis math, prop continuity graph, anti-slop blocker, Bruce Block curve, audio-visual clarity). Pass >= 80/100 & 0 hard fails.",
+        "description": "Deterministic anti-boring Director gate ([CD-01]..[CD-42]: 0-3s hook, ASL tension compression, Shannon shot diversity, eye-trace continuity, motivated camera, 180/30 axis math, prop continuity graph, anti-slop blocker, Bruce Block curve, audio-visual clarity, causal DAG & weather cues). Pass >= 80/100 & 0 hard fails.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -472,20 +479,57 @@ TOOLS = [
         },
     },
     {
+        "name": "studio_approve_picture_lock",
+        "description": "Zero-Bypass Director gatekeeper: verifies director_blueprint.json (critique >=80, causal DAG, prop ledger, object counts, environment timeline & transcript coverage), runs audit, and writes SHA-256 picture_lock.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string"},
+                "strict_vram": {"type": "boolean"},
+            },
+            "required": ["project_dir"],
+        },
+    },
+    {
         "name": "studio_package_toonforge_zip",
-        "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive (strict_vram defaults true).",
+        "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive with SHA-256 release_manifest.json (strict_vram defaults true; set strict_director=true for Zero-Bypass Director enforcement).",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project_dir": {"type": "string"},
                 "output_zip": {"type": "string"},
                 "strict_director": {"type": "boolean"},
+                "allow_legacy": {"type": "boolean"},
                 "strict_vram": {"type": "boolean"},
             },
             "required": ["project_dir", "output_zip"],
         },
     },
 ]
+
+def tool_approve_picture_lock(args: dict) -> dict:
+    project_dir = os.path.abspath(args["project_dir"])
+    reject_drafts = bool(args.get("reject_drafts", True))
+    gate = require_approved_blueprint(
+        project_dir,
+        allow_legacy=False,
+        reject_drafts=reject_drafts,
+        require_causal_dag=bool(args.get("require_causal_dag", True)),
+    )
+    if not gate["ok"]:
+        return {"ok": False, "error": "Director gate rejected picture lock.", "director_gate": {k: v for k, v in gate.items() if k not in ("blueprint", "critique")}}
+    bp = gate["blueprint"]
+    critique = gate["critique"]
+    audit = tool_audit_scene({
+        "project_dir": project_dir,
+        "strict_director": True,
+        "strict_vram": bool(args.get("strict_vram", True)),
+    })
+    if not audit["ok"]:
+        return {"ok": False, "error": "Audit failed; picture lock withheld.", "director_gate": {k: v for k, v in gate.items() if k not in ("blueprint", "critique")}, "audit": audit}
+    locked = write_picture_lock(project_dir, bp, critique, audit_report=audit)
+    return {"ok": True, "director_gate": {k: v for k, v in gate.items() if k not in ("blueprint", "critique")}, "audit": audit, **locked}
+
 
 DISPATCH = {
     "studio_scaffold_project": tool_scaffold_project,
@@ -510,6 +554,7 @@ DISPATCH = {
     "studio_preview_motion": tool_preview_motion,
     "studio_direct_storyboard": tool_direct_storyboard,
     "studio_critique_storyboard": tool_critique_storyboard,
+    "studio_approve_picture_lock": tool_approve_picture_lock,
     "studio_generate_lipsync_data": tool_generate_lipsync_data,
     "studio_package_toonforge_zip": tool_package_toonforge_zip,
 }
@@ -527,7 +572,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "6.9.0"},
+                "serverInfo": {"name": "animation-studio", "version": "7.0.0"},
             },
         }
     if method == "notifications/initialized":

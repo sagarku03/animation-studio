@@ -1,6 +1,6 @@
-"""Creative Director Engine (`studio_direct_storyboard` & `studio_critique_storyboard`).
+"""Director Engine (`studio_direct_storyboard` & `studio_critique_storyboard`).
 
-Two-part deterministic brain supporting the 4-layer Creative Director workflow:
+Two-part deterministic brain supporting the 4-layer Director workflow:
   1. `tool_direct_storyboard`: Compiles script / VTT word timings / phrases into a structured
      ShotSheet + `director_blueprint.json` with beat board, prop continuity graph, camera intent,
      tension curve, eye-trace targets, and audio-visual transition cues.
@@ -178,7 +178,7 @@ def tool_direct_storyboard(args: dict) -> dict:
         else:
             raise ValueError("Provide shots[], vtt_path, or script_lines[].")
 
-        # v6.5.0 12-Beat Bold Zero-Repetition Creative Director Matrix (camera_glide_pov_research_100.md)
+        # v6.5.0 12-Beat Bold Zero-Repetition Director Matrix (camera_glide_pov_research_100.md)
         # Breaks the same-side 3/4 trap, defaults crisp deep focus on stylized comedy (#61/#64/#67),
         # and pairs true Character-to-Character POV sandwiches (pov_down <-> pov_up)!
         # (shot_type, lens_mm, angle_psych, comp, move, dof, thirds_side, thirds_amt, dutch_deg, fov_boost, macro, bishop_bank)
@@ -342,6 +342,9 @@ def tool_direct_storyboard(args: dict) -> dict:
         ],
         "shots": raw_shots,
     }
+    for opt_k in ("causal_dag", "prop_ledger", "object_inventories", "environment_timeline", "scene_breakdown"):
+        if args.get(opt_k) is not None:
+            blueprint[opt_k] = args[opt_k]
 
     bp_res = tool_plan_film_storyboard({"project_dir": project_dir, "blueprint": blueprint})
     critique = evaluate_storyboard_critique(blueprint, style_preset=preset_name)
@@ -352,7 +355,7 @@ def tool_direct_storyboard(args: dict) -> dict:
 
     allow_draft = bool(args.get("allow_draft", False))
     draft_auto = any(s.get("draft_auto_generated") for s in raw_shots)
-    overall_ok = bool(bp_res.get("ok")) and (allow_draft or draft_auto or bool(critique.get("ok")))
+    overall_ok = bool(bp_res.get("ok")) and (allow_draft or bool(critique.get("ok")))
     return {
         "ok": overall_ok,
         "blueprint_ok": bool(bp_res.get("ok")),
@@ -367,7 +370,7 @@ def tool_direct_storyboard(args: dict) -> dict:
 
 
 def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
-    """Deterministic 10-check anti-boring Creative Director rubric ([CD-01]..[CD-10])."""
+    """Deterministic 10-check anti-boring Director rubric ([CD-01]..[CD-10] + [CD-11]..[CD-42])."""
     shots = bp.get("shots") or []
     preset_name = style_preset or str(bp.get("style_preset") or "thriller_story")
     preset = STYLE_PRESETS.get(preset_name, STYLE_PRESETS["thriller_story"])
@@ -812,6 +815,54 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
     elif total_dur >= 20.0 and len(drone_shots) >= 2 and not any(sh.get("motion_blur") or sh.get("auto_whip_blur") for sh in drone_shots):
         warnings.append("[CD-39] Fast flight blur advisory: enable `auto_whip_blur` (`computeAutoWhipBlurFromVelocity`) on `drone_spline`/whip bridges to prevent stroboscopic judder.")
 
+    # [CD-40] v6.11.0 Natural Movement, Secondary Cloth/Hair Motion & Material Feel Advisory
+    has_motion_cue = bool(re.search(r"\b(?:walk|run|turn|stop|wave|cloth|pallu|saree|dupatta|scarf|cape|hair|petals|water|sandstone|silk)\b", all_text, re.IGNORECASE))
+    if has_motion_cue and not any(
+        sh.get("natural_motion") or sh.get("secondary_physics") or sh.get("realistic_material") for sh in shots
+    ) and not bp.get("natural_motion_v2"):
+        warnings.append(
+            "[CD-40] Natural movement & secondary physics advisory: tag `natural_motion_v2: true` (or per-shot `natural_motion` / `secondary_physics` / `realistic_material`) "
+            "so walk/turn/cloth/petal/silk/sandstone beats wire `vendor/natural_motion_v2.js`, `vendor/secondary_physics.js` & `vendor/realistic_materials.js`."
+        )
+
+    # [CD-41] v6.12.0 Unified 5-Stage Pipeline, Pro Hand Kinematics, Jump Arc & Facial Micro-Life
+    if re.search(r"\b(?:jump|leap|drop|grab|hold|hand|finger|pinch|point|wave|close[- ]?up|cu|ecu)\b", all_text, re.IGNORECASE) and not bp.get("anim_pipeline_v612"):
+        warnings.append(
+            "[CD-41] Pro hand/jump/micro-face advisory: tag `anim_pipeline_v612: true` on storyboards with jumps, hand grasps, or close-up faces "
+            "so `vendor/anim_pipeline.js`, `hand_kinematics_pro.js`, `biomechanics_pro.js` & `face_micro_life.js` run in strict 5-stage order."
+        )
+
+    # [CD-42] v7.0.0 Director Continuity, Causal DAG, Weather Cue & Playable-Verb Gate
+    from .director_gate import (
+        validate_causal_dag,
+        validate_environment_timeline,
+        validate_object_inventories,
+        validate_prop_ledger,
+    )
+    dag_res = validate_causal_dag(bp)
+    for err in dag_res["errors"]:
+        hard_failures.append(f"[CD-42] {err}")
+    led_res = validate_prop_ledger(bp)
+    for err in led_res["errors"]:
+        hard_failures.append(f"[CD-42] {err}")
+    inv_res = validate_object_inventories(bp)
+    for err in inv_res["errors"]:
+        hard_failures.append(f"[CD-42] {err}")
+    env_res = validate_environment_timeline(bp)
+    for err in env_res["errors"]:
+        hard_failures.append(f"[CD-42] {err}")
+    warnings.extend([f"[CD-42] {w}" for w in env_res["warnings"]])
+    if re.search(r"\b(?:rain|baaris[h]?|storm|downpour|toofan)\b", all_text, re.IGNORECASE) and not env_res["present"]:
+        warnings.append(
+            "[CD-42] Weather cue advisory: rain/storm appears in storyboard without `environment_timeline.trigger_cue_sec` "
+            "(risk of premature rain at t=0 — wire `vendor/fx_fsm.js`!)."
+        )
+    if cast_list and total_dur >= 8.0 and not any(sh.get("playable_verb") for sh in shots):
+        warnings.append(
+            "[CD-42] Acting direction advisory: declare `playable_verb` on key shots (e.g., conceal, shield, confront, inspect) "
+            "wired to `vendor/situation_director.js` `PLAYABLE_VERBS`."
+        )
+
     score = sum(v["score"] for v in breakdown.values())
     grade = "A" if score >= 90 else ("B" if score >= 80 else ("C" if score >= 70 else ("D" if score >= 55 else "F")))
     ok = (score >= 80) and (len(hard_failures) == 0)
@@ -845,7 +896,7 @@ def evaluate_storyboard_critique(bp: dict, style_preset: str = "") -> dict:
 
 
 def tool_critique_storyboard(args: dict) -> dict:
-    """Run deterministic Creative Director critique on a blueprint dict or project_dir/director_blueprint.json."""
+    """Run deterministic Director critique on a blueprint dict or project_dir/director_blueprint.json."""
     bp = args.get("blueprint")
     project_dir = args.get("project_dir")
     if bp is None:

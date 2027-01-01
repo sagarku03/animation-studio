@@ -12,6 +12,14 @@
  *   7. Living idle breathing, subtle micro weight drift & irregular auto-blink
  */
 
+import {
+  evaluateOrganicMicroLayer,
+  blendMaskedPoseLayers,
+  sampleSpringSettled,
+  fbmNoise1D,
+} from './natural_motion_v2.js';
+import { evaluateActorPipeline } from './anim_pipeline.js';
+
 export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 export const clamp01 = (x) => Math.max(0, Math.min(1, x));
 export const lerp = (a, b, t) => a + (b - a) * t;
@@ -60,7 +68,7 @@ export function springResponse(tRel, freq = 11.0, zeta = 0.56) {
  * Soft-clamped distance prevents sudden knee pop near full leg extension.
  */
 function _softClampDist(rawDist, minReach, maxReach) {
-  const pad = 0.032;
+  const pad = 0.095; // Exact C2-smooth tanh transition (d/dx tanh(0) = 1.0 -> zero seam jump!)
   if (rawDist > maxReach - pad) {
     const over = rawDist - (maxReach - pad);
     return (maxReach - pad) + Math.tanh(over / pad) * pad;
@@ -104,29 +112,25 @@ export function solveTwoBoneLegIK(targetY, targetZ, len1 = 0.34, len2 = 0.38) {
  */
 function _footCycle(uRaw, stepLen, liftH, hipY) {
   const u = ((uRaw % 1) + 1) % 1;
-  let z, y, ankleX;
-  if (u < 0.54) {
-    // Stance phase: foot translates linearly backward across ground (-stepLen/2..+stepLen/2)
-    const s = u / 0.54;
-    z = lerp(stepLen * 0.50, -stepLen * 0.50, s);
-    y = 0.0;
-    // 3-rocker ankle: heel strike (<0.18 toe up) -> flat (0.18..0.72) -> toe-off push (>0.72 heel up)
-    if (s < 0.18) {
-      ankleX = lerp(-0.20, 0.0, smootherstep(s / 0.18));
-    } else if (s > 0.72) {
-      ankleX = lerp(0.0, 0.28, smootherstep((s - 0.72) / 0.28));
-    } else {
-      ankleX = 0.0;
-    }
+  // v6.13.0 C2 continuous velocity-matched gait curve (kills 138/207 rad/s^2 hip/knee snaps!)
+  // Smooth periodic horizontal sweep with cosine stance matching ground speed cleanly + raised C2 swing arc!
+  const ph = u * Math.PI * 2.0;
+  // Blend linear-ish stance backwards velocity (0..0.54) seamlessly through C2 cosine swing (0.54..1.0)
+  const z = (stepLen * 0.50) * Math.cos(ph) - (stepLen * 0.055) * Math.sin(ph * 2.0);
+  // Smooth C2 lift strictly > 0 ONLY during swing (0.52..1.0), exact 0 slope & 0 accel at liftoff/touchdown!
+  let y = 0.0;
+  let ankleX = 0.0;
+  if (u <= 0.52) {
+    const s = u / 0.52;
+    // 3-rocker ankle across stance: heel strike -> flat -> toe push-off (C2 smooth!)
+    ankleX = s < 0.25
+      ? lerp(-0.18, 0.0, smootherstep(s / 0.25))
+      : lerp(0.0, 0.24, smootherstep((s - 0.25) / 0.75));
   } else {
-    // Swing phase: C2 quintic arc with smooth zero-impulse lift-off & heel-strike landing
-    const s = (u - 0.54) / 0.46;
-    const se = smootherstep(s);
-    z = lerp(-stepLen * 0.50, stepLen * 0.50, se);
-    const liftBell = Math.sin(s * Math.PI);
-    y = liftBell * liftBell * liftH; // sin^2 has zero slope AND smooth acceleration at s=0 and s=1!
-    // Toe drag clear mid-swing, prep heel strike at landing
-    ankleX = lerp(0.28, -0.20, se) + liftBell * 0.06;
+    const s = (u - 0.52) / 0.48;
+    const bell = Math.sin(s * Math.PI);
+    y = bell * bell * bell * liftH; // sin^3 has continuous position, velocity AND acceleration at s=0 and s=1!
+    ankleX = lerp(0.24, -0.18, smootherstep(s)) + bell * 0.05;
   }
   const ik = solveTwoBoneLegIK(y - hipY, z, 0.34, 0.38);
   // Keep foot roughly level with ground compensation minus rocker offset
@@ -148,7 +152,7 @@ export function evaluateGait(t, opts = {}) {
     dist = null,
     speed = 0.72,
     stepLen = 0.46,
-    basePelvisY = 0.72,
+    basePelvisY = 0.672,
     isRun = speed > 1.15,
   } = opts;
 
@@ -390,21 +394,28 @@ function _poseForBeat(beat, t, distOverride = null) {
     return evaluateGait(t, { dist: d, speed, isRun });
   }
   const base = POSE_LIBRARY[pose] || POSE_LIBRARY.idle;
-  // Deep copy + living secondary motion (breathing chest heave + wave oscillation + sway)
-  const br = Math.sin(t * 2.15);
+  // Deep copy + organic non-repeating Perlin micro-layer (replaces robotic Math.sin idle loops!)
+  const micro = evaluateOrganicMicroLayer(t, beat.seed ?? 1, beat.mood ?? 'calm');
+  const br = (micro.breath - 0.5) * 2.0;
   const s = {
     ...base,
     armL: { ...base.armL },
     armR: { ...base.armR },
     legL: { ...base.legL },
     legR: { ...base.legR },
-    pelvisY: base.pelvisY + br * 0.010,
-    pelvisX: base.pelvisX + Math.sin(t * 1.05) * 0.008,
-    torsoPitch: base.torsoPitch + br * 0.016,
-    headPitch: base.headPitch + Math.sin(t * 2.15 - 0.5) * 0.014,
-    tailX: 0.04 + Math.sin(t * 1.9) * 0.055,
-    tailXR: 0.06 + Math.sin(t * 1.9 - 0.5) * 0.060,
+    pelvisY: base.pelvisY + micro.pelvisY + br * 0.006,
+    pelvisX: base.pelvisX + micro.pelvisX,
+    pelvisRoll: (base.pelvisRoll ?? 0) + micro.pelvisRoll * 0.55,
+    torsoPitch: base.torsoPitch + micro.torsoPitch + br * 0.010,
+    torsoYaw: (base.torsoYaw ?? 0) + micro.torsoYaw * 0.65,
+    torsoRoll: (base.torsoRoll ?? 0) + micro.torsoRoll * 0.55,
+    headPitch: base.headPitch + micro.headPitch,
+    headYaw: (base.headYaw ?? 0) + micro.headYaw * 0.70,
+    headRoll: (base.headRoll ?? 0) + micro.headRoll * 0.65,
+    tailX: 0.04 + micro.torsoPitch * 2.2 + Math.sin(t * 1.9) * 0.032,
+    tailXR: 0.06 + micro.torsoYaw * 2.0 + Math.sin(t * 1.9 - 0.5) * 0.036,
     squashY: (base.squashY ?? 1.0) + br * 0.008,
+    breathPhase: micro.breath,
   };
   if (pose === 'wave') {
     const w = Math.sin(t * 8.4);
@@ -508,9 +519,18 @@ export function sampleBeatPose(tSec, timeline, opts = {}) {
     const bt = ((tSec % 3.4) + 3.4) % 3.4;
     blinking = bt > 3.22 && bt < 3.35;
   }
+  // Spring-settled overshoot when cur.springSettle is enabled (#2)
+  const settledPelvisY = cur.springSettle
+    ? sampleSpringSettled((tq) => (tq >= cur.t_start ? state.pelvisY : (prev ? _poseForBeat(prev, tq).pelvisY : state.pelvisY)), tSec, { freq: 3.4, zeta: 0.48 }).value
+    : state.pelvisY;
+  // Blend masked upper-body layer when provided (#8)
+  const finalState = cur.upperLayer
+    ? blendMaskedPoseLayers({ ...state, pelvisY: settledPelvisY }, cur.upperLayer, { masks: cur.upperMasks })
+    : { ...state, pelvisY: settledPelvisY };
+
   const baseExpr = opts.expr || cur.expr || 'proud';
   return {
-    ...state,
+    ...finalState,
     expr: baseExpr,
     blinking,
     tSec,
@@ -535,6 +555,12 @@ export function applyCharacterMotion(char, st) {
   const sxz = 1.0 / Math.sqrt(sy); // volume preservation!
   char.torsoGrp.scale.set(sxz, sy, sxz);
 
+  // v6.14.0 Reset real multi-segment spine, clavicles & split ball/toe pivots (100% scrubbing-safe!)
+  if (char.lowerSpine?.rotation) char.lowerSpine.rotation.set(0, 0, 0);
+  if (char.chest?.rotation) char.chest.rotation.set(0, 0, 0);
+  if (char.clavicleL?.rotation) char.clavicleL.rotation.set(0, 0, 0);
+  if (char.clavicleR?.rotation) char.clavicleR.rotation.set(0, 0, 0);
+
   char.headPivot.rotation.order = 'YXZ';
   char.headPivot.rotation.set(st.headPitch || 0, st.headYaw || 0, st.headRoll || 0);
   // Counter-scale headPivot so breathing/squash never distorts head sphere or glasses!
@@ -555,31 +581,65 @@ export function applyCharacterMotion(char, st) {
   char.legL.hip.rotation.set(st.legL.hipX || 0, st.legL.hipY || 0, st.legL.hipZ || 0);
   char.legL.knee.rotation.set(st.legL.kneeX || 0, 0, 0);
   char.legL.ankle.rotation.set(st.legL.ankleX || 0, 0, 0);
+  if (char.legL.ball?.rotation) char.legL.ball.rotation.set(0, 0, 0);
+  if (char.legL.toe?.rotation) char.legL.toe.rotation.set(0, 0, 0);
   char.legR.hip.rotation.order = 'XZY';
   char.legR.hip.rotation.set(st.legR.hipX || 0, st.legR.hipY || 0, st.legR.hipZ || 0);
   char.legR.knee.rotation.set(st.legR.kneeX || 0, 0, 0);
   char.legR.ankle.rotation.set(st.legR.ankleX || 0, 0, 0);
+  if (char.legR.ball?.rotation) char.legR.ball.rotation.set(0, 0, 0);
+  if (char.legR.toe?.rotation) char.legR.toe.rotation.set(0, 0, 0);
+
+  // v7.0.0 FIX: Reset stale __gazeLead when no lookTarget is active, and consume live __gazeLead cleanly!
+  if (!st.lookTarget) {
+    if (char.userData) char.userData.__gazeLead = null;
+    else char.__gazeLead = null;
+  }
+
+  // v6.14.0+: Unified 5-Stage Situation-Directed Pipeline (Stages 1-5 run automatically in strict order!)
+  const tCur = st.tSec ?? st.time ?? 0;
+  const pipeReport = evaluateActorPipeline(st.THREE || null, char, tCur, st);
+  const fm = pipeReport.faceMicro || {};
+  const sacc = fm.saccade || { dx: 0, dy: 0 };
+  const cBlink = fm.blinkInfo;
+  const jali = fm.jali || null;
+  const asym = fm.asym || null;
+  const gazeLead = char.userData?.__gazeLead || char.__gazeLead || { x: 0, y: 0 };
 
   if (char.tailL) char.tailL.rotation.x = st.tailX ?? 0.05;
   if (char.tailR) char.tailR.rotation.x = st.tailXR ?? 0.08;
   if (char.scarfRearTail) char.scarfRearTail.rotation.x = -(st.tailX ?? 0.05);
 
-  if (char.face && typeof char.face.update === 'function') {
-    char.face.update(st.tSec ?? st.time ?? 0, {
-      expr: st.expr,
-      viseme: st.viseme,
-      visemeWeight: st.visemeWeight,
-      visemeTrack: st.visemeTrack,
-      faceTimeline: st.faceTimeline,
-      gaze: st.gaze,
-      gazeX: st.gazeX ?? undefined,
-      gazeY: st.gazeY ?? undefined,
-      blink: st.blinking ? 1.0 : (st.blink ?? undefined),
-      autoBlink: st.autoBlink,
-      fx: st.faceFx ?? st.fx,
-      duration: st.faceDuration,
-      overshoot: st.faceOvershoot,
-    });
+  const isSpeakingVis = Boolean(st.viseme && st.viseme !== 'X' && st.viseme !== 'REST') || (Array.isArray(st.visemeTrack) && st.visemeTrack.length > 0);
+  const liveFaceOpts = {
+    expr: st.expr,
+    viseme: st.viseme,
+    visemeWeight: st.visemeWeight,
+    visemeOpen: st.visemeOpen ?? st.visemeWeight,
+    visemeTrack: st.visemeTrack,
+    faceTimeline: st.faceTimeline,
+    gaze: st.gaze,
+    gazeX: clamp((st.gazeX ?? 0) + (gazeLead.x || 0) + sacc.dx, -1, 1),
+    gazeY: clamp((st.gazeY ?? 0) + (gazeLead.y || 0) + sacc.dy, -1, 1),
+    blink: st.blinking ? 1.0 : (st.blink ?? (cBlink?.coupled ? cBlink.blink : undefined)),
+    blinkRate: fm.blinkRate,
+    autoBlink: st.autoBlink,
+    pupilScale: st.pupilScale ?? fm.pupilScale,
+    jawAction: st.jawAction ?? (isSpeakingVis && jali ? jali.jawAction : undefined),
+    lipPucker: st.lipPucker ?? (isSpeakingVis && jali ? jali.lipPucker : undefined),
+    browAsymL: st.browAsymL ?? (asym ? asym.browL - 1.0 : 0),
+    browAsymR: st.browAsymR ?? (asym ? asym.browR - 1.0 : 0),
+    smileAsymL: st.smileAsymL ?? (asym ? asym.smileL - 1.0 : 0),
+    smileAsymR: st.smileAsymR ?? (asym ? asym.smileR - 1.0 : 0),
+    fx: st.faceFx ?? st.fx,
+    duration: st.faceDuration,
+    overshoot: st.faceOvershoot,
+  };
+
+  if (char.faceV16 && typeof char.faceV16.applyState === 'function') {
+    char.faceV16.applyState(tCur, liveFaceOpts);
+  } else if (char.face && typeof char.face.update === 'function') {
+    char.face.update(tCur, liveFaceOpts);
   } else if (st.expr && typeof char.setExpression === 'function') {
     char.setExpression(st.blinking ? 'blink' : st.expr);
   }

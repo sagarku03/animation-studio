@@ -1,4 +1,4 @@
-# Creative Director Playbook — Visual Brain & Critic Loop (`v4.0.0`)
+# Director Playbook — Visual Brain & Critic Loop (`v7.0.0`)
 
 Use this playbook **before writing any scene JS (`app.js`, `worlds_builder.js`)**. Every video MUST be directed as a visual story first, passed through `studio_direct_storyboard` + `studio_critique_storyboard` (`>= 80/100`, `0` hard failures), challenged by an isolated **Creative Critic**, and framed dynamically with `vendor/director_cam.js`.
 

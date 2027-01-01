@@ -4,6 +4,12 @@ import json
 import os
 
 from .common import VALID_CAMERA_HEIGHTS, VALID_CAMERA_MOVES, VALID_COMPOSITIONS, VALID_SHOT_TYPES, VALID_STYLE_BIBLE_MODES
+from .director_gate import (
+    validate_causal_dag,
+    validate_environment_timeline,
+    validate_object_inventories,
+    validate_prop_ledger,
+)
 
 
 def compute_cast_signature(ch: dict) -> str:
@@ -142,6 +148,24 @@ def tool_plan_film_storyboard(args: dict) -> dict:
             )
         else:
             seen_cast[sig] = cid
+
+    # v7.0.0 Director Gate checks: causal DAG, prop ledger, object inventories & environment timeline
+    dag_res = validate_causal_dag(bp)
+    errors.extend(dag_res["errors"])
+    led_res = validate_prop_ledger(bp)
+    errors.extend(led_res["errors"])
+    inv_res = validate_object_inventories(bp)
+    errors.extend(inv_res["errors"])
+    env_res = validate_environment_timeline(bp)
+    errors.extend(env_res["errors"])
+    warnings.extend(env_res["warnings"])
+
+    if "scene_breakdown" in bp and bp["scene_breakdown"] is not None:
+        sb = bp["scene_breakdown"]
+        if not isinstance(sb, dict):
+            errors.append("scene_breakdown must be an object (e.g. {objective, obstacle, value_turn}).")
+        elif not str(sb.get("value_turn") or "").strip():
+            warnings.append("scene_breakdown missing 'value_turn' (declare start->end dramatic value shift).")
 
     if errors:
         return {"ok": False, "errors": errors, "warnings": warnings}

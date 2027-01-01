@@ -1179,6 +1179,24 @@ export function createFaceAnimator3D(THREE, opts = {}) {
       if (vs.weight > 0.01) st = applyVisemeOverlay(st, vs.viseme, vs.weight);
     }
 
+    // v6.14.0 Live pupil dilation + JALI jaw-lip decoupling + L/R brow & smile asymmetry!
+    if (Number.isFinite(callOpts.pupilScale)) {
+      st.pupilScale = clamp(callOpts.pupilScale, 0.42, 1.32);
+    }
+    if (Number.isFinite(callOpts.jawAction)) {
+      st.mouthOpen = clamp(st.mouthOpen * 0.45 + callOpts.jawAction * 0.72, 0, 1.0);
+    }
+    if (Number.isFinite(callOpts.lipPucker)) {
+      const pk = clamp01(callOpts.lipPucker);
+      st.mouthWidth = clamp(st.mouthWidth * (1.0 - pk * 0.40), 0.36, 1.38);
+      st.mouthRound = clamp(Math.max(st.mouthRound || 0, pk * 0.85), 0, 1.0);
+    }
+    if (Number.isFinite(callOpts.browAsymL)) st.browYL += clamp(callOpts.browAsymL, -0.35, 0.35);
+    if (Number.isFinite(callOpts.browAsymR)) st.browYR += clamp(callOpts.browAsymR, -0.35, 0.35);
+    if (Number.isFinite(callOpts.smileAsymL) || Number.isFinite(callOpts.smileAsymR)) {
+      st.mouthAsym = clamp((st.mouthAsym || 0) + ((callOpts.smileAsymR || 0) - (callOpts.smileAsymL || 0)) * 2.0, -1, 1);
+    }
+
     // Gaze + subtle micro-saccades
     const saccX = Math.sin(t * 0.91 + seed * 1.7) * 0.05;
     const saccY = Math.cos(t * 0.67 + seed * 2.3) * 0.035;

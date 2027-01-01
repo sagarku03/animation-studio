@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-029]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-074]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -461,7 +461,7 @@ def tool_audit_scene(args: dict) -> dict:
                 "Use computePairedSpacing() + solvePairedFightFrame() (vendor/char3d_events.js) + verifySceneEvents()."
             )
 
-    # [RULE-032] Creative Director storyboard critique gate (anti-boring, hook, ASL, motivation, prop continuity)
+    # [RULE-032] Director storyboard critique gate (anti-boring, hook, ASL, motivation, prop continuity)
     bp_path = os.path.join(project_dir, "director_blueprint.json")
     strict_director = bool(args.get("strict_director", False))
     strict_vram = bool(args.get("strict_vram", False))
@@ -474,7 +474,7 @@ def tool_audit_scene(args: dict) -> dict:
                 summary = f"score={cd_res['score']}/100 ({cd_res['grade']}), hard_failures={len(cd_res['hard_failures'])}"
                 first_hf = cd_res["hard_failures"][0] if cd_res["hard_failures"] else "below 80/100 threshold"
                 msg = (
-                    f"[RULE-032] Creative Director gate not passed ({summary}): {first_hf}. "
+                    f"[RULE-032] Director gate not passed ({summary}): {first_hf}. "
                     "Run studio_critique_storyboard() and patch flagged shots via creative_director_playbook.md."
                 )
                 if strict_director:
@@ -735,6 +735,145 @@ def tool_audit_scene(args: dict) -> dict:
             "keep distant forest/booths/pebbles `castShadow = false` so Android playback stays butter-smooth!"
         )
 
+    # [RULE-061] v6.11.0 Robotic Raw Math.sin() Character Motion Guard
+    if re.search(r"\b(?:\w+\.)?(?:shoulder|arm[LR]|pelvis|torsoGrp|headPivot)\.rotation\.[xyz]\s*[+]?=\s*[^;\n]*Math\.sin\s*\(", js) and not any(
+        k in js for k in ("natural_motion_v2", "evaluateOrganicMicroLayer", "applyNaturalMotionEnhancements", "fbmNoise1D", "sampleSmoothBakedActing", "applySmoothBakedActing")
+    ):
+        warnings.append(
+            "[RULE-061] Robotic linear Math.sin() bone motion detected! Layer non-repeating Perlin micro-sway, momentum lean & clavicle lift "
+            "via `vendor/natural_motion_v2.js` (`evaluateOrganicMicroLayer`, `applyNaturalMotionEnhancements`, `fbmNoise1D`)."
+        )
+
+    # [RULE-062] v6.11.0 Secondary Physics & Cloth/Petal Follow Advisory
+    if re.search(r"\b(?:scarf|cape|flag|pallu|saree|dupatta|drawstring|petals)\b", js, re.IGNORECASE) and dur_val >= 6.0 and not any(
+        k in js for k in ("secondary_physics", "createSpringBoneChain", "createVerletClothMesh", "createFollowingPetalsAndWater")
+    ):
+        warnings.append(
+            "[RULE-062] Static cloth/accessory risk: scene references scarf/cape/flag/pallu/saree/dupatta/drawstring/petals without "
+            "`vendor/secondary_physics.js` (`createSpringBoneChain`, `createVerletClothMesh`, `createFollowingPetalsAndWater`)."
+        )
+
+    # [RULE-063] v6.11.0 Natural Locomotion (Momentum Lean, Look-At Lead, Terrain Foot IK & Inertialization)
+    if uses_toon3d and dur_val >= 8.0 and re.search(r"\b(?:walk|run|evaluateGait|stride)\b", js, re.IGNORECASE) and not any(
+        k in js for k in ("natural_motion_v2", "computeMomentumLean", "applyLookAtLead", "solveTerrainFootIK", "evaluateInertializedTransition", "applyNaturalMotionEnhancements")
+    ):
+        warnings.append(
+            "[RULE-063] Flat locomotion risk: walking/running toon3D reel lacks `vendor/natural_motion_v2.js` momentum lean, "
+            "eye/head look-at lead, terrain slope foot IK, or C1 inertialized transitions."
+        )
+
+    # [RULE-064] v6.11.0 Realistic Materials Advisory (SSS Skin, Anisotropic Silk & Carved Sandstone)
+    if re.search(r"\b(?:silk|saree|dupatta|pallu|sandstone|temple\s*wall|carved\s*pillar|sssSkin|realistic\s*skin)\b", js, re.IGNORECASE) and not any(
+        k in js for k in ("realistic_materials", "createSkinSSSMaterial", "createRealisticSilkMaterial", "createCarvedSandstoneMaterial")
+    ):
+        warnings.append(
+            "[RULE-064] Plastic material risk: scene references silk/saree/pallu/sandstone/temple/realistic skin without "
+            "`vendor/realistic_materials.js` (`createSkinSSSMaterial`, `createRealisticSilkMaterial`, `createCarvedSandstoneMaterial`)."
+        )
+
+    # [RULE-065] v6.12.0 Unified 5-Stage Animation Pipeline & Pro Hand/Finger Guard
+    if uses_toon3d and dur_val >= 8.0 and not any(
+        k in js for k in ("anim_pipeline", "hand_kinematics_pro", "char3d_anim", "smooth_motion", "evaluateProHandPipeline", "evaluateActorPipeline")
+    ):
+        warnings.append(
+            "[RULE-065] Frozen hand/un-ordered pipeline risk: toon3D reel lacks `vendor/anim_pipeline.js` / `vendor/hand_kinematics_pro.js` "
+            "(auto Feix grasps, relaxed curl, pinky->index cascade, forearm twist & wrist drag)."
+        )
+
+    # [RULE-066] v6.12.0 Biomechanical 5-Phase Jump Guard (anti stiff vertical "statue jump"!)
+    if uses_toon3d and re.search(r"\b(?:jumpY|dropBounce|jumpFromStep|airborne)\b", js) and "evaluateJumpArcPose" not in js and "evaluateKineticWinJump" not in js:
+        warnings.append(
+            "[RULE-066] Stiff statue-jump risk: jumping/dropping character detected without `evaluateJumpArcPose()` "
+            "(5-phase crouch anticipation -> takeoff -> apex tuck -> landing squash -> spring recovery)."
+        )
+
+    # [RULE-067] v6.12.0 Facial Micro-Life Guard (saccades, coupled blink, pupil dilation, JALI & asymmetry)
+    if uses_toon3d and dur_val >= 8.0 and not any(
+        k in js for k in ("face_micro_life", "char3d_anim", "smooth_motion", "sampleMicroSaccades", "evaluateJaliJawLip")
+    ):
+        warnings.append(
+            "[RULE-067] Dead-face risk: toon3D reel >= 8s lacks `vendor/face_micro_life.js` "
+            "(micro eye saccades, coupled blink, pupil dilation, JALI jaw-lip decoupling & facial asymmetry)."
+        )
+
+    # [RULE-068] v6.13.0 Anti-Robot Minimum-Jerk & Critically-Damped Smoothing Guard
+    if uses_toon3d and dur_val >= 8.0 and not any(
+        k in js for k in ("human_smooth_core", "sampleHumanizedPose", "minimumJerk", "smooth_motion", "applySmoothBakedActing")
+    ):
+        warnings.append(
+            "[RULE-068] Robotic infinite-jerk risk: toon3D reel >= 8s lacks `vendor/human_smooth_core.js` "
+            "(Flash & Hogan minimum-jerk, hierarchical critically-damped joint smoothing, successive breaking of joints, C2 B-spline & root-velocity coupling)."
+        )
+
+    # [RULE-069] v6.14.0 Situation-Director & Real Rig Anatomy Wiring Guard
+    if uses_toon3d and dur_val >= 8.0 and not any(
+        k in js for k in ("situation_director", "SITUATION_PROFILES", "resolveSituationProfile", "anim_pipeline", "evaluateActorPipeline", "applyCharacterMotion", "applySmoothBakedActing")
+    ):
+        warnings.append(
+            "[RULE-069] Un-directed flat-mood risk: toon3D reel >= 8s lacks `vendor/situation_director.js` "
+            "(12 mood/action profiles auto-tuning posture, breathing, clavicle lift, hands, saccades, blink rate, pupils, JALI, asymmetry & cloth wind)."
+        )
+
+    # [RULE-070] v6.15.0 Hero-Grade NPC Parity Guard (NO dot-eye capsule/bot placeholder NPCs!)
+    if re.search(r"function\s+create(?:Lite|Simple|Dummy|Cheap|Bot|Placeholder)\w*(?:Guard|Npc|NPC|Character|Man|Crowd|Butler)\b", js):
+        warnings.append(
+            "[RULE-070] Cheap placeholder NPC detected! Never build custom dot-eye/capsule bot helpers — "
+            "reuse `createToon3DCharacter()` (`vendor/char3d_rig.js`) or Hero-Grade `createHeroFamilyNPC()` (`vendor/hero_npc.js`) "
+            "so EVERY side character & crowd member has exact Hero proportions, `face_pack_v2` faces, 4-finger hands & `evaluateGait()`!"
+        )
+    if uses_toon3d and re.search(r"\beyeGeo\b", js) and "SphereGeometry" in js and "hero_npc" not in js:
+        warnings.append(
+            "[RULE-070] Dot-eye sphere placeholder detected on 3D character! Use `upgradeActorFace()` or `createHeroFamilyNPC()` cached `face_pack_v2` textures instead."
+        )
+
+    # --- v7.0.0 Director Runtime Gates ([RULE-071]..[RULE-074]) ---
+    # Strip single-line and block comments before static regex checks to eliminate comment false-positives
+    js_nocomments = re.sub(r"/\*[\s\S]*?\*/", "", re.sub(r"(?<!:)//[^\n]*", "", js))
+
+    # [RULE-071] Un-gated rain / premature weather risk (must wire fx_fsm.js / causal_dag!)
+    if re.search(r"\b(?:rainCount|rainLines|rainDrops|rainMesh|rainEmitter|createRain(?:System)?|rainStreaks)\b", js_nocomments) and not any(
+        k in js_nocomments for k in ("fx_fsm", "evaluateWeatherFSM", "validateWeatherTimeline")
+    ):
+        msg71 = (
+            "[RULE-071] Un-gated weather/rain FX detected without `vendor/fx_fsm.js` (`evaluateWeatherFSM`) — "
+            "high risk of premature rain at t=0 before narration trigger word cue!"
+        )
+        (issues if strict_director else warnings).append(msg71)
+
+    # [RULE-072] Floating hand-held prop positioning without prop_sockets.js / attachPropToSocket
+    if re.search(r"\b(?!cupboard\b)\w*(?:spoon|cup|mug|umbrella|phone|briefcase|keyProp|noteProp)\w*\.position\.(?:set|copy)\s*\(", js_nocomments, re.IGNORECASE) and not any(
+        k in js_nocomments for k in ("prop_sockets", "attachPropToSocket", "createPropRoot", "attachPropToHandBone", "char3d_interact")
+    ):
+        msg72 = (
+            "[RULE-072] Raw floating prop `.position.set/copy()` detected without `vendor/prop_sockets.js` "
+            "(`createPropRoot` + `attachPropToSocket` + `checkPropContact` <= 0.03m / >= 40px punchline CU)!"
+        )
+        (issues if strict_director else warnings).append(msg72)
+
+    # [RULE-073] Protective umbrella mounted on guard local space without blocking_solver.js
+    if re.search(r"\b(?:guard|butler|npc)\w*(?:\.\w+)*\.add\s*\(\s*\w*umb|\bumbrella\w*\.parent\s*=\s*\w*(?:guard|npc)", js_nocomments, re.IGNORECASE) and not any(
+        k in js_nocomments for k in ("blocking_solver", "solveVIPUmbrellaTarget", "checkShieldCoverage9Ray")
+    ):
+        msg73 = (
+            "[RULE-073] Umbrella mounted directly onto guard local space without `vendor/blocking_solver.js` "
+            "(`solveVIPUmbrellaTarget` + `checkShieldCoverage9Ray` — risk of guard shielding himself instead of VIP!)."
+        )
+        (issues if strict_director else warnings).append(msg73)
+
+    # [RULE-074] Zero-Bypass Director Blueprint Gate (blocking when strict_director=True!)
+    if strict_director or (uses_toon3d and dur_val >= 10.0):
+        from .director_gate import require_approved_blueprint
+        gate_res = require_approved_blueprint(project_dir, allow_legacy=False)
+        if not gate_res["ok"]:
+            first_err = gate_res["errors"][0] if gate_res["errors"] else "director blueprint not approved"
+            msg74 = f"[RULE-074] Director Zero-Bypass gate failed: {first_err}"
+            if strict_director:
+                issues.append(msg74)
+            elif not os.path.isfile(bp_path):
+                warnings.append(msg74)
+            elif any(not e.startswith("CRITIQUE_NOT_APPROVED:") for e in gate_res["errors"]):
+                warnings.append(msg74)
+
     if strict_vram:
         for w in list(warnings):
             if w.startswith("[RULE-027] VRAM context-loss risk"):
@@ -756,22 +895,41 @@ def tool_audit_scene(args: dict) -> dict:
 
 
 def tool_package_toonforge_zip(args: dict) -> dict:
+    from .director_gate import build_release_manifest, require_approved_blueprint, verify_picture_lock, write_release_manifest
+
     project_dir = os.path.abspath(args["project_dir"])
     output_zip = os.path.abspath(args["output_zip"])
+    # v7.0.0: FAIL-CLOSED BY DEFAULT! Legacy bypass requires explicit allow_legacy=True (and strict_director=False).
+    allow_legacy = bool(args.get("allow_legacy", False))
+    strict_director = bool(args.get("strict_director", not allow_legacy))
     audit = tool_audit_scene({
         "project_dir": project_dir,
-        "strict_director": bool(args.get("strict_director", False)),
+        "strict_director": strict_director,
         "strict_vram": bool(args.get("strict_vram", True)),
     })
     if not audit["ok"]:
         return {"ok": False, "error": "Audit failed; fix issues before packaging.", "audit": audit}
+
+    director_gate = require_approved_blueprint(
+        project_dir,
+        allow_legacy=allow_legacy,
+        reject_drafts=strict_director,
+    )
+    if strict_director and not director_gate["ok"]:
+        return {"ok": False, "error": "Director gate failed; approve blueprint before packaging.", "director_gate": director_gate, "audit": audit}
+
+    lock_check = None
+    if strict_director:
+        lock_check = verify_picture_lock(project_dir)
+        if not lock_check["ok"]:
+            return {"ok": False, "error": "Picture lock verification failed.", "picture_lock_check": lock_check, "director_gate": director_gate, "audit": audit}
 
     os.makedirs(os.path.dirname(output_zip), exist_ok=True)
     added = []
     with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for root, _, files in os.walk(project_dir):
             for fn in sorted(files):
-                if fn.endswith((".mp4", ".wav", ".tmp.wav", ".zip", ".DS_Store")):
+                if fn.endswith((".mp4", ".wav", ".tmp.wav", ".zip", ".DS_Store")) or fn == "release_manifest.json":
                     continue
                 full = os.path.join(root, fn)
                 rel = os.path.relpath(full, project_dir).replace("\\", "/")
@@ -779,5 +937,26 @@ def tool_package_toonforge_zip(args: dict) -> dict:
                     continue
                 zf.write(full, rel)
                 added.append(rel)
+        manifest = build_release_manifest(project_dir, added, director_gate=director_gate, audit_report=audit)
+        zf.writestr("release_manifest.json", json.dumps(manifest, indent=2, ensure_ascii=False))
+        added.append("release_manifest.json")
 
-    return {"ok": True, "output_zip": output_zip, "bytes": os.path.getsize(output_zip), "files_count": len(added), "audit": audit}
+    # Persist release_manifest.json alongside project when explicitly requested
+    manifest_path = None
+    if bool(args.get("write_manifest", False)):
+        wm = write_release_manifest(project_dir, output_zip, added_files=[f for f in added if f != "release_manifest.json"], director_gate=director_gate, audit_report=audit)
+        manifest_path = wm.get("manifest_path")
+
+    # Strip heavy blueprint dict from MCP response payload while preserving full verdict
+    gate_summary = {k: v for k, v in director_gate.items() if k not in ("blueprint", "critique")}
+    return {
+        "ok": True,
+        "output_zip": output_zip,
+        "bytes": os.path.getsize(output_zip),
+        "files_count": len(added),
+        "director_gate": gate_summary,
+        "picture_lock_check": lock_check,
+        "release_manifest": manifest,
+        "manifest_path": manifest_path,
+        "audit": audit,
+    }

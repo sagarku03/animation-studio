@@ -1,5 +1,5 @@
 /**
- * Creative Director Runtime Camera & Framing Solver (`vendor/director_cam.js` v2.0)
+ * Director Runtime Camera & Framing Solver (`vendor/director_cam.js` v2.0)
  * Toric-inspired shot composer (Lino & Christie 2015) + automated shot score
  * Fixes from 2,947-source audit:
  *   - Uses canonical SHOT_FRAMINGS (16 shot sizes + 7 legacy aliases) from camera_rig.js

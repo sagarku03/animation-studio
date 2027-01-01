@@ -11,7 +11,7 @@ Synced directly with `mcp_server/audit.py` and `mcp_server/director.py` (`v6.9.0
 - **`[RULE-059]` Anti-Rubber-Band Spline Guard (`v6.9.0`):** NEVER mix `lerp(rawU, smootherstep(rawU), ...)` inside timed Catmull-Rom splines (causes stop-start lag feel!). Use **`evaluateTimeSplineC1()`** (`vendor/camera_smooth_engine.js`).
 - **`[RULE-060]` Android Smooth Playback Guard (`v6.9.0`):** High-speed `drone_spline` tracks (`>= 10s`) should drive **`computeAutoWhipBlurFromVelocity()`** → `post.setWhipBlur()`, AND keep distant large `InstancedMesh` counts (`>= 100` trees/booths/pebbles) with **`castShadow = false`** to eliminate mobile WebView stutter!
 
-## Creative Director Critique Gates (`mcp_server/director.py`)
+## Director Critique Gates (`mcp_server/director.py`)
 - **`[CD-32]`** Non-whip pan speed comfort limit (`<= 35°/s`).
 - **`[CD-33]`** Dutch tilt comfort cap (`<= ±15°` sustained, `<= 22°` hard fail).
 - **`[CD-34]`** Ultra-wide lens floor (`>= 18mm`) & `far/near <= 3000`.
