@@ -292,7 +292,13 @@ def tool_generate_lipsync_data(args: dict) -> dict:
     }
 
     os.makedirs(project_dir, exist_ok=True)
-    out_js = os.path.join(project_dir, str(args.get("output_filename", "lipsync_data.js")))
+    raw_name = str(args.get("output_filename", "lipsync_data.js")).strip()
+    if not raw_name or ".." in raw_name.replace("\\", "/").split("/") or "/" in raw_name or "\\" in raw_name:
+        raise ValueError(f"Invalid output_filename (must be a safe basename without path traversal): {raw_name!r}")
+    out_name = os.path.basename(raw_name)
+    if not out_name.lower().endswith(".js"):
+        raise ValueError(f"output_filename must end with '.js': {out_name!r}")
+    out_js = os.path.join(project_dir, out_name)
     js_src = (
         "// Auto-generated offline lip-sync & speech-beat data (v6.0.0) — animation-studio\n"
         "// Reuses ./vendor/lipsync_runtime.js (14 visemes, -2f visual lead, McNeill beat peaks).\n"

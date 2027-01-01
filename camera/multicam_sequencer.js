@@ -168,6 +168,29 @@ export function createMultiCamSequencer(config = {}) {
     return { shot, state: finalState, whipBlur, trauma: tr.trauma };
   }
 
+function _deriveShotAngles(s) {
+  if (!s) return s;
+  const hasYaw = typeof s.camera_yaw_deg === 'number';
+  const hasPitch = typeof s.camera_pitch_deg === 'number';
+  const hasDist = typeof s.camera_dist === 'number' && s.camera_dist > 0;
+  if (hasYaw && hasPitch && hasDist) return s;
+  const p = Array.isArray(s.startPos) ? s.startPos : (s.startPos && typeof s.startPos === 'object' ? [s.startPos.x, s.startPos.y, s.startPos.z] : null);
+  const t = Array.isArray(s.startLook) ? s.startLook : (Array.isArray(s.target) ? s.target : (s.startLook && typeof s.startLook === 'object' ? [s.startLook.x, s.startLook.y, s.startLook.z] : [0, 1.0, 0]));
+  if (!p) return s;
+  const dx = (Number(p[0]) || 0) - (Number(t[0]) || 0);
+  const dy = (Number(p[1]) || 0) - (Number(t[1]) || 0);
+  const dz = (Number(p[2]) || 0) - (Number(t[2]) || 0);
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-4) return s;
+  const horiz = Math.hypot(dx, dz);
+  return {
+    ...s,
+    camera_yaw_deg: hasYaw ? s.camera_yaw_deg : (Math.atan2(dx, dz) * 180) / Math.PI,
+    camera_pitch_deg: hasPitch ? s.camera_pitch_deg : (Math.atan2(dy, horiz) * 180) / Math.PI,
+    camera_dist: hasDist ? s.camera_dist : dist,
+  };
+}
+
   function audit(opts = {}) {
     const { maxPanDegPerSec = 35.0, maxSustainedDutchDeg = 15.0, maxPeakDutchDeg = 22.0, near = 0.15, far = 320 } = opts;
     const warnings = [];
@@ -206,7 +229,7 @@ export function createMultiCamSequencer(config = {}) {
           consecutiveDupes++;
           warnings.push(`REPEAT_SCALE_3X: ${shots[i - 2].id}/${shots[i - 1].id}/${s.id} all use '${kinds[i]}'`);
         }
-        const c30 = check30DegreeRule(shots[i - 1], s);
+        const c30 = check30DegreeRule(_deriveShotAngles(shots[i - 1]), _deriveShotAngles(s));
         if (!c30.ok && c30.warning) warnings.push(c30.warning);
         if (s.axisRef && shots[i - 1].startPos && s.startPos) {
           const ax = checkAxis180(shots[i - 1].startPos, s.startPos, s.axisRef[0], s.axisRef[1]);

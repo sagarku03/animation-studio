@@ -490,6 +490,7 @@ export function scatterInstancedRing(THREE, opts = {}) {
   }
   inst.count = placed;
   inst.instanceMatrix.needsUpdate = true;
+  if (typeof inst.computeBoundingSphere === 'function') inst.computeBoundingSphere();
   return inst;
 }
 

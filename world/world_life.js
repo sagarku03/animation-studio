@@ -625,7 +625,7 @@ export function createWorldDensityAndLife(THREE, opts = {}) {
 
   // --- 8. 2 FULL ARTICULATED PROP-INTERACTION BACKGROUND ACTORS! ---
   // (A) Bench Buddy seated cleanly on park bench (-4.65, 0.03, -0.35, rotY=0.88) w/ Coffee Cup + Phone!
-  const benchVisitor = createArchetypeCharacter('casual', {
+  const benchVisitor = createArchetypeCharacter('hero', {
     archetype: 'bench_visitor', scale: 0.88, expression: 'neutral',
     outfit: 'hoodie', headwear: 'none', hasBadge: false,
     hoodieLit: '#5eb886', hoodieMid: '#3d875e', hoodieShd: '#204f35',

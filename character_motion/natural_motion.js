@@ -13,7 +13,6 @@ import {
 } from './char3d_anim.js';
 import { sampleMocapClip, blendCharacterStates, lerpAngle } from './char3d_mocap.js';
 import { solveTwoBoneArmIK, deadBlend } from './char3d_interact.js';
-import { applyNaturalMotionEnhancements } from './natural_motion_v2.js';
 
 /**
  * Helper to create a clean base pose object matching `char3d_mocap.js` schema.
@@ -188,19 +187,15 @@ export function evaluateMayaWalk(THREE, actor, t, startT = 12.18, endT = 14.38) 
   st.tSec = t;
   st.faceDuration = 0.0;
   st.autoBlink = true;
+  // v7.1.0 FIX: Feed evalPosFn directly into applyCharacterMotion's 5-stage pipeline (no double-application!)
+  st.THREE = THREE;
+  st.seed = 3;
+  st.mood = 'excited';
+  st.evalPosFn = (tq) => {
+    const uu = smootherstep(clamp01((tq - startT) / Math.max(0.01, endT - startT)));
+    return curve.getPointAt(uu);
+  };
   applyCharacterMotion(actor, st);
-  // v6.11.0: Automatic momentum lean, banking roll, Perlin micro-sway & clavicle lift on curved walk!
-  applyNaturalMotionEnhancements(THREE, actor, t, {
-    seed: 3,
-    mood: 'excited',
-    evalPosFn: (tq) => {
-      const uu = smootherstep(clamp01((tq - startT) / Math.max(0.01, endT - startT)));
-      return curve.getPointAt(uu);
-    },
-    strideState: gaitState,
-    microWeight: 0.45,
-    leanWeight: 0.85,
-  });
 }
 
 /**

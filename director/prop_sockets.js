@@ -262,16 +262,22 @@ export function checkPropScreenFootprint(THREE, propRoot, camera, viewportW, vie
     new THREE.Vector3(box.max.x, box.max.y, box.max.z),
   ];
 
-  // Transform to view space first to catch near-plane straddling without negative-w blowup!
+  // Transform to view space first to catch near-plane straddling AND beyond-far clipping without negative-w blowup!
   const invView = camera.matrixWorldInverse;
   const nearZ = -(Number(camera.near) || 0.1);
+  const farZ = -(Number(camera.far) || 1000.0);
   let behindNear = 0;
+  let beyondFar = 0;
   for (const c of corners) {
     const vc = c.clone().applyMatrix4(invView);
     if (vc.z > nearZ) behindNear++;
+    if (vc.z < farZ) beyondFar++;
   }
   if (behindNear === 8) {
     return { ok: false, inFront: 0, widthPx: 0, heightPx: 0, minDimPx: 0, maxDimPx: 0, minPx, reason: 'BEHIND_CAMERA' };
+  }
+  if (beyondFar === 8) {
+    return { ok: false, inFront: 0, widthPx: 0, heightPx: 0, minDimPx: 0, maxDimPx: 0, minPx, reason: 'BEYOND_FAR_PLANE' };
   }
   if (behindNear > 0) {
     return { ok: false, inFront: 8 - behindNear, widthPx: 0, heightPx: 0, minDimPx: 0, maxDimPx: 0, minPx, reason: 'STRADDLES_NEAR_PLANE' };
@@ -316,7 +322,7 @@ export function checkPropScreenFootprint(THREE, propRoot, camera, viewportW, vie
 /**
  * Batch QA audit across active scene props.
  */
-export function auditProps(THREE, entries = [], camera = null, viewportW = 1280, viewportH = 720) {
+export function auditProps(THREE, entries = [], camera = null, viewportW = 1280, viewportH = 720, opts = {}) {
   const results = [];
   const failures = [];
   for (const e of entries) {
@@ -339,6 +345,7 @@ export function auditProps(THREE, entries = [], camera = null, viewportW = 1280,
       row.footprint = checkPropScreenFootprint(THREE, e.propRoot, camera, viewportW, viewportH, {
         isPunchlineCU: e.isPunchlineCU,
         minPx: e.minPx,
+        logicalRef: e.logicalRef ?? opts.logicalRef,
       });
       if (!row.footprint.ok) {
         row.ok = false;

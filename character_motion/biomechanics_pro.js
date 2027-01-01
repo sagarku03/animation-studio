@@ -167,23 +167,38 @@ export function evaluateResidualHitReaction(tSec, hitEvent = null, opts = {}) {
 }
 
 /**
- * #20 — Corrective Muscle Bulge / Joint Volume Preservation.
- * Flexing elbow/knee swells soft capsule cross-section subtly while keeping total volume constant.
+ * #20 — Corrective Muscle Bulge / Joint Volume Preservation (v7.1.0 distortion-free fix).
+ * NEVER scales skeletal elbow/knee pivot bones (which stretches child forearms, hands, held props,
+ * shins & feet!). Instead stores volume-preservation bulge factors on `userData.__muscleBulge`
+ * and only applies squash-stretch to dedicated `userData.__isMuscleBulgeMesh` visual children.
  */
 export function applyCorrectiveMuscleBulge(actor, opts = {}) {
   if (!actor) return null;
   const maxGain = opts.maxGain ?? 0.085;
   const applyJoint = (joint, bendAmt) => {
-    if (!joint?.scale?.set) return 1.0;
     const bulge = 1.0 + _clamp01(bendAmt) * maxGain;
-    const invLen = 1.0 / Math.sqrt(bulge);
-    joint.scale.set(bulge, Math.max(0.92, invLen), bulge);
+    const invLen = Math.max(0.92, 1.0 / Math.sqrt(bulge));
+    if (joint) {
+      joint.userData = joint.userData || {};
+      joint.userData.__muscleBulge = { bulge, invLen };
+      if (Array.isArray(joint.children)) {
+        for (const ch of joint.children) {
+          if (ch?.userData?.__isMuscleBulgeMesh && ch.scale?.set) {
+            ch.scale.set(bulge, invLen, bulge);
+          }
+        }
+      }
+    }
     return bulge;
   };
   const bL = applyJoint(actor.armL?.elbow, Math.abs(actor.armL?.elbow?.rotation?.x || 0) / 2.0);
   const bR = applyJoint(actor.armR?.elbow, Math.abs(actor.armR?.elbow?.rotation?.x || 0) / 2.0);
   const kL = applyJoint(actor.legL?.knee, Math.abs(actor.legL?.knee?.rotation?.x || 0) / 2.2);
   const kR = applyJoint(actor.legR?.knee, Math.abs(actor.legR?.knee?.rotation?.x || 0) / 2.2);
+  if (actor.root) {
+    actor.root.userData = actor.root.userData || {};
+    actor.root.userData.__muscleBulge = { bL, bR, kL, kR };
+  }
   return { bL, bR, kL, kR };
 }
 

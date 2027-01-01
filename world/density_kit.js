@@ -84,7 +84,11 @@ export function attachGPUWindSway(THREE, mat, opts = {}) {
   const freq = opts.freq ?? 1.85;
   const uniforms = { uWindTime: { value: 0 } };
   mat.userData.windUniforms = uniforms;
-  mat.onBeforeCompile = (shader) => {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|wind_sway_${amp.toFixed(3)}_${freq.toFixed(2)}`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') prevCompile(shader, renderer);
     shader.uniforms.uWindTime = uniforms.uWindTime;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
@@ -801,7 +805,11 @@ export function buildRepoussoirFrame(THREE, opts = {}) {
  * Mikkelsen Stochastic Hex-Tiling GLSL Anti-Tiling Injector (#81).
  */
 export function applyMikkelsenHexTiling(mat, scale = 1.0) {
-  mat.onBeforeCompile = (shader) => {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|hex_tile_${Number(scale).toFixed(3)}`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') prevCompile(shader, renderer);
     shader.uniforms.uHexScale = { value: scale };
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -835,7 +843,11 @@ export function applyMikkelsenHexTiling(mat, scale = 1.0) {
 export function applyMacroMicroDetail(mat, opts = {}) {
   const macroAmt = opts.macroAmt ?? 0.16;
   const microFreq = opts.microFreq ?? 3.2;
-  mat.onBeforeCompile = (shader) => {
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = typeof mat.customProgramCacheKey === 'function' ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}|macro_micro_${macroAmt.toFixed(3)}_${microFreq.toFixed(2)}`;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') prevCompile(shader, renderer);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vDKitWPos;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvDKitWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -925,28 +937,40 @@ export function bakeStaticContactAO(THREE, renderer, targetGroup, opts = {}) {
   const halfSpan = opts.halfSpan ?? 24.0;
   const size = Math.min(512, opts.size ?? 512);
   const rt = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
-  const ortho = new THREE.OrthographicCamera(-halfSpan, halfSpan, halfSpan, -halfSpan, 0.2, 48.0);
-  ortho.position.set(0, -1.0, 0);
-  ortho.lookAt(0, 0, 0);
+  const ortho = new THREE.OrthographicCamera(-halfSpan, halfSpan, halfSpan, -halfSpan, 0.2, 64.0);
+  // Look straight down from above ground (positive Y -> y=0)
+  ortho.position.set(0, 24.0, 0);
   ortho.up.set(0, 0, -1);
+  ortho.lookAt(0, 0, 0);
+  ortho.updateMatrixWorld(true);
   const prevTarget = renderer.getRenderTarget();
-  const prevOverride = targetGroup.overrideMaterial;
+  const prevClearColor = typeof renderer.getClearColor === 'function' ? renderer.getClearColor(new THREE.Color()) : null;
+  const prevClearAlpha = typeof renderer.getClearAlpha === 'function' ? renderer.getClearAlpha() : 1.0;
   const depthMat = new THREE.MeshBasicMaterial({ color: '#1b1428', transparent: true, opacity: 0.24 });
   const snapScene = new THREE.Scene();
   const clone = targetGroup.clone(true);
-  clone.traverse((o) => { if (o.isMesh) o.material = depthMat; });
+  snapScene.overrideMaterial = depthMat;
   snapScene.add(clone);
+  if (typeof renderer.setClearColor === 'function') renderer.setClearColor(0x000000, 0.0);
   renderer.setRenderTarget(rt);
   renderer.clear();
   renderer.render(snapScene, ortho);
   renderer.setRenderTarget(prevTarget);
+  if (prevClearColor && typeof renderer.setClearColor === 'function') {
+    renderer.setClearColor(prevClearColor, prevClearAlpha);
+  }
+  snapScene.overrideMaterial = null;
+  clone.traverse((o) => {
+    if (o.isMesh) {
+      o.geometry = null;
+      o.material = null;
+    }
+  });
   depthMat.dispose();
-  if (prevOverride !== undefined) targetGroup.overrideMaterial = prevOverride;
-  const plane = new THREE.Mesh(
-    new THREE.PlaneGeometry(halfSpan * 2, halfSpan * 2).rotateX(-Math.PI * 0.5),
-    new THREE.MeshBasicMaterial({ map: rt.texture, transparent: true, opacity: 0.42, depthWrite: false })
-  );
+  const planeGeo = new THREE.PlaneGeometry(halfSpan * 2, halfSpan * 2).rotateX(-Math.PI * 0.5);
+  const planeMat = new THREE.MeshBasicMaterial({ map: rt.texture, transparent: true, opacity: 0.42, depthWrite: false });
+  const plane = new THREE.Mesh(planeGeo, planeMat);
   plane.position.y = 0.032;
   plane.name = 'baked_contact_ao';
-  return { mesh: plane, dispose: () => rt.dispose() };
+  return { mesh: plane, dispose: () => { rt.dispose(); planeGeo.dispose(); planeMat.dispose(); } };
 }

@@ -61,12 +61,15 @@ export function asymmetricEase(u, skew = 0.36) {
 export function evaluateBSplineC2(points, uRaw) {
   if (!Array.isArray(points) || points.length === 0) return [0, 0, 0];
   if (points.length === 1) return [...points[0]];
-  // Clamp endpoints naturally by padding first/last point
-  const pts = [points[0], ...points, points[points.length - 1]];
+  // Double-pad clamped endpoints (3 copies total of p0/pLast) so uniform cubic B-spline
+  // strictly interpolates p0 (u=0) and pN (u=1) WITHOUT dead start/end plateaus!
+  const pFirst = points[0];
+  const pLast = points[points.length - 1];
+  const pts = [pFirst, pFirst, ...points, pLast, pLast];
   const maxSeg = pts.length - 3;
   const s = _clamp01(uRaw) * maxSeg;
   const i = Math.min(maxSeg - 1, Math.floor(s));
-  const t = s - i;
+  const t = _clamp01(uRaw) === 1 ? 1.0 : (s - i);
   const t2 = t * t;
   const t3 = t2 * t;
 

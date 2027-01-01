@@ -26,6 +26,7 @@ jobs:
             node --check "$f"
           done
           node --check camera/index.js
+          node --check director/index.js
       - name: Run MCP, Audit & Node Unit Tests (zero-dep stdlib)
         run: python3 tests/test_mcp_and_audit.py
       - name: Test Toon3D SDF preview render (NumPy + Pillow)

@@ -265,7 +265,7 @@ export function bakeUltraSmoothCameraTrack60Hz(THREE, evalSampleFn, durationSec 
     for (let k = 0; k < len; k++) {
       tmpEye.set(spx[k], spy[k], spz[k]);
       tmpTgt.set(slx[k], sly[k], slz[k]);
-      const rDeg = lockHorizon ? srl[k] : srl[k];
+      const rDeg = srl[k];
       buildHorizonLockedQuat(THREE, tmpEye, tmpTgt, { rollDeg: rDeg, prevUp, outQuat: tmpQ });
       if (k > 0) {
         const dot = qx[k - 1] * tmpQ.x + qy[k - 1] * tmpQ.y + qz[k - 1] * tmpQ.z + qw[k - 1] * tmpQ.w;

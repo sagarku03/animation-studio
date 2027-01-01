@@ -10,6 +10,67 @@ import zipfile
 from .common import THIRD_PARTY_VENDOR, _sha256_file, resolve_vendor_path
 
 
+def _parse_bool(val, default: bool = False) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return bool(val)
+    s = str(val).strip().lower()
+    if s in ("1", "true", "yes", "on"):
+        return True
+    if s in ("0", "false", "no", "off", ""):
+        return False
+    return default
+
+
+def _strip_js_comments(src: str) -> str:
+    """Lexical JS comment stripper preserving single/double/template strings and URLs (http://)."""
+    out = []
+    i = 0
+    n = len(src)
+    while i < n:
+        c = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if c in ("'", '"', "`"):
+            q = c
+            out.append(c)
+            i += 1
+            while i < n:
+                ch = src[i]
+                out.append(ch)
+                if ch == "\\" and i + 1 < n:
+                    out.append(src[i + 1])
+                    i += 2
+                    continue
+                i += 1
+                if ch == q:
+                    break
+            continue
+        if c == "/" and nxt == "/":
+            i += 2
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
+                if src[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def _strip_js_func_decls(src: str) -> str:
+    """Replace `function foo(` headers so uncalled declarations never spoof call-expression checks."""
+    return re.sub(r"\bfunction\s+[A-Za-z_$][\w$]*\s*\(", "function __DECL__(", src)
+
+
 def _collect_local_js_graph(entry_js: str, project_dir: str) -> tuple[list[str], list[str], list[str]]:
     """Recursively follow relative ES module imports from app.js.
     Returns (authored_files, vendor_files, missing_rel_paths).
@@ -89,6 +150,9 @@ def tool_audit_scene(args: dict) -> dict:
     # Aggregate authored source (app.js + any split local modules like ./scenes/*.js)
     js_parts = [open(p, "r", encoding="utf-8", errors="ignore").read() for p in authored_files]
     js = "\n".join(js_parts)
+    # Strip comments lexically (preserves strings/template literals/URLs) & neutralize function declarations for call checks
+    js_nocomments = _strip_js_comments(js)
+    js_calls_only = _strip_js_func_decls(js_nocomments)
 
     if 'name="duration"' not in html and "name='duration'" not in html:
         warnings.append('index.html missing <meta name="duration" content="..."/> (ToonForge duration auto-detect).')
@@ -353,7 +417,7 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-027] Zero-box Toon3D anime-ink character quality & Android WebView VRAM guardrails
-    uses_toon3d = bool(re.search(r"char3d_rig|createToon3DCharacter", js))
+    uses_toon3d = bool(re.search(r"char3d_rig|createToon3DCharacter|hero_npc|createHeroFamilyNPC", js_nocomments))
     if uses_toon3d:
         ss_m = re.search(r"\bssScale\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)", js)
         if ss_m and float(ss_m.group(1)) > 1.35:
@@ -485,12 +549,12 @@ def tool_audit_scene(args: dict) -> dict:
             warnings.append(f"[RULE-032] Could not evaluate director_blueprint.json: {exc}")
 
     # [RULE-033] Night/Noir tone-mapping & measured PBR albedo floor (prevents black renders!)
-    if re.search(r"['\"](?:night|night_noir|blue_hour|cool_mystery)['\"]", js) and re.search(r"toneMapping\s*:\s*['\"]aces['\"]", js):
+    if re.search(r"['\"](?:night|night_noir|blue_hour|cool_mystery)['\"]", js_nocomments) and re.search(r"toneMapping\s*:\s*['\"]aces['\"]", js_nocomments):
         warnings.append(
             "[RULE-033] Night/blue-hour scene uses ACES tone mapping (prone to shadow crush & blue->magenta hue shift) — "
             "prefer toneMapping: 'agx' in createCinemaPostPipeline()."
         )
-    if re.search(r"(?:ground|floor|asphalt|road|wall|plaster|wood|brick)\w*[\s\S]{0,160}?color\s*:\s*['\"]#(?:0[0-9a-f]|1[0-9a-d]){3}['\"]", js, re.IGNORECASE):
+    if re.search(r"(?:ground|floor|asphalt|road|wall|plaster|wood|brick)\w*[\s\S]{0,160}?color\s*:\s*(?:['\"](?:#(?:0[0-9a-f]|1[0-9a-d]){3}|#[01]{3})(?![0-9a-f])['\"]|0x(?:0[0-9a-f]|1[0-9a-d]){3}(?![0-9a-f]))", js_nocomments, re.IGNORECASE):
         warnings.append(
             "[RULE-033] Physically implausible near-black dielectric albedo (< #1e1e1e / ~30 sRGB) detected — "
             "measured charcoal is ~#272727 and fresh asphalt is ~#353534 (physicallybased.info)."
@@ -735,18 +799,18 @@ def tool_audit_scene(args: dict) -> dict:
             "keep distant forest/booths/pebbles `castShadow = false` so Android playback stays butter-smooth!"
         )
 
-    # [RULE-061] v6.11.0 Robotic Raw Math.sin() Character Motion Guard
-    if re.search(r"\b(?:\w+\.)?(?:shoulder|arm[LR]|pelvis|torsoGrp|headPivot)\.rotation\.[xyz]\s*[+]?=\s*[^;\n]*Math\.sin\s*\(", js) and not any(
-        k in js for k in ("natural_motion_v2", "evaluateOrganicMicroLayer", "applyNaturalMotionEnhancements", "fbmNoise1D", "sampleSmoothBakedActing", "applySmoothBakedActing")
+    # [RULE-061] v6.11.0 Robotic Raw Math.sin() Character Motion Guard (requires actual call, not dead import!)
+    if re.search(r"\b(?:\w+\.)?(?:shoulder|arm[LR]|pelvis|torsoGrp|headPivot)\.rotation\.[xyz]\s*[+]?=\s*[^;\n]*Math\.sin\s*\(", js_nocomments) and not re.search(
+        r"\b(?:evaluateOrganicMicroLayer|applyNaturalMotionEnhancements|fbmNoise1D|sampleSmoothBakedActing|applySmoothBakedActing)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-061] Robotic linear Math.sin() bone motion detected! Layer non-repeating Perlin micro-sway, momentum lean & clavicle lift "
             "via `vendor/natural_motion_v2.js` (`evaluateOrganicMicroLayer`, `applyNaturalMotionEnhancements`, `fbmNoise1D`)."
         )
 
-    # [RULE-062] v6.11.0 Secondary Physics & Cloth/Petal Follow Advisory
-    if re.search(r"\b(?:scarf|cape|flag|pallu|saree|dupatta|drawstring|petals)\b", js, re.IGNORECASE) and dur_val >= 6.0 and not any(
-        k in js for k in ("secondary_physics", "createSpringBoneChain", "createVerletClothMesh", "createFollowingPetalsAndWater")
+    # [RULE-062] v6.11.0 Secondary Physics & Cloth/Petal Follow Advisory (requires actual call!)
+    if re.search(r"\b(?:scarf|cape|flag|pallu|saree|dupatta|drawstring|petals)\b", js_nocomments, re.IGNORECASE) and dur_val >= 6.0 and not re.search(
+        r"\b(?:createSpringBoneChain|createVerletClothMesh|createFollowingPetalsAndWater|createXPBDClothMesh)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-062] Static cloth/accessory risk: scene references scarf/cape/flag/pallu/saree/dupatta/drawstring/petals without "
@@ -754,8 +818,8 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-063] v6.11.0 Natural Locomotion (Momentum Lean, Look-At Lead, Terrain Foot IK & Inertialization)
-    if uses_toon3d and dur_val >= 8.0 and re.search(r"\b(?:walk|run|evaluateGait|stride)\b", js, re.IGNORECASE) and not any(
-        k in js for k in ("natural_motion_v2", "computeMomentumLean", "applyLookAtLead", "solveTerrainFootIK", "evaluateInertializedTransition", "applyNaturalMotionEnhancements")
+    if uses_toon3d and dur_val >= 8.0 and re.search(r"\b(?:walk|run|evaluateGait|stride)\b", js_nocomments, re.IGNORECASE) and not re.search(
+        r"\b(?:computeMomentumLean|applyLookAtLead|solveTerrainFootIK|evaluateInertializedTransition|applyNaturalMotionEnhancements|evaluateActorPipeline|applyCharacterMotion)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-063] Flat locomotion risk: walking/running toon3D reel lacks `vendor/natural_motion_v2.js` momentum lean, "
@@ -763,8 +827,8 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-064] v6.11.0 Realistic Materials Advisory (SSS Skin, Anisotropic Silk & Carved Sandstone)
-    if re.search(r"\b(?:silk|saree|dupatta|pallu|sandstone|temple\s*wall|carved\s*pillar|sssSkin|realistic\s*skin)\b", js, re.IGNORECASE) and not any(
-        k in js for k in ("realistic_materials", "createSkinSSSMaterial", "createRealisticSilkMaterial", "createCarvedSandstoneMaterial")
+    if re.search(r"\b(?:silk|saree|dupatta|pallu|sandstone|temple\s*wall|carved\s*pillar|sssSkin|realistic\s*skin)\b", js_nocomments, re.IGNORECASE) and not re.search(
+        r"\b(?:createSkinSSSMaterial|createRealisticSilkMaterial|createCarvedSandstoneMaterial)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-064] Plastic material risk: scene references silk/saree/pallu/sandstone/temple/realistic skin without "
@@ -772,8 +836,8 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-065] v6.12.0 Unified 5-Stage Animation Pipeline & Pro Hand/Finger Guard
-    if uses_toon3d and dur_val >= 8.0 and not any(
-        k in js for k in ("anim_pipeline", "hand_kinematics_pro", "char3d_anim", "smooth_motion", "evaluateProHandPipeline", "evaluateActorPipeline")
+    if uses_toon3d and dur_val >= 8.0 and not re.search(
+        r"\b(?:evaluateProHandPipeline|evaluateActorPipeline|applyCharacterMotion|applySmoothBakedActing|bakeActorTimeline|bakeCustomActorTimeline)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-065] Frozen hand/un-ordered pipeline risk: toon3D reel lacks `vendor/anim_pipeline.js` / `vendor/hand_kinematics_pro.js` "
@@ -781,15 +845,15 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-066] v6.12.0 Biomechanical 5-Phase Jump Guard (anti stiff vertical "statue jump"!)
-    if uses_toon3d and re.search(r"\b(?:jumpY|dropBounce|jumpFromStep|airborne)\b", js) and "evaluateJumpArcPose" not in js and "evaluateKineticWinJump" not in js:
+    if uses_toon3d and re.search(r"\b(?:jumpY|dropBounce|jumpFromStep|airborne)\b", js_nocomments) and not re.search(r"\b(?:evaluateJumpArcPose|evaluateKineticWinJump)\s*\(", js_nocomments):
         warnings.append(
             "[RULE-066] Stiff statue-jump risk: jumping/dropping character detected without `evaluateJumpArcPose()` "
             "(5-phase crouch anticipation -> takeoff -> apex tuck -> landing squash -> spring recovery)."
         )
 
     # [RULE-067] v6.12.0 Facial Micro-Life Guard (saccades, coupled blink, pupil dilation, JALI & asymmetry)
-    if uses_toon3d and dur_val >= 8.0 and not any(
-        k in js for k in ("face_micro_life", "char3d_anim", "smooth_motion", "sampleMicroSaccades", "evaluateJaliJawLip")
+    if uses_toon3d and dur_val >= 8.0 and not re.search(
+        r"\b(?:sampleMicroSaccades|evaluateJaliJawLip|evaluateCoupledBlinkAndNod|computePupilDilation|applyFacialAsymmetry|applyCharacterMotion|applySmoothBakedActing)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-067] Dead-face risk: toon3D reel >= 8s lacks `vendor/face_micro_life.js` "
@@ -797,8 +861,8 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-068] v6.13.0 Anti-Robot Minimum-Jerk & Critically-Damped Smoothing Guard
-    if uses_toon3d and dur_val >= 8.0 and not any(
-        k in js for k in ("human_smooth_core", "sampleHumanizedPose", "minimumJerk", "smooth_motion", "applySmoothBakedActing")
+    if uses_toon3d and dur_val >= 8.0 and not re.search(
+        r"\b(?:sampleHumanizedPose|minimumJerk|evaluateBSplineC2|blendPoseMinimumJerk|applyRootVelocityCoupling|applySuccessiveJointBreak|applySmoothBakedActing|bakeActorTimeline|bakeCustomActorTimeline)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-068] Robotic infinite-jerk risk: toon3D reel >= 8s lacks `vendor/human_smooth_core.js` "
@@ -806,57 +870,54 @@ def tool_audit_scene(args: dict) -> dict:
         )
 
     # [RULE-069] v6.14.0 Situation-Director & Real Rig Anatomy Wiring Guard
-    if uses_toon3d and dur_val >= 8.0 and not any(
-        k in js for k in ("situation_director", "SITUATION_PROFILES", "resolveSituationProfile", "anim_pipeline", "evaluateActorPipeline", "applyCharacterMotion", "applySmoothBakedActing")
+    if uses_toon3d and dur_val >= 8.0 and not re.search(
+        r"\b(?:resolveSituationProfile|applySituationToPipelineContext|evaluateActorPipeline|applyCharacterMotion|applySmoothBakedActing)\s*\(", js_nocomments
     ):
         warnings.append(
             "[RULE-069] Un-directed flat-mood risk: toon3D reel >= 8s lacks `vendor/situation_director.js` "
-            "(12 mood/action profiles auto-tuning posture, breathing, clavicle lift, hands, saccades, blink rate, pupils, JALI, asymmetry & cloth wind)."
+            "(13 mood/action profiles auto-tuning posture, breathing, clavicle lift, hands, saccades, blink rate, pupils, JALI, asymmetry & cloth wind)."
         )
 
     # [RULE-070] v6.15.0 Hero-Grade NPC Parity Guard (NO dot-eye capsule/bot placeholder NPCs!)
-    if re.search(r"function\s+create(?:Lite|Simple|Dummy|Cheap|Bot|Placeholder)\w*(?:Guard|Npc|NPC|Character|Man|Crowd|Butler)\b", js):
+    if re.search(r"function\s+create(?:Lite|Simple|Dummy|Cheap|Bot|Placeholder)\w*(?:Guard|Npc|NPC|Character|Man|Crowd|Butler)\b", js_nocomments):
         warnings.append(
             "[RULE-070] Cheap placeholder NPC detected! Never build custom dot-eye/capsule bot helpers — "
             "reuse `createToon3DCharacter()` (`vendor/char3d_rig.js`) or Hero-Grade `createHeroFamilyNPC()` (`vendor/hero_npc.js`) "
             "so EVERY side character & crowd member has exact Hero proportions, `face_pack_v2` faces, 4-finger hands & `evaluateGait()`!"
         )
-    if uses_toon3d and re.search(r"\beyeGeo\b", js) and "SphereGeometry" in js and "hero_npc" not in js:
+    if uses_toon3d and re.search(r"\beyeGeo\b", js_nocomments) and "SphereGeometry" in js_nocomments and "hero_npc" not in js_nocomments:
         warnings.append(
             "[RULE-070] Dot-eye sphere placeholder detected on 3D character! Use `upgradeActorFace()` or `createHeroFamilyNPC()` cached `face_pack_v2` textures instead."
         )
 
-    # --- v7.0.0 Director Runtime Gates ([RULE-071]..[RULE-074]) ---
-    # Strip single-line and block comments before static regex checks to eliminate comment false-positives
-    js_nocomments = re.sub(r"/\*[\s\S]*?\*/", "", re.sub(r"(?<!:)//[^\n]*", "", js))
-
-    # [RULE-071] Un-gated rain / premature weather risk (must wire fx_fsm.js / causal_dag!)
-    if re.search(r"\b(?:rainCount|rainLines|rainDrops|rainMesh|rainEmitter|createRain(?:System)?|rainStreaks)\b", js_nocomments) and not any(
-        k in js_nocomments for k in ("fx_fsm", "evaluateWeatherFSM", "validateWeatherTimeline")
+    # --- v7.1.0 Director Runtime Gates ([RULE-071]..[RULE-074], call-expression enforced!) ---
+    # [RULE-071] Un-gated rain / premature weather risk (must call evaluateWeatherFSM/validateWeatherTimeline!)
+    if re.search(r"\b(?:rainCount|rainLines|rainDrops|rainMesh|rainEmitter|createRainAndFloodFX|createRain(?:System)?|rainStreaks)\b", js_nocomments) and not re.search(
+        r"\b(?:evaluateWeatherFSM|validateWeatherTimeline)\s*\(", js_calls_only
     ):
         msg71 = (
-            "[RULE-071] Un-gated weather/rain FX detected without `vendor/fx_fsm.js` (`evaluateWeatherFSM`) — "
+            "[RULE-071] Un-gated weather/rain FX detected without calling `vendor/fx_fsm.js` (`evaluateWeatherFSM()`) — "
             "high risk of premature rain at t=0 before narration trigger word cue!"
         )
         (issues if strict_director else warnings).append(msg71)
 
-    # [RULE-072] Floating hand-held prop positioning without prop_sockets.js / attachPropToSocket
-    if re.search(r"\b(?!cupboard\b)\w*(?:spoon|cup|mug|umbrella|phone|briefcase|keyProp|noteProp)\w*\.position\.(?:set|copy)\s*\(", js_nocomments, re.IGNORECASE) and not any(
-        k in js_nocomments for k in ("prop_sockets", "attachPropToSocket", "createPropRoot", "attachPropToHandBone", "char3d_interact")
+    # [RULE-072] Floating hand-held prop positioning without calling prop_sockets.js / attachPropToSocket
+    if re.search(r"(?<![A-Za-z0-9_])(?!(?:my)?(?:cupboard|headphones?|microphone|gramophone)\b)\w*(?:spoon|cup|mug|umbrella|phone|briefcase|keyProp|noteProp)\w*\.position(?:\.(?:(?:set|copy|setScalar)\s*\(|[xyz]\s*(?:\+|-)?=)|\[\s*['\"][xyz]['\"]\s*\]\s*(?:\+|-)?=)", js_nocomments, re.IGNORECASE) and not re.search(
+        r"\b(?:attachPropToSocket|createPropRoot|attachPropToHandBone|applyPropStateAtTime|solveTwoBoneArmIK)\s*\(", js_calls_only
     ):
         msg72 = (
-            "[RULE-072] Raw floating prop `.position.set/copy()` detected without `vendor/prop_sockets.js` "
-            "(`createPropRoot` + `attachPropToSocket` + `checkPropContact` <= 0.03m / >= 40px punchline CU)!"
+            "[RULE-072] Raw floating prop `.position` mutation detected without calling `vendor/prop_sockets.js` "
+            "(`createPropRoot()` + `attachPropToSocket()` + `checkPropContact()` <= 0.03m / >= 40px punchline CU)!"
         )
         (issues if strict_director else warnings).append(msg72)
 
-    # [RULE-073] Protective umbrella mounted on guard local space without blocking_solver.js
-    if re.search(r"\b(?:guard|butler|npc)\w*(?:\.\w+)*\.add\s*\(\s*\w*umb|\bumbrella\w*\.parent\s*=\s*\w*(?:guard|npc)", js_nocomments, re.IGNORECASE) and not any(
-        k in js_nocomments for k in ("blocking_solver", "solveVIPUmbrellaTarget", "checkShieldCoverage9Ray")
+    # [RULE-073] Protective umbrella mounted on guard local space without calling blocking_solver.js
+    if re.search(r"\b(?:guard|butler|npc)\w*(?:\.\w+)*\.add\s*\(\s*\w*umb|\bumbrella\w*\.parent\s*=\s*\w*(?:guard|npc)", js_nocomments, re.IGNORECASE) and not re.search(
+        r"\b(?:solveVIPUmbrellaTarget|checkShieldCoverage9Ray)\s*\(", js_calls_only
     ):
         msg73 = (
-            "[RULE-073] Umbrella mounted directly onto guard local space without `vendor/blocking_solver.js` "
-            "(`solveVIPUmbrellaTarget` + `checkShieldCoverage9Ray` — risk of guard shielding himself instead of VIP!)."
+            "[RULE-073] Umbrella mounted directly onto guard local space without calling `vendor/blocking_solver.js` "
+            "(`solveVIPUmbrellaTarget()` + `checkShieldCoverage9Ray()` — risk of guard shielding himself instead of VIP!)."
         )
         (issues if strict_director else warnings).append(msg73)
 
@@ -899,13 +960,13 @@ def tool_package_toonforge_zip(args: dict) -> dict:
 
     project_dir = os.path.abspath(args["project_dir"])
     output_zip = os.path.abspath(args["output_zip"])
-    # v7.0.0: FAIL-CLOSED BY DEFAULT! Legacy bypass requires explicit allow_legacy=True (and strict_director=False).
-    allow_legacy = bool(args.get("allow_legacy", False))
-    strict_director = bool(args.get("strict_director", not allow_legacy))
+    # v7.1.0: FAIL-CLOSED BY DEFAULT! Strict bool parsing prevents "false" string turning truthy!
+    allow_legacy = _parse_bool(args.get("allow_legacy"), False)
+    enforce_director = _parse_bool(args.get("strict_director"), not allow_legacy) or (not allow_legacy)
     audit = tool_audit_scene({
         "project_dir": project_dir,
-        "strict_director": strict_director,
-        "strict_vram": bool(args.get("strict_vram", True)),
+        "strict_director": enforce_director,
+        "strict_vram": _parse_bool(args.get("strict_vram"), True),
     })
     if not audit["ok"]:
         return {"ok": False, "error": "Audit failed; fix issues before packaging.", "audit": audit}
@@ -913,13 +974,13 @@ def tool_package_toonforge_zip(args: dict) -> dict:
     director_gate = require_approved_blueprint(
         project_dir,
         allow_legacy=allow_legacy,
-        reject_drafts=strict_director,
+        reject_drafts=enforce_director,
     )
-    if strict_director and not director_gate["ok"]:
+    if enforce_director and not director_gate["ok"]:
         return {"ok": False, "error": "Director gate failed; approve blueprint before packaging.", "director_gate": director_gate, "audit": audit}
 
     lock_check = None
-    if strict_director:
+    if enforce_director:
         lock_check = verify_picture_lock(project_dir)
         if not lock_check["ok"]:
             return {"ok": False, "error": "Picture lock verification failed.", "picture_lock_check": lock_check, "director_gate": director_gate, "audit": audit}

@@ -385,6 +385,8 @@ export function createLivingStreet(THREE, opts = {}) {
   }
   for (const im of [npcTorsos, npcLegsL, npcLegsR, npcArmsL, npcArmsR, npcHeads, npcHairs]) {
     if (nActual === 0) im.visible = false;
+    im.frustumCulled = false; // dynamic walking crowd updates instanceMatrix every frame
+    if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
     group.add(im);
   }
 
@@ -397,6 +399,8 @@ export function createLivingStreet(THREE, opts = {}) {
   ], 3));
   wingGeo.computeVertexNormals();
   const birdMesh = new THREE.InstancedMesh(wingGeo, new THREE.MeshBasicMaterial({ color: '#3b4252', side: THREE.DoubleSide }), Math.max(1, bActual));
+  birdMesh.frustumCulled = false;
+  if (typeof birdMesh.computeBoundingSphere === 'function') birdMesh.computeBoundingSphere();
   if (bActual === 0) birdMesh.visible = false;
   const birdSeeds = [];
   for (let i = 0; i < bActual; i++) {

@@ -109,8 +109,8 @@ export function buildDefaultStudioPipeline() {
       if (st.groundYFn || st.terrainRaycaster) {
         report.footIK = solveTerrainFootIK(THREE, actor, st.groundYFn || st.terrainRaycaster, st, { meshes: st.groundMeshes || [] });
       }
-      if (st.legL?.ankleX !== undefined) report.footRollL = applyReverseFootRoll(actor.legL, st.legL.ankleX);
-      if (st.legR?.ankleX !== undefined) report.footRollR = applyReverseFootRoll(actor.legR, st.legR.ankleX);
+      if (st.legL?.ankleX !== undefined) report.footRollL = applyReverseFootRoll(actor.legL, st.legL.ankleX, st.legL.ankleZ ?? (actor.legL?.ankle?.rotation?.z || 0));
+      if (st.legR?.ankleX !== undefined) report.footRollR = applyReverseFootRoll(actor.legR, st.legR.ankleX, st.legR.ankleZ ?? (actor.legR?.ankle?.rotation?.z || 0));
       if (typeof st.evalPosFn === 'function') {
         report.momentumLean = computeMomentumLean(st.evalPosFn, tSec, { headingYaw: actor.root?.rotation?.y });
         report.balance = computeBalanceRecovery(st.evalPosFn, tSec);
@@ -168,8 +168,9 @@ export function buildDefaultStudioPipeline() {
         }
       }
       if (Array.isArray(st.secondaryChains)) {
+        const actorVel = Array.isArray(st.actorVel) || (st.actorVel && typeof st.actorVel === 'object') ? st.actorVel : null;
         for (const ch of st.secondaryChains) {
-          if (ch && typeof ch.update === 'function') ch.update(tSec, st.clothWindMul ?? 1.0);
+          if (ch && typeof ch.update === 'function') ch.update(tSec, actorVel);
         }
       }
     },
@@ -184,10 +185,10 @@ export function buildDefaultStudioPipeline() {
       const micro = evaluateOrganicMicroLayer(tSec, st.seed ?? 1, st.mood ?? 'calm');
       report.micro = micro;
       const spineGain = st.spineTwistGain ?? 1.0;
-      // v7.0.0 FIX: Honor situation posture strictly within clamped bounds (no post-clamp spineGain overshoot!)
+      // v7.1.0 FIX: Allow full situation posture range (+-0.24 pitch / +-0.12 roll) so urgent_sprint/sad_slump/stealth_sneak aren't clipped!
       const useSitPosture = st.applySituationPosture !== false && (Boolean(st.situation) || Boolean(st.applySituationPosture));
-      const pPosture = useSitPosture ? Math.max(-0.14, Math.min(0.14, st.situationPosturePitch || 0)) : 0;
-      const rPosture = useSitPosture ? Math.max(-0.10, Math.min(0.10, st.situationPostureRoll || 0)) : 0;
+      const pPosture = useSitPosture ? Math.max(-0.24, Math.min(0.24, st.situationPosturePitch || 0)) : 0;
+      const rPosture = useSitPosture ? Math.max(-0.12, Math.min(0.12, st.situationPostureRoll || 0)) : 0;
       const effPitch = (st.spineTwistPitch || 0) * spineGain + pPosture;
       const effRoll = (st.spineTwistRoll || 0) * spineGain + rPosture;
       if (st.spineTwistYaw || effPitch || effRoll) {

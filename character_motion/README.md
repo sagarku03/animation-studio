@@ -2,9 +2,9 @@
 
 > Jab bhi **"walk / run / hands / fingers / IK / mocap / smoothness sahi karo"** bolna ho, sirf is folder ko kholo.
 
-## Is Folder Me Kya Hai (`14` JS + Guide)
+## Is Folder Me Kya Hai (`15` JS + Guide)
 - **`human_smooth_core.js`** — **Anti-Robot Smoothness Core (`v6.13.0`):** Flash & Hogan minimum-jerk (`10u³ - 15u⁴ + 6u⁵`), hierarchical critically-damped joint smoothing (`sampleHumanizedPose`), successive breaking of joints, `C²` cubic B-spline, asymmetric ease & root-velocity coupling (`[RULE-068]`)
-- **`situation_director.js`** — **Situation-Based Auto-Director (`v6.14.0`):** 12 mood/action profiles (`calm_idle`, `happy_walk`, `urgent_sprint`, `sad_slump`, `shock_panic`, `angry_confront`, `talking_explain`, `jump_action`, `hit_recoil`, `victory_cheer`, `inspect_prop`, `stealth_sneak`) auto-tuning posture, breathing, clavicle gain, hand preset/tension/tremor/drumming, eye saccades, blink rate, pupil bias, JALI energy, asymmetry & cloth wind (`[RULE-069]`)
+- **`situation_director.js`** — **Situation-Based Auto-Director (`v6.14.0`):** `13` mood/action profiles (`calm_idle`, `happy_walk`, `urgent_sprint`, `sad_slump`, `shock_panic`, `angry_confront`, `talking_explain`, `jump_action`, `hit_recoil`, `victory_cheer`, `inspect_prop`, `stealth_sneak`, `umbrella_protect`) auto-tuning posture, breathing, clavicle gain, hand preset/tension/tremor/drumming, eye saccades, blink rate, pupil bias, JALI energy, asymmetry & cloth wind (`[RULE-069]`)
 - **`anim_pipeline.js`** — **Unified 5-Stage Auto-Evaluation Pipeline (`v6.12.0`):** Unreal/Unity-order priority stack (`FK → IK/FootRoll/Balance → Pro Hands → Secondary/Residual → Post Acting/Micro-Face`), auto-run by `char3d_anim.js`!
 - **`hand_kinematics_pro.js`** — **All 10 Hand/Finger Keywords (`v6.12.0`):** Feix/Yale grasps, opposition types, dynamic relaxed curl, tendon coupling, pinky→index cascade, forearm twist, wrist drag, finger arcs, palmar cupping, FABRIK contact IK (`[RULE-065]`)
 - **`biomechanics_pro.js`** — **6 Pro Biomechanics Keywords (`v6.12.0`):** reverse foot roll (`heel→ball→toe`), CoM Capture-Point balance recovery, residual PD hit reaction, 5-phase jump (`[RULE-066]`), muscle bulge, XPBD spatial-hash self-colliding cloth w/ `aTension`!

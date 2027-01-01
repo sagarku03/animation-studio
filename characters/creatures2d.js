@@ -254,7 +254,7 @@ export function createCreature2DBillboard(THREE, opts = {}) {
   let lastSectorIdx = null;
   function update(camera, state = {}) {
     const sel = selectTurnaroundView(camera.position, mesh.position, yaw, lastSectorIdx, 8);
-    if (sel && sel.sectorIdx !== undefined) lastSectorIdx = sel.sectorIdx;
+    if (sel && sel.idx !== undefined) lastSectorIdx = sel.idx;
     const mirror = sel.mirror;
     const key = `${kind}:${species}:${mirror ? 1 : 0}:${state.pose || ''}:${Math.floor((state.phase || 0) * 12)}:${state.blink || 0}`;
     if (key !== lastKey) {

@@ -1,7 +1,7 @@
 // Animation Studio — High-Poly Subdivided Clearcoat PBR Procedural Vehicles (v2.1)
 // Pure zero-dependency ES module (story-agnostic).
 // Replaces chunky low-poly toys and raw ExtrudeGeometry boxes with:
-//   - Catmull-Rom smooth subdivided Z-spine lofting (36 stations x 28 rounded ring vertices!)
+//   - Catmull-Rom smooth subdivided Z-spine lofting (36 stations x 20 rounded ring vertices!)
 //   - Automotive clearcoat MeshPhysicalMaterial (PMREM reflections, sharp specular highlights)
 //   - Beveled alloy wheels with brake discs, calipers & 10 sculpted spokes
 //   - Recessed wrap-around LED headlights & HDR emissive crimson taillights (feed Bloom naturally!)
@@ -246,7 +246,7 @@ export function createProceduralVehicle(THREE, opts = {}) {
   const wheelZFront = bodyType === 'suv' ? 1.44 : 1.38;
   const wheelZRear = bodyType === 'suv' ? -1.42 : -1.36;
 
-  const bodyGeo = createLoftedBodyGeometry(THREE, stations, { zSamples: 36, ringPts: 28 });
+  const bodyGeo = createLoftedBodyGeometry(THREE, stations, { zSamples: 36 });
   const paintMat = new THREE.MeshPhysicalMaterial({
     color: paintColor,
     roughness,

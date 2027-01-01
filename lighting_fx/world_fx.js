@@ -133,10 +133,11 @@ export function createRainAndFloodFX(THREE, opts = {}) {
   }
   group.add(rippleMesh);
 
+  let baseWaterY = waterY;
   const dummy = new THREE.Object3D();
   function update(tSec = 0) {
     const t = Number(tSec) || 0;
-    const wy = waterMesh ? waterMesh.position.y : waterY;
+    const wy = baseWaterY;
     for (let i = 0; i < rainSeeds.length; i++) {
       const r = rainSeeds[i];
       const u = (r.phase + t * r.speed * 1.15) % 1.0;
@@ -163,7 +164,7 @@ export function createRainAndFloodFX(THREE, opts = {}) {
     rippleMesh.instanceMatrix.needsUpdate = true;
     rippleMesh.visible = enableWater && Boolean(waterMesh && waterMesh.visible);
     if (waterMesh) {
-      waterMesh.position.y = wy + Math.sin(t * 1.6) * 0.012;
+      waterMesh.position.y = baseWaterY + Math.sin(t * 1.6) * 0.012;
     }
   }
 
@@ -175,9 +176,10 @@ export function createRainAndFloodFX(THREE, opts = {}) {
     rippleMesh,
     update,
     setFloodLevel(y) {
+      baseWaterY = Number(y) || 0;
       if (waterMesh) {
-        waterMesh.position.y = y;
-        waterMesh.visible = y > 0.01;
+        waterMesh.position.y = baseWaterY;
+        waterMesh.visible = baseWaterY > 0.01;
       }
     },
     sampleWaveHeight,

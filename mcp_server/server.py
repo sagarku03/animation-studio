@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v7.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v7.1.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
 Modular JSON-RPC 2.0 stdio server exposing 25 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
@@ -486,13 +486,15 @@ TOOLS = [
             "properties": {
                 "project_dir": {"type": "string"},
                 "strict_vram": {"type": "boolean"},
+                "reject_drafts": {"type": "boolean", "description": "Reject draft_auto_generated shots before locking (default true)."},
+                "require_causal_dag": {"type": "boolean", "description": "Require explicit causal_dag ordering cause -> effect (default true)."},
             },
             "required": ["project_dir"],
         },
     },
     {
         "name": "studio_package_toonforge_zip",
-        "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive with SHA-256 release_manifest.json (strict_vram defaults true; set strict_director=true for Zero-Bypass Director enforcement).",
+        "description": "Audit and package a verified Three.js WebGL2 project into an offline ToonForge-ready ZIP archive with SHA-256 release_manifest.json (FAIL-CLOSED by default: enforces Director blueprint + picture_lock.json unless allow_legacy=true; strict_vram defaults true).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -501,6 +503,7 @@ TOOLS = [
                 "strict_director": {"type": "boolean"},
                 "allow_legacy": {"type": "boolean"},
                 "strict_vram": {"type": "boolean"},
+                "write_manifest": {"type": "boolean", "description": "Also persist release_manifest.json alongside project_dir (default false)."},
             },
             "required": ["project_dir", "output_zip"],
         },
@@ -572,7 +575,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "7.0.0"},
+                "serverInfo": {"name": "animation-studio", "version": "7.1.0"},
             },
         }
     if method == "notifications/initialized":

@@ -262,6 +262,10 @@ export const FACE_EXPR_ALIASES = {
   giggle: 'laugh',
   friendly: 'neutral',
   curious: 'skeptical',
+  tired: 'sleepy',
+  warm: 'happy',
+  stern: 'angry',
+  determined: 'deadpan',
   stride: 'deadpan',
 };
 
@@ -1145,13 +1149,17 @@ export function createFaceAnimator3D(THREE, opts = {}) {
     const t = Math.max(0, Number(tSec) || 0);
     lastT = t;
 
+    const effBlinkPeriod = Number.isFinite(callOpts.blinkRate) && callOpts.blinkRate > 0
+      ? 60.0 / clamp(callOpts.blinkRate, 2.0, 120.0)
+      : (Number.isFinite(callOpts.blinkPeriod) && callOpts.blinkPeriod > 0 ? callOpts.blinkPeriod : blinkPeriod);
+
     let st;
     if (Array.isArray(callOpts.faceTimeline) && callOpts.faceTimeline.length) {
       st = evaluateFaceTimeline(callOpts.faceTimeline, t, {
         seed,
         transitionDur,
-        blinkPeriod,
         ...callOpts,
+        blinkPeriod: effBlinkPeriod,
       });
       curName = st.exprName || curName;
       return drawIfChanged(st);
@@ -1197,16 +1205,18 @@ export function createFaceAnimator3D(THREE, opts = {}) {
       st.mouthAsym = clamp((st.mouthAsym || 0) + ((callOpts.smileAsymR || 0) - (callOpts.smileAsymL || 0)) * 2.0, -1, 1);
     }
 
-    // Gaze + subtle micro-saccades
-    const saccX = Math.sin(t * 0.91 + seed * 1.7) * 0.05;
-    const saccY = Math.cos(t * 0.67 + seed * 2.3) * 0.035;
+    // Gaze + subtle micro-saccades (suppress internal double-saccade when caller supplies explicit gazeX/gazeY)
+    const hasExplicitGazeX = callOpts.gazeX !== undefined || Array.isArray(callOpts.gaze);
+    const hasExplicitGazeY = callOpts.gazeY !== undefined || Array.isArray(callOpts.gaze);
+    const saccX = hasExplicitGazeX ? 0 : Math.sin(t * 0.91 + seed * 1.7) * 0.05;
+    const saccY = hasExplicitGazeY ? 0 : Math.cos(t * 0.67 + seed * 2.3) * 0.035;
     st.gazeX = clamp((callOpts.gazeX ?? (Array.isArray(callOpts.gaze) ? callOpts.gaze[0] : st.gazeBiasX ?? 0)) + saccX, -1, 1);
     st.gazeY = clamp((callOpts.gazeY ?? (Array.isArray(callOpts.gaze) ? callOpts.gaze[1] : st.gazeBiasY ?? 0)) + saccY, -1, 1);
 
-    // Blink
+    // Blink (honors explicit blinkRate in blinks/min!)
     const manualBlink = callOpts.blink !== undefined && callOpts.blink !== null ? clamp01(Number(callOpts.blink)) : null;
     const autoB = (callOpts.autoBlink !== false && st.autoBlink !== false)
-      ? computeNaturalBlink(t, seed, blinkPeriod)
+      ? computeNaturalBlink(t, seed, effBlinkPeriod)
       : 0;
     st.blink = manualBlink !== null ? manualBlink : autoB;
 

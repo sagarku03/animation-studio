@@ -38,8 +38,9 @@ export const OPPOSITION_TYPES = {
  */
 export const FEIX_GRASP_TAXONOMY = {
   large_diameter: { category: 'power', opposition: 'palm_to_pad', vf: [['thumb'], ['index', 'middle', 'pinky']], preset: { curlI: 0.58, curlM: 0.62, curlP: 0.66, splay: 0.12, thumbOpp: 0.68, thumbFlex: 0.48, cup: 0.52, clawBack: 0 } },
-  medium_wrap:    { category: 'power', opposition: 'palm_to_pad', vf: [['palm'], ['thumb', 'index', 'middle', 'pinky']], preset: { ...HAND_PRESETS.bar_grip } },
-  power_fist:     { category: 'power', opposition: 'palm_to_pad', vf: [['palm'], ['index', 'middle', 'pinky'], ['thumb']], preset: { ...HAND_PRESETS.fist } },
+  // Exact inline mirrors of HAND_PRESETS.bar_grip & HAND_PRESETS.fist to prevent circular ESM TDZ crash!
+  medium_wrap:    { category: 'power', opposition: 'palm_to_pad', vf: [['palm'], ['thumb', 'index', 'middle', 'pinky']], preset: { curlI: 0.72, curlM: 0.76, curlP: 0.80, splay: 0.05, thumbOpp: 0.66, thumbFlex: 0.58, cup: 0.46, clawBack: 0.00 } },
+  power_fist:     { category: 'power', opposition: 'palm_to_pad', vf: [['palm'], ['index', 'middle', 'pinky'], ['thumb']], preset: { curlI: 0.96, curlM: 0.99, curlP: 1.00, splay: 0.00, thumbOpp: 0.92, thumbFlex: 0.86, cup: 0.72, clawBack: 0.00 } },
   sphere_power:   { category: 'power', opposition: 'palm_to_pad', vf: [['thumb'], ['index', 'middle', 'pinky']], preset: { curlI: 0.44, curlM: 0.48, curlP: 0.54, splay: 0.42, thumbOpp: 0.58, thumbFlex: 0.36, cup: 0.68, clawBack: 0 } },
   tip_pinch:      { category: 'precision', opposition: 'pad_to_pad', vf: [['thumb'], ['index']], preset: { curlI: 0.62, curlM: 0.34, curlP: 0.42, splay: 0.12, thumbOpp: 0.96, thumbFlex: 0.66, cup: 0.36, clawBack: 0 } },
   tripod_pinch:   { category: 'precision', opposition: 'pad_to_pad', vf: [['thumb'], ['index', 'middle']], preset: { curlI: 0.56, curlM: 0.58, curlP: 0.88, splay: 0.08, thumbOpp: 0.94, thumbFlex: 0.62, cup: 0.48, clawBack: 0 } },
@@ -366,13 +367,15 @@ export function evaluateProHandPipeline(hand, arm, tSec, opts = {}) {
   if (prevPresetName && HAND_PRESETS[prevPresetName] && tSec >= switchT && tSec - switchT < 0.42) {
     st = sampleCascadeFingerPose(HAND_PRESETS[prevPresetName], targetState, tSec, switchT);
   } else {
-    blendHandState(_proTmp, targetState, targetState, 0);
+    // Allocate a fresh state object so report.handL & report.handR never alias/overwrite each other!
+    const handSt = { curlI: 0.22, curlM: 0.34, curlP: 0.48, splay: 0.16, thumbOpp: 0.22, thumbFlex: 0.20, cup: 0.16, clawBack: 0 };
+    blendHandState(handSt, targetState, targetState, 0);
     // Subtle living cascade noise so even held hands breathe!
-    _proTmp.curlI = _clamp01(_proTmp.curlI + fbmNoise1D(tSec * 1.15, seed + 3, 2) * 0.07);
-    _proTmp.curlM = _clamp01(_proTmp.curlM + fbmNoise1D(tSec * 1.05 - 0.10, seed + 7, 2) * 0.09);
-    _proTmp.curlP = _clamp01(_proTmp.curlP + fbmNoise1D(tSec * 0.95 - 0.22, seed + 11, 2) * 0.11);
-    _proTmp.splay = _clamp01(_proTmp.splay + fbmNoise1D(tSec * 0.80, seed + 17, 2) * 0.06);
-    st = _proTmp;
+    handSt.curlI = _clamp01(handSt.curlI + fbmNoise1D(tSec * 1.15, seed + 3, 2) * 0.07);
+    handSt.curlM = _clamp01(handSt.curlM + fbmNoise1D(tSec * 1.05 - 0.10, seed + 7, 2) * 0.09);
+    handSt.curlP = _clamp01(handSt.curlP + fbmNoise1D(tSec * 0.95 - 0.22, seed + 11, 2) * 0.11);
+    handSt.splay = _clamp01(handSt.splay + fbmNoise1D(tSec * 0.80, seed + 17, 2) * 0.06);
+    st = handSt;
   }
 
   // #7 Palmar arch cupping coupled to grip tightness

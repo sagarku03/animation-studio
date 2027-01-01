@@ -336,10 +336,22 @@ export function resolveSituationProfile(hintOrPose = {}) {
     return SITUATION_PROFILES[hintOrPose] || SITUATION_PROFILES.calm_idle;
   }
   const st = hintOrPose || {};
+  if (st.id && SITUATION_PROFILES[st.id]) {
+    return SITUATION_PROFILES[st.id];
+  }
   if (st.situation && SITUATION_PROFILES[st.situation]) {
     return SITUATION_PROFILES[st.situation];
   }
-  if (st.hitEvent?.active !== false && st.hitEvent) return SITUATION_PROFILES.hit_recoil;
+  // Only trigger hit_recoil while hitEvent is actually active (respects tSec window when timestamped!)
+  const hitEvt = st.hitEvent;
+  if (hitEvt && hitEvt.active !== false) {
+    const tCur = Number(st.tSec ?? st.time);
+    const hasWindow = Number.isFinite(hitEvt.t) && Number.isFinite(tCur);
+    const dur = Number(hitEvt.duration ?? 1.2);
+    if (!hasWindow || (tCur >= hitEvt.t && tCur - hitEvt.t < dur)) {
+      return SITUATION_PROFILES.hit_recoil;
+    }
+  }
   const tag = String(st.beatId || st.pose || st.action || '').toLowerCase();
   const expr = String(st.expr || '').toLowerCase();
   const mood = String(st.mood || '').toLowerCase();

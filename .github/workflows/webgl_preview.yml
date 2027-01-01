@@ -44,6 +44,8 @@ jobs:
           else
             python3 -m playwright install-deps chromium
           fi
+      - name: Build flat vendor stage
+        run: python3 scripts/build_vendor.py
       - name: Audit + Render real WebGL2 SwiftShader contact sheet
         env:
           INPUT_PROJECT_PATH: ${{ github.event.inputs.project_path }}

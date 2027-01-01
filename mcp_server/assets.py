@@ -1,10 +1,13 @@
 """CC0 asset discovery and parallel disk-cached downloads (Poly Haven + Kenney + direct glTF/GLB)."""
 
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
+import urllib.parse
 import urllib.request
 
 from .common import (
@@ -18,10 +21,46 @@ from .common import (
 )
 
 
+def _validate_public_http_url(url: str) -> None:
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError(f"Only http:// or https:// URLs with a valid hostname are allowed (got {url!r}).")
+    host = parsed.hostname.strip().lower()
+    if host in ("localhost", "localhost.localdomain"):
+        raise ValueError(f"Blocked loopback URL: {url!r}")
+    try:
+        ip = ipaddress.ip_address(host)
+        if not ip.is_global:
+            raise ValueError(f"Blocked non-public IP URL: {url!r}")
+        return
+    except ValueError as exc:
+        if "Blocked non-public" in str(exc):
+            raise
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError:
+        return  # DNS failure will be handled cleanly by urlopen
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0])
+            if not ip.is_global:
+                raise ValueError(f"Blocked URL resolving to non-public IP {ip}: {url!r}")
+        except ValueError as exc:
+            if "Blocked URL" in str(exc):
+                raise
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_public_http_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def tool_fetch_cc0_model(args: dict) -> dict:
     """Download an offline CC0 .glb/.gltf model into models/ with magic-byte verification & manifest.json tracking."""
     models_dir = os.path.abspath(args["models_dir"])
     url = str(args["url"]).strip()
+    _validate_public_http_url(url)
     filename = os.path.basename(args["filename"]).strip()
     license_tag = str(args.get("license", "CC0")).strip()
     max_bytes = int(float(args.get("max_mb", 15.0)) * 1024 * 1024)
@@ -29,8 +68,9 @@ def tool_fetch_cc0_model(args: dict) -> dict:
         raise ValueError("filename must end with .glb or .gltf")
 
     os.makedirs(models_dir, exist_ok=True)
+    opener = urllib.request.build_opener(_SafeRedirectHandler())
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=30) as r:
+    with opener.open(req, timeout=30) as r:
         data = r.read(max_bytes + 1)
     if len(data) > max_bytes:
         raise ValueError(f"Model exceeds max_mb limit ({max_bytes} bytes).")
@@ -257,8 +297,12 @@ def tool_fetch_polyhaven_pbr(args: dict) -> dict:
 
     tasks = []
     for item in materials:
-        aid = item["asset_id"]
-        prefix = item.get("prefix", aid)
+        aid = str(item.get("asset_id", "")).strip()
+        prefix = str(item.get("prefix", aid)).strip()
+        if not re.match(r"^[A-Za-z0-9_-]+$", aid):
+            raise ValueError(f"Invalid Poly Haven material asset_id: {aid!r}")
+        if not re.match(r"^[A-Za-z0-9_-]+$", prefix):
+            raise ValueError(f"Invalid PBR file prefix: {prefix!r}")
         meta = _http_json(f"https://api.polyhaven.com/files/{aid}", use_cache=use_cache)
         for key, sfx in [("Diffuse", "diff"), ("nor_gl", "nor"), ("Rough", "rough"), ("AO", "ao")]:
             block = meta.get(key, {})

@@ -30,7 +30,7 @@ function hash1(n) {
   return s - Math.floor(s);
 }
 
-// --- Channel layout (47 floats per frame per actor!) ---
+// --- Channel layout (55 floats per frame per actor!) ---
 const CH = {
   pelvisX: 0, pelvisY: 1, pelvisZ: 2,
   torsoX: 3, torsoY: 4, torsoZ: 5,
@@ -580,25 +580,34 @@ export function applySmoothBakedActing(THREE, actor, baked, tSec, opts = {}) {
     applyHandState(actor.hands.R, _handR, tSec, { drumAmt: drumAmt * barGripW * 0.85, tremor: fear * 0.45, seed: seed + 7 });
   }
 
-  // 8. Bold Face Pack 72 + Mouth Pack 28 (strictly preserving v17.0 wins!)
+  // 8. v7.1.0 Compute facial micro-life BEFORE faceV16.applyState() so live saccades/blink/pupil/JALI actually apply!
+  const saccade = sampleMicroSaccades(tSec, fear > 0.55 ? 0.9 : 0.25, seed);
+  const cBlink = evaluateCoupledBlinkAndNod(tSec, { arousal: fear, seed });
+  const pupilScale = computePupilDilation(tSec, { arousal: fear, seed });
+  const jali = evaluateJaliJawLip(lip.viseme, lip.open, opts.expr || 'neutral', tSec);
+
+  // Bold Face Pack 72 + Mouth Pack 28 (strictly preserving v17.0 wins!)
   if (actor.faceV16) {
-    const sacSlot = Math.floor(tSec * 1.4 + seed);
-    const sacX = (hash1(sacSlot * 17.3) - 0.5) * 0.14;
-    const sacY = (hash1(sacSlot * 29.1) - 0.5) * 0.10;
+    const effBlink = startle.blinkForce > 0.2
+      ? startle.blinkForce
+      : (opts.blink !== undefined ? opts.blink : (cBlink?.coupled ? cBlink.blink : undefined));
     actor.faceV16.applyState(tSec, {
       expr: opts.expr || 'neutral',
-      gazeX: (opts.gazeX ?? 0) + sacX,
-      gazeY: (opts.gazeY ?? 0) + sacY,
+      gazeX: clamp((opts.gazeX ?? 0) + saccade.dx, -1, 1),
+      gazeY: clamp((opts.gazeY ?? 0) + saccade.dy, -1, 1),
       viseme: lip.viseme,
       visemeOpen: lip.open,
+      pupilScale,
+      jawAction: lip.talking ? jali.jawAction : undefined,
+      lipPucker: lip.talking ? jali.lipPucker : undefined,
       emotionOverride: lip.mode === 'scream' ? 'scream' : (lip.mode === 'cry_talk' ? 'sad' : undefined),
       fx: opts.fx || null,
-      blink: startle.blinkForce > 0.2 ? startle.blinkForce : (opts.blink ?? undefined),
+      blink: effBlink,
       blinkRate: fear > 0.65 ? 42 : (lip.talking ? 25 : (opts.listening ? 11 : 17)),
     });
   }
 
-  // 9. v6.12.0 Automatic clavicle lift, muscle bulge, reverse foot roll, micro saccades & secondary chains!
+  // 9. v6.12.0 Automatic clavicle lift, muscle bulge, reverse foot roll, look-at lead & secondary chains!
   applyClavicleLift(actor, { breathPhase: micro.breath });
   applyCorrectiveMuscleBulge(actor);
   applyReverseFootRoll(actor.legL, s[CH.lAnkX]);
@@ -606,10 +615,6 @@ export function applySmoothBakedActing(THREE, actor, baked, tSec, opts = {}) {
   if (opts.lookTarget) {
     applyLookAtLead(actor, opts.lookTarget, tSec, { actorYaw: actor.root?.rotation?.y || 0, blendWeight: opts.lookWeight ?? 0.65, additive: true });
   }
-  const saccade = sampleMicroSaccades(tSec, fear > 0.55 ? 0.9 : 0.25, seed);
-  const cBlink = evaluateCoupledBlinkAndNod(tSec, { arousal: fear, seed });
-  const pupilScale = computePupilDilation(tSec, { arousal: fear, seed });
-  const jali = evaluateJaliJawLip(lip.viseme, lip.open, opts.expr || 'neutral', tSec);
   if (Array.isArray(opts.secondaryChains)) {
     for (const ch of opts.secondaryChains) {
       if (ch && typeof ch.update === 'function') ch.update(tSec);

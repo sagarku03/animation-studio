@@ -103,11 +103,25 @@ export function computePupilDilation(tSec, opts = {}) {
 export function evaluateJaliJawLip(viseme = 'X', openAmt = 0.0, emotion = 'neutral', tSec = 0) {
   const v = String(viseme || 'X').toUpperCase();
   const op = _clamp01(openAmt);
-  // Broad jaw opening driven primarily by vowels & energy
-  const jawMap = { X: 0.0, A: 0.25, B: 0.42, C: 0.65, D: 0.92, E: 0.72, F: 0.48, M: 0.02, P: 0.02, O: 0.78, U: 0.38 };
-  // Independent lip muscle shaping (compression/pucker/spread)
-  const lipPuckerMap = { X: 0.0, A: 0.05, B: 0.0, C: 0.08, D: 0.0, E: 0.18, F: 0.88, M: 0.92, P: 0.95, O: 0.86, U: 0.96 };
-  const lipSpreadMap = { X: 0.0, A: 0.15, B: 0.65, C: 0.45, D: 0.25, E: 0.78, F: 0.0, M: 0.0, P: 0.0, O: 0.0, U: 0.0 };
+  // Supports BOTH Rhubarb 1-letter keys AND Hindi/English 2-letter lipsync_runtime/mouth_pack keys!
+  const jawMap = {
+    X: 0.0, REST: 0.0,
+    A: 0.25, B: 0.42, C: 0.65, D: 0.92, E: 0.72, F: 0.48, M: 0.02, P: 0.02, O: 0.78, U: 0.38,
+    MBP: 0.02, FV: 0.22, TH: 0.34, DD: 0.38, KK: 0.46, CH: 0.36, SS: 0.24, L: 0.42, RR: 0.38,
+    AA: 0.92, EE: 0.48, OH: 0.80, UU: 0.36,
+  };
+  const lipPuckerMap = {
+    X: 0.0, REST: 0.0,
+    A: 0.05, B: 0.0, C: 0.08, D: 0.0, E: 0.18, F: 0.88, M: 0.92, P: 0.95, O: 0.86, U: 0.96,
+    MBP: 0.94, FV: 0.56, TH: 0.06, DD: 0.04, KK: 0.05, CH: 0.38, SS: 0.10, L: 0.06, RR: 0.28,
+    AA: 0.0, EE: 0.06, OH: 0.88, UU: 0.96,
+  };
+  const lipSpreadMap = {
+    X: 0.0, REST: 0.0,
+    A: 0.15, B: 0.65, C: 0.45, D: 0.25, E: 0.78, F: 0.0, M: 0.0, P: 0.0, O: 0.0, U: 0.0,
+    MBP: 0.0, FV: 0.12, TH: 0.28, DD: 0.35, KK: 0.22, CH: 0.18, SS: 0.58, L: 0.32, RR: 0.18,
+    AA: 0.28, EE: 0.82, OH: 0.0, UU: 0.0,
+  };
 
   const emoJawBias = emotion === 'scream' || emotion === 'shock' ? 0.32 : (emotion === 'laugh' ? 0.18 : 0.0);
   const emoSpread = emotion === 'happy' || emotion === 'laugh' ? 0.38 : 0.0;
@@ -170,7 +184,8 @@ export function createDynamicWrinkleMaterial(THREE, baseMat, opts = {}) {
         }`
       );
   };
-  mat.customProgramCacheKey = () => 'toonforge_dynamic_wrinkle_v1';
+  const prevCacheKey = mat.customProgramCacheKey;
+  mat.customProgramCacheKey = () => `${typeof prevCacheKey === 'function' ? prevCacheKey() : ''}|toonforge_dynamic_wrinkle_v1`;
   mat.needsUpdate = true;
   return mat;
 }

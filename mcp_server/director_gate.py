@@ -480,9 +480,18 @@ def write_picture_lock(project_dir: str, bp: dict, critique: dict, audit_report:
         fp = os.path.join(pdir, fn)
         if os.path.isfile(fp):
             hashes[fn] = sha256_file(fp)
+    # v7.1.0: Lock ALL recursive non-vendor local JS files (./*.js, ./scenes/**/*.js, ./src/**/*.js, ./lib/**/*.js, etc.)!
+    skip_dirs = {"vendor", "node_modules", ".git", "__pycache__"}
+    for root, dirs, files in os.walk(pdir):
+        dirs[:] = [d for d in sorted(dirs) if d not in skip_dirs]
+        for fn in sorted(files):
+            if fn.endswith(".js"):
+                fp = os.path.join(root, fn)
+                rel = os.path.relpath(fp, pdir).replace("\\", "/")
+                hashes[rel] = sha256_file(fp)
 
     lock = {
-        "schema_version": "7.0.0",
+        "schema_version": "7.1.0",
         "locked_at_utc": datetime.now(timezone.utc).isoformat(),
         "title": bp.get("title") if isinstance(bp, dict) else os.path.basename(pdir),
         "duration_sec": bp.get("duration_sec") if isinstance(bp, dict) else None,
@@ -516,12 +525,28 @@ def verify_picture_lock(project_dir: str) -> dict:
     if not isinstance(hashes, dict) or "director_blueprint.json" not in hashes:
         errors.append("LOCK_CORRUPT: picture_lock.json missing files_sha256['director_blueprint.json'].")
     else:
+        real_pdir = os.path.realpath(pdir)
+        for req_name in ("index.html", "app.js"):
+            if req_name not in hashes:
+                errors.append(f"LOCK_CORRUPT: picture_lock.json missing required entry '{req_name}' in files_sha256.")
         for fn, expected in hashes.items():
-            fp = os.path.join(pdir, fn)
+            fp = os.path.realpath(os.path.join(pdir, fn))
+            if not fp.startswith(real_pdir + os.sep):
+                errors.append(f"LOCK_CORRUPT: locked path '{fn}' escapes project directory.")
+                continue
             if not os.path.isfile(fp):
                 errors.append(f"LOCK_TAMPERED: locked file '{fn}' deleted.")
             elif sha256_file(fp) != expected:
                 errors.append(f"LOCK_TAMPERED: '{fn}' SHA-256 changed after picture lock — re-run studio_approve_picture_lock().")
+        # Detect newly injected unhashed local .js files added after picture lock
+        skip_dirs = {"vendor", "node_modules", ".git", "__pycache__"}
+        for root, dirs, files in os.walk(pdir):
+            dirs[:] = [d for d in sorted(dirs) if d not in skip_dirs]
+            for jn in sorted(files):
+                if jn.endswith(".js"):
+                    rel = os.path.relpath(os.path.join(root, jn), pdir).replace("\\", "/")
+                    if rel not in hashes:
+                        errors.append(f"LOCK_TAMPERED: unhashed JS file '{rel}' added after picture lock.")
     if not lock.get("critique_ok"):
         errors.append("LOCK_CRITIQUE_NOT_OK: picture_lock.json recorded failing critique.")
     return {"ok": len(errors) == 0, "lock_path": lock_path, "lock": lock, "errors": errors}
@@ -538,8 +563,8 @@ def build_release_manifest(project_dir: str, added_files: list[str], director_ga
         if os.path.isfile(fp):
             files_sha256[rel] = sha256_file(fp)
     return {
-        "schema_version": "7.0.0",
-        "studio_version": "7.0.0",
+        "schema_version": "7.1.0",
+        "studio_version": "7.1.0",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "files_count": len(files_sha256),
         "files_sha256": files_sha256,

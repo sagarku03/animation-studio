@@ -7,7 +7,7 @@
 //   - 12-tap depth-occluded Volumetric God Rays (sun-aligned screen-space shafts)
 //   - Half-res bright-extract + 2-pass separable Gaussian Bloom
 //   - Luma FXAA directional edge smoothing (eliminates jagged diagonals without hardware MSAA)
-//   - ACES Filmic OR 'none' tone mapping (single linear -> sRGB encode)
+//   - ACES Filmic, AgX, OR 'none' tone mapping (single linear -> sRGB encode)
 //   - Split-Tone Color Script grading + optical vignette
 
 // Bloom thresholds >= 1.04 ensure ONLY true HDR emissive lamps/LEDs/sun bloom — NEVER matte walls, floors, grass, or skin!
@@ -125,7 +125,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   }[quality] || { ssScale: 1.25, fxaa: true, depthScale: 0.5 };
   const {
     colorScript = 'warm_morning',
-    toneMapping = 'aces', // 'aces' | 'none'
+    toneMapping = 'aces', // 'aces' | 'agx' | 'none'
     ssScale = qDefaults.ssScale,
     fxaa = qDefaults.fxaa,
     enableSSAO = true,
@@ -173,6 +173,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   let depthFxRT = makeRT(160, 284, false);
   let bloomA = makeRT(160, 284, false);
   let bloomB = makeRT(160, 284, false);
+  // Lazily allocated full-res ping-pong targets ONLY when WhipBlur or DoF runs (zero VRAM overhead when OFF!)
+  let ppWhipRT = null;
+  let ppDofRT = null;
 
   const quadGeo = new THREE.PlaneGeometry(2, 2);
   const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -318,6 +321,117 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     `,
   });
 
+  const whipMat = new THREE.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tInput: { value: sceneRT.texture },
+      uWhipVel: { value: new THREE.Vector2(0, 0) },
+      uWhipStrength: { value: 0.0 },
+      uWhipRgbSplit: { value: 0.0 },
+    },
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: `
+      uniform sampler2D tInput;
+      uniform vec2 uWhipVel;
+      uniform float uWhipStrength;
+      uniform float uWhipRgbSplit;
+      varying vec2 vUv;
+      void main() {
+        vec3 baseCol = texture2D(tInput, vUv).rgb;
+        float vLen = length(uWhipVel);
+        if (uWhipStrength < 0.01 || vLen < 1e-4) {
+          gl_FragColor = vec4(baseCol, 1.0);
+          return;
+        }
+        vec2 vel = (uWhipVel / vLen) * min(vLen, 0.028) * clamp(uWhipStrength, 0.0, 1.0);
+        vec3 acc = baseCol * 1.6;
+        float wSum = 1.6;
+        for (int i = 1; i <= 4; i++) {
+          float fi = float(i) / 4.0;
+          float w = 1.0 - fi * 0.55;
+          vec2 off = vel * fi;
+          acc += texture2D(tInput, clamp(vUv + off, vec2(0.0), vec2(1.0))).rgb * w;
+          acc += texture2D(tInput, clamp(vUv - off, vec2(0.0), vec2(1.0))).rgb * w;
+          wSum += 2.0 * w;
+        }
+        vec3 blurred = acc / max(1e-4, wSum);
+        if (uWhipRgbSplit > 0.01 && uWhipStrength > 0.45) {
+          vec2 ca = vel * 0.08 * clamp(uWhipRgbSplit, 0.0, 1.0);
+          float r = texture2D(tInput, clamp(vUv + ca, vec2(0.0), vec2(1.0))).r;
+          float b = texture2D(tInput, clamp(vUv - ca, vec2(0.0), vec2(1.0))).b;
+          blurred.r = mix(blurred.r, r, 0.22);
+          blurred.b = mix(blurred.b, b, 0.22);
+        }
+        gl_FragColor = vec4(blurred, 1.0);
+      }
+    `,
+  });
+
+  const dofMat = new THREE.ShaderMaterial({
+    depthTest: false,
+    depthWrite: false,
+    uniforms: {
+      tInput: { value: sceneRT.texture },
+      tDepth: { value: sceneRT.depthTexture },
+      uTexel: { value: new THREE.Vector2(1 / 320, 1 / 568) },
+      uCamNear: { value: 0.2 },
+      uCamFar: { value: 240.0 },
+      uDofFocusDist: { value: dofFocusDist },
+      uDofFocusRange: { value: dofFocusRange },
+      uDofAperture: { value: dofAperture },
+      uDofMaxBlurPx: { value: dofMaxBlurPx },
+    },
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: `
+      uniform sampler2D tInput;
+      uniform sampler2D tDepth;
+      uniform vec2 uTexel;
+      uniform float uCamNear;
+      uniform float uCamFar;
+      uniform float uDofFocusDist;
+      uniform float uDofFocusRange;
+      uniform float uDofAperture;
+      uniform float uDofMaxBlurPx;
+      varying vec2 vUv;
+      float readLinearZ(vec2 uv) {
+        float d = texture2D(tDepth, clamp(uv, vec2(0.0), vec2(1.0))).x;
+        float ndc = d * 2.0 - 1.0;
+        return (2.0 * uCamNear * uCamFar) / max(1e-4, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
+      }
+      void main() {
+        vec3 sharpCol = texture2D(tInput, vUv).rgb;
+        if (uDofAperture < 0.005) {
+          gl_FragColor = vec4(sharpCol, 1.0);
+          return;
+        }
+        float z0 = readLinearZ(vUv);
+        float coc = clamp((abs(z0 - uDofFocusDist) - uDofFocusRange * 0.42) / max(0.45, uDofFocusRange), 0.0, 1.0);
+        float radPx = coc * uDofAperture * min(uDofMaxBlurPx, 3.6);
+        if (radPx < 0.35) {
+          gl_FragColor = vec4(sharpCol, 1.0);
+          return;
+        }
+        vec3 acc = sharpCol * 1.35;
+        float wSum = 1.35;
+        for (int i = 0; i < 12; i++) {
+          float fi = float(i);
+          float rNorm = sqrt((fi + 0.5) / 12.0);
+          float ang = fi * 2.3999632 + 0.25;
+          vec2 suv = clamp(vUv + vec2(cos(ang), sin(ang)) * uTexel * (rNorm * radPx), vec2(0.0), vec2(1.0));
+          float zs = readLinearZ(suv);
+          float gauss = exp(-1.8 * rNorm * rNorm);
+          float w = gauss * (zs >= (z0 - 0.35) ? 1.0 : 0.20);
+          acc += texture2D(tInput, suv).rgb * w;
+          wSum += w;
+        }
+        gl_FragColor = vec4(acc / max(1e-4, wSum), 1.0);
+      }
+    `,
+  });
+
+  const toneModeVal = toneMapping === 'agx' ? 2.0 : (toneMapping === 'aces' ? 1.0 : 0.0);
+
   const gradeMat = new THREE.ShaderMaterial({
     depthTest: false,
     depthWrite: false,
@@ -336,7 +450,7 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uBloomStrength: { value: 0.20 },
       uVignette: { value: 0.22 },
       uUseDepthFx: { value: (enableSSAO || enableSSGI || enableGodRays) ? 1.0 : 0.0 },
-      uUseAces: { value: toneMapping === 'aces' ? 1.0 : 0.0 },
+      uToneMapMode: { value: toneModeVal },
       uUseFxaa: { value: fxaa ? 1.0 : 0.0 },
       uCamNear: { value: 0.2 },
       uCamFar: { value: 240.0 },
@@ -365,49 +479,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       uniform float uBloomStrength;
       uniform float uVignette;
       uniform float uUseDepthFx;
-      uniform float uUseAces;
+      uniform float uToneMapMode;
       uniform float uUseFxaa;
-      uniform float uCamNear;
-      uniform float uCamFar;
-      uniform float uUseDof;
-      uniform float uDofFocusDist;
-      uniform float uDofFocusRange;
-      uniform float uDofAperture;
-      uniform float uDofMaxBlurPx;
-      uniform vec2 uWhipVel;
-      uniform float uWhipStrength;
-      uniform float uWhipRgbSplit;
       varying vec2 vUv;
-
-      float readLinearZ(vec2 uv) {
-        float d = texture2D(tDepth, clamp(uv, vec2(0.0), vec2(1.0))).x;
-        float ndc = d * 2.0 - 1.0;
-        return (2.0 * uCamNear * uCamFar) / max(1e-4, uCamFar + uCamNear - ndc * (uCamFar - uCamNear));
-      }
-
-      vec3 sampleBokehDof(vec2 uv, vec3 sharpCol) {
-        if (uUseDof < 0.5 || uDofAperture < 0.005) return sharpCol;
-        float z0 = readLinearZ(uv);
-        float coc = clamp((abs(z0 - uDofFocusDist) - uDofFocusRange * 0.42) / max(0.45, uDofFocusRange), 0.0, 1.0);
-        // Ghost-free Vogel-disk Gaussian micro-bokeh (caps at 3.6px to prevent double-vision halos!)
-        float radPx = coc * uDofAperture * min(uDofMaxBlurPx, 3.6);
-        if (radPx < 0.35) return sharpCol;
-        vec3 acc = sharpCol * 1.35;
-        float wSum = 1.35;
-        for (int i = 0; i < 12; i++) {
-          float fi = float(i);
-          float rNorm = sqrt((fi + 0.5) / 12.0);
-          float ang = fi * 2.3999632 + 0.25;
-          vec2 suv = clamp(uv + vec2(cos(ang), sin(ang)) * uTexel * (rNorm * radPx), vec2(0.0), vec2(1.0));
-          float zs = readLinearZ(suv);
-          float gauss = exp(-1.8 * rNorm * rNorm);
-          // Foreground-safe CoC weight so background bokeh never bleeds onto sharp inked hero faces
-          float w = gauss * (zs >= (z0 - 0.35) ? 1.0 : 0.20);
-          acc += texture2D(tScene, suv).rgb * w;
-          wSum += w;
-        }
-        return acc / max(1e-4, wSum);
-      }
 
       vec3 acesFilm(vec3 x) {
         const float a = 2.51;
@@ -416,6 +490,41 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
         const float d = 0.59;
         const float e = 0.14;
         return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+      }
+
+      // Troy Sobotka AgX tonemapping approximation (preserves blues/cyans on night/noir renders, [RULE-033]!)
+      vec3 agxDefaultContrastApprox(vec3 x) {
+        vec3 x2 = x * x;
+        vec3 x4 = x2 * x2;
+        return 15.5 * x4 * x2
+          - 40.14 * x4 * x
+          + 31.96 * x4
+          - 6.868 * x2 * x
+          + 0.4298 * x2
+          + 0.1191 * x
+          - 0.00232;
+      }
+
+      vec3 agxToneMapping(vec3 color) {
+        const mat3 agxInset = mat3(
+          0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+          0.0784335999999992, 0.878468636469772, 0.0784336,
+          0.0792237451477643, 0.0791661274605434, 0.879142973793104
+        );
+        const mat3 agxOutset = mat3(
+          1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+          -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+          -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+        );
+        const float minEv = -12.47393;
+        const float maxEv = 4.026069;
+        color = max(color, vec3(0.0));
+        color = agxInset * color;
+        color = max(color, vec3(1e-10));
+        color = clamp((log2(color) - minEv) / (maxEv - minEv), 0.0, 1.0);
+        color = agxDefaultContrastApprox(color);
+        color = agxOutset * color;
+        return clamp(pow(max(vec3(0.0), color), vec3(2.2)), 0.0, 1.0);
       }
 
       float lumaOf(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
@@ -454,37 +563,8 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
         return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
       }
 
-      vec3 sampleWhipMotionBlur(vec2 uv, vec3 baseCol) {
-        if (uWhipStrength < 0.01) return baseCol;
-        float vLen = length(uWhipVel);
-        if (vLen < 1e-4) return baseCol;
-        // v6.5.0 (#46): Clean pure optical blur capped <= 0.028 UV, ZERO muddy RGB smear unless opted in!
-        vec2 vel = (uWhipVel / vLen) * min(vLen, 0.028) * clamp(uWhipStrength, 0.0, 1.0);
-        vec3 acc = baseCol * 1.6;
-        float wSum = 1.6;
-        for (int i = 1; i <= 4; i++) {
-          float fi = float(i) / 4.0;
-          float w = 1.0 - fi * 0.55;
-          vec2 off = vel * fi;
-          acc += texture2D(tScene, clamp(uv + off, vec2(0.0), vec2(1.0))).rgb * w;
-          acc += texture2D(tScene, clamp(uv - off, vec2(0.0), vec2(1.0))).rgb * w;
-          wSum += 2.0 * w;
-        }
-        vec3 blurred = acc / max(1e-4, wSum);
-        if (uWhipRgbSplit > 0.01 && uWhipStrength > 0.45) {
-          vec2 ca = vel * 0.08 * clamp(uWhipRgbSplit, 0.0, 1.0);
-          float r = texture2D(tScene, clamp(uv + ca, vec2(0.0), vec2(1.0))).r;
-          float b = texture2D(tScene, clamp(uv - ca, vec2(0.0), vec2(1.0))).b;
-          blurred.r = mix(blurred.r, r, 0.22);
-          blurred.b = mix(blurred.b, b, 0.22);
-        }
-        return blurred;
-      }
-
       void main() {
         vec3 col = sampleFxaa(vUv);
-        col = sampleWhipMotionBlur(vUv, col);
-        col = sampleBokehDof(vUv, col);
         if (uUseDepthFx > 0.5) {
           vec4 dfx = texture2D(tDepthFx, vUv);
           col = col * dfx.a + dfx.rgb;
@@ -492,7 +572,9 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
 
         vec3 bloom = texture2D(tBloom, vUv).rgb;
         col = (col + bloom * uBloomStrength) * uExposure;
-        if (uUseAces > 0.5) {
+        if (uToneMapMode > 1.5) {
+          col = agxToneMapping(col);
+        } else if (uToneMapMode > 0.5) {
           col = acesFilm(col);
         }
         col = linearToSrgb(clamp(col, 0.0, 1.0));
@@ -514,6 +596,8 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   const depthFxScene = new THREE.Scene(); depthFxScene.add(new THREE.Mesh(quadGeo, depthFxMat));
   const brightScene = new THREE.Scene(); brightScene.add(new THREE.Mesh(quadGeo, brightMat));
   const blurScene = new THREE.Scene(); blurScene.add(new THREE.Mesh(quadGeo, blurMat));
+  const whipScene = new THREE.Scene(); whipScene.add(new THREE.Mesh(quadGeo, whipMat));
+  const dofScene = new THREE.Scene(); dofScene.add(new THREE.Mesh(quadGeo, dofMat));
   const gradeScene = new THREE.Scene(); gradeScene.add(new THREE.Mesh(quadGeo, gradeMat));
 
   let sunWorldVec = null;
@@ -576,15 +660,22 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
     const bh = Math.max(64, Math.round(rh * 0.35));
     bloomA.setSize(bw, bh);
     bloomB.setSize(bw, bh);
+    if (ppWhipRT) ppWhipRT.setSize(rw, rh);
+    if (ppDofRT) ppDofRT.setSize(rw, rh);
+    dofMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
     gradeMat.uniforms.uTexel.value.set(1 / rw, 1 / rh);
   }
 
   function render(scene, camera, w, h, sunPosOverride = null) {
     ensureSize(w, h);
-    depthFxMat.uniforms.uCamNear.value = camera.near || 0.2;
-    depthFxMat.uniforms.uCamFar.value = camera.far || 240.0;
-    gradeMat.uniforms.uCamNear.value = camera.near || 0.2;
-    gradeMat.uniforms.uCamFar.value = camera.far || 240.0;
+    const camNear = camera.near || 0.2;
+    const camFar = camera.far || 240.0;
+    depthFxMat.uniforms.uCamNear.value = camNear;
+    depthFxMat.uniforms.uCamFar.value = camFar;
+    dofMat.uniforms.uCamNear.value = camNear;
+    dofMat.uniforms.uCamFar.value = camFar;
+    gradeMat.uniforms.uCamNear.value = camNear;
+    gradeMat.uniforms.uCamFar.value = camFar;
 
     const sPos = sunPosOverride || sunWorldVec;
     if (sPos && enableGodRays) {
@@ -629,7 +720,32 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
       renderer.render(blurScene, orthoCam);
     }
 
-    gradeMat.uniforms.tScene.value = sceneRT.texture;
+    // v7.1.0 True chained pipeline: Scene -> WhipBlur (if active) -> DoF (if active) -> FXAA/DepthFX/Bloom/ToneMap(AgX|ACES|none)
+    let colorTex = sceneRT.texture;
+    if (gradeMat.uniforms.uWhipStrength.value >= 0.01) {
+      if (!ppWhipRT) ppWhipRT = makeRT(curW, curH, false);
+      whipMat.uniforms.tInput.value = colorTex;
+      whipMat.uniforms.uWhipVel.value.copy(gradeMat.uniforms.uWhipVel.value);
+      whipMat.uniforms.uWhipStrength.value = gradeMat.uniforms.uWhipStrength.value;
+      whipMat.uniforms.uWhipRgbSplit.value = gradeMat.uniforms.uWhipRgbSplit.value;
+      renderer.setRenderTarget(ppWhipRT);
+      renderer.render(whipScene, orthoCam);
+      colorTex = ppWhipRT.texture;
+    }
+    if (gradeMat.uniforms.uUseDof.value > 0.5 && gradeMat.uniforms.uDofAperture.value > 0.005) {
+      if (!ppDofRT) ppDofRT = makeRT(curW, curH, false);
+      dofMat.uniforms.tInput.value = colorTex;
+      dofMat.uniforms.tDepth.value = sceneRT.depthTexture;
+      dofMat.uniforms.uDofFocusDist.value = gradeMat.uniforms.uDofFocusDist.value;
+      dofMat.uniforms.uDofFocusRange.value = gradeMat.uniforms.uDofFocusRange.value;
+      dofMat.uniforms.uDofAperture.value = gradeMat.uniforms.uDofAperture.value;
+      dofMat.uniforms.uDofMaxBlurPx.value = gradeMat.uniforms.uDofMaxBlurPx.value;
+      renderer.setRenderTarget(ppDofRT);
+      renderer.render(dofScene, orthoCam);
+      colorTex = ppDofRT.texture;
+    }
+
+    gradeMat.uniforms.tScene.value = colorTex;
     gradeMat.uniforms.tDepth.value = sceneRT.depthTexture;
     gradeMat.uniforms.tDepthFx.value = depthFxRT.texture;
     gradeMat.uniforms.tBloom.value = bloomA.texture;
@@ -649,12 +765,13 @@ export function createCinemaPostPipeline(THREE, renderer, opts = {}) {
   function dispose() {
     sceneRT.depthTexture?.dispose();
     sceneRT.dispose(); depthFxRT.dispose(); bloomA.dispose(); bloomB.dispose();
-    quadGeo.dispose(); depthFxMat.dispose(); brightMat.dispose(); blurMat.dispose(); gradeMat.dispose();
+    ppWhipRT?.dispose(); ppDofRT?.dispose();
+    quadGeo.dispose(); depthFxMat.dispose(); brightMat.dispose(); blurMat.dispose(); whipMat.dispose(); dofMat.dispose(); gradeMat.dispose();
   }
 
   return {
     render, setColorScript, setSunWorldPosition, setDof,
     setWhipBlur, setMotionBlur: setWhipBlur,
-    dispose, COLOR_SCRIPTS, DOF_PRESETS, quality, isFloatRT: canFloatRT,
+    dispose, COLOR_SCRIPTS, DOF_PRESETS, quality, toneMapping, isFloatRT: canFloatRT,
   };
 }

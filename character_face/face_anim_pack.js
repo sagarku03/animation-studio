@@ -1,6 +1,6 @@
 // Animation Studio — Shared Reusable 2D Facial Expression & Viseme Animation Pack (v3.0)
 // Pure zero-dependency ES module (Track-1 decoupled: works across ANY 2D character/creature rig).
-// Implements minimal FACS Action Units (14 emotions) + Preston Blair / Rhubarb 6+1 viseme set (X, A-F).
+// Implements minimal FACS Action Units (15 emotions) + Preston Blair / Rhubarb 6+1 viseme set (X, A-F).
 
 export const FACS_EMOTIONS = {
   neutral:  { eyeOpen: 0.85, pupilScale: 1.00, browY:  0.00, browTilt:  0.00, mouth: 'smile_soft', blush: 0.00, tear: 0.0, sweat: 0.0, anger: 0.0, happyArc: false, calmArc: false },

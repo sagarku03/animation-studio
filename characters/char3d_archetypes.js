@@ -43,7 +43,7 @@ export const ARCHETYPE_PRESETS = {
     hair: 'none', hat: 'bear_ears', faceExtra: ['rosy_cheeks'], outfitExtra: [], handProp: 'spoon',
   },
   mom: {
-    archetype: 'mom', scale: 0.98, expression: 'tired',
+    archetype: 'mom', scale: 0.98, expression: 'sleepy',
     outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
     hoodieLit: '#d9b57e', hoodieMid: '#b58d54', hoodieShd: '#75562b',
     pantsLit: '#7d8fa8', pantsMid: '#54647d', pantsShd: '#323e52',
@@ -51,7 +51,7 @@ export const ARCHETYPE_PRESETS = {
     hair: 'bun', hat: 'none', faceExtra: ['tired_bags'], outfitExtra: ['apron'], handProp: 'mug',
   },
   granny: {
-    archetype: 'granny', scale: 0.90, expression: 'warm',
+    archetype: 'granny', scale: 0.90, expression: 'happy',
     outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
     hoodieLit: '#bfa3d9', hoodieMid: '#9274b0', hoodieShd: '#5c4278',
     pantsLit: '#726b82', pantsMid: '#4f495e', pantsShd: '#302c3b',
@@ -59,7 +59,7 @@ export const ARCHETYPE_PRESETS = {
     hair: 'curls', hat: 'straw_hat', faceExtra: ['glasses_round'], outfitExtra: ['pearls'], handProp: 'umbrella',
   },
   general: {
-    archetype: 'general', scale: 1.04, expression: 'stern',
+    archetype: 'general', scale: 1.04, expression: 'angry',
     outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false, hasPocket: false,
     hoodieLit: '#5c6e46', hoodieMid: '#404f2f', hoodieShd: '#25301a',
     pantsLit: '#465239', pantsMid: '#2f3825', pantsShd: '#1b2115',
@@ -67,7 +67,7 @@ export const ARCHETYPE_PRESETS = {
     hair: 'slick_back', hat: 'officer_cap', faceExtra: ['mustache'], outfitExtra: ['medal_cluster'], handProp: 'clipboard',
   },
   scientist: {
-    archetype: 'scientist', scale: 0.96, expression: 'determined',
+    archetype: 'scientist', scale: 0.96, expression: 'deadpan',
     outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
     hoodieLit: '#f6f7fa', hoodieMid: '#dce0ea', hoodieShd: '#adb5c9',
     pantsLit: '#4d6078', pantsMid: '#344357', pantsShd: '#1e2836',
@@ -115,11 +115,12 @@ export const ARCHETYPE_PRESETS = {
     hair: 'balding', hat: 'none', faceExtra: [], outfitExtra: ['kimono_sash'], handProp: 'none',
   },
   soldier: {
-    archetype: 'soldier', scale: 0.98, expression: 'determined',
+    archetype: 'soldier', scale: 0.98, expression: 'deadpan',
     outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
     hoodieLit: '#6c8056', hoodieMid: '#4c5c3a', hoodieShd: '#2c3621',
     pantsLit: '#5a6b48', pantsMid: '#3e4a31', pantsShd: '#232b1c',
     shoeBaseLit: '#38302b', shoeBaseMid: '#241f1c', shoeBaseShd: '#141110',
+    packLit: '#5e6f4a', packMid: '#414f32', packShd: '#252e1b',
     hair: 'none', hat: 'helmet', faceExtra: [], outfitExtra: ['backpack'], handProp: 'none',
   },
   news_anchor: {
@@ -234,66 +235,69 @@ function attachFaceExtras(headCenter, extras, inkHex) {
   }
 }
 
-function attachOutfitExtras(torsoGrp, extras, inkHex) {
+function attachOutfitExtras(chestGrp, extras, inkHex) {
   if (!extras || !extras.length) return;
+  // Coordinates expressed in `rig.chest` local space (`lowerSpine 0.06 + chest 0.30 = +0.36m` above `torsoGrp`).
+  const yOff = -0.36;
   for (const ex of extras) {
     if (ex === 'medal_cluster') {
       const epM = createToon3ZoneMaterial('#f5c84c', '#cfa12b', '#876614');
       for (const sx of [-1, 1]) {
-        addInkMesh(torsoGrp, new THREE.CapsuleGeometry(0.032, 0.09, 4, 8).rotateZ(Math.PI * 0.5), epM, inkHex, 0.005, [sx * 0.20, 0.53, 0.02]);
+        addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.032, 0.09, 4, 8).rotateZ(Math.PI * 0.5), epM, inkHex, 0.005, [sx * 0.20, 0.53 + yOff, 0.02]);
       }
       const cols = ['#ffd23f', '#e84855', '#3b9eff', '#50c878'];
       for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
-        addInkMesh(torsoGrp, new THREE.CapsuleGeometry(0.016, 0.026, 4, 6), createToon3ZoneMaterial(cols[(r * 4 + c) % 4], cols[(r * 4 + c) % 4], '#443322'), inkHex, 0.003, [-0.14 + c * 0.042, 0.43 - r * 0.06, 0.222]);
+        addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.016, 0.026, 4, 6), createToon3ZoneMaterial(cols[(r * 4 + c) % 4], cols[(r * 4 + c) % 4], '#443322'), inkHex, 0.003, [-0.14 + c * 0.042, 0.43 - r * 0.06 + yOff, 0.222]);
       }
     } else if (ex === 'sash_medallion') {
       const sash = createToon3ZoneMaterial('#e83848', '#b82532', '#70131a');
-      addInkMesh(torsoGrp, new THREE.TorusGeometry(0.255, 0.045, 10, 24), sash, inkHex, 0.008, [0, 0.34, 0.03], [0.15, 0.08, -0.78]);
-      addInkMesh(torsoGrp, new THREE.CylinderGeometry(0.062, 0.062, 0.026, 18).rotateX(Math.PI * 0.5), createToon3ZoneMaterial('#ffd23f', '#d9a625', '#8f690f'), inkHex, 0.006, [0, 0.45, 0.24]);
+      addInkMesh(chestGrp, new THREE.TorusGeometry(0.255, 0.045, 10, 24), sash, inkHex, 0.008, [0, 0.34 + yOff, 0.03], [0.15, 0.08, -0.78]);
+      addInkMesh(chestGrp, new THREE.CylinderGeometry(0.062, 0.062, 0.026, 18).rotateX(Math.PI * 0.5), createToon3ZoneMaterial('#ffd23f', '#d9a625', '#8f690f'), inkHex, 0.006, [0, 0.45 + yOff, 0.24]);
     } else if (ex === 'tie') {
       const tMat = createToon3ZoneMaterial('#2e6fb8', '#1d4c82', '#102d4f');
-      addInkMesh(torsoGrp, new THREE.ConeGeometry(0.055, 0.32, 4), tMat, inkHex, 0.006, [0, 0.36, 0.228], [Math.PI, Math.PI * 0.25, 0]);
+      addInkMesh(chestGrp, new THREE.ConeGeometry(0.055, 0.32, 4), tMat, inkHex, 0.006, [0, 0.36 + yOff, 0.228], [Math.PI, Math.PI * 0.25, 0]);
     } else if (ex === 'apron') {
       // Three.js CylinderGeometry theta=0 faces +Z directly — zero rotation.y keeps apron on FRONT torso!
       const aMat = createToon3ZoneMaterial('#faf6ee', '#e4dfd3', '#bdb6a8');
-      addInkMesh(torsoGrp, new THREE.CylinderGeometry(0.24, 0.30, 0.48, 20, 1, false, -Math.PI * 0.34, Math.PI * 0.68), aMat, inkHex, 0.009, [0, 0.16, 0.03]);
+      addInkMesh(chestGrp, new THREE.CylinderGeometry(0.24, 0.30, 0.48, 20, 1, false, -Math.PI * 0.34, Math.PI * 0.68), aMat, inkHex, 0.009, [0, 0.16 + yOff, 0.03]);
       // Bib straps
       for (const sx of [-1, 1]) {
-        addInkMesh(torsoGrp, new THREE.CapsuleGeometry(0.018, 0.16, 4, 6), aMat, inkHex, 0.004, [sx * 0.10, 0.46, 0.19]);
+        addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.018, 0.16, 4, 6), aMat, inkHex, 0.004, [sx * 0.10, 0.46 + yOff, 0.19]);
       }
     } else if (ex === 'hi_vis_vest') {
       const vMat = createToon3ZoneMaterial('#d8f03a', '#abc221', '#6e7f0e');
-      addInkMesh(torsoGrp, new THREE.TorusGeometry(0.23, 0.022, 8, 22).rotateX(Math.PI * 0.5), vMat, inkHex, 0.006, [0, 0.32, 0]);
-      addInkMesh(torsoGrp, new THREE.TorusGeometry(0.22, 0.022, 8, 22).rotateX(Math.PI * 0.5), vMat, inkHex, 0.006, [0, 0.16, 0]);
+      addInkMesh(chestGrp, new THREE.TorusGeometry(0.23, 0.022, 8, 22).rotateX(Math.PI * 0.5), vMat, inkHex, 0.006, [0, 0.32 + yOff, 0]);
+      addInkMesh(chestGrp, new THREE.TorusGeometry(0.22, 0.022, 8, 22).rotateX(Math.PI * 0.5), vMat, inkHex, 0.006, [0, 0.16 + yOff, 0]);
     } else if (ex === 'pearls') {
       const pMat = createToon3ZoneMaterial('#fffdf7', '#e5dfec', '#bab2c4');
       for (let i = -3; i <= 3; i++) {
         const a = i * 0.24;
-        addInkMesh(torsoGrp, new THREE.SphereGeometry(0.022, 8, 8), pMat, inkHex, 0.003, [Math.sin(a) * 0.16, 0.57 - Math.cos(a) * 0.03, Math.cos(a) * 0.19]);
+        addInkMesh(chestGrp, new THREE.SphereGeometry(0.022, 8, 8), pMat, inkHex, 0.003, [Math.sin(a) * 0.16, 0.57 + yOff - Math.cos(a) * 0.03, Math.cos(a) * 0.19]);
       }
     } else if (ex === 'kimono_sash' || ex === 'overalls_straps') {
       const sm = createToon3ZoneMaterial(ex === 'kimono_sash' ? '#f4f0e8' : '#3a6aa3', '#c8c4bc', '#78746c');
       if (ex === 'kimono_sash') {
-        addInkMesh(torsoGrp, new THREE.TorusGeometry(0.235, 0.048, 10, 22).rotateX(Math.PI * 0.5), sm, inkHex, 0.008, [0, 0.16, 0]);
+        addInkMesh(chestGrp, new THREE.TorusGeometry(0.235, 0.048, 10, 22).rotateX(Math.PI * 0.5), sm, inkHex, 0.008, [0, 0.16 + yOff, 0]);
       } else {
         for (const sx of [-1, 1]) {
-          addInkMesh(torsoGrp, new THREE.CapsuleGeometry(0.024, 0.28, 4, 8), sm, inkHex, 0.005, [sx * 0.10, 0.42, 0.195]);
+          addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.024, 0.28, 4, 8), sm, inkHex, 0.005, [sx * 0.10, 0.42 + yOff, 0.195]);
         }
       }
     }
+    // Note: 'backpack' is enabled natively on `createToon3DCharacter(cfg)` via `hasBackpack: true, hasStrap: true`!
   }
 }
 
-function attachHandProp(elbow, prop, inkHex, torsoGrp = null) {
+function attachHandProp(elbow, prop, inkHex, chestGrp = null) {
   if (!prop || prop === 'none') return;
-  if (prop === 'umbrella' && torsoGrp) {
-    // Mount upright beside right hand on torsoGrp so elbow bend never tilts umbrella sideways!
+  if (prop === 'umbrella' && chestGrp) {
+    // Mount upright beside right hand on chestGrp so elbow bend never tilts umbrella sideways!
     const ug = new THREE.Group();
-    ug.position.set(-0.40, 0.18, 0.16);
+    ug.position.set(-0.40, 0.18 - 0.36, 0.16);
     ug.rotation.set(0.06, 0, -0.06);
     addInkMesh(ug, new THREE.CylinderGeometry(0.018, 0.018, 0.92, 8), createToon3ZoneMaterial('#523e32', '#382a22', '#211814'), inkHex, 0.005, [0, 0.46, 0]);
     addInkMesh(ug, new THREE.ConeGeometry(0.46, 0.24, 20, 1, false), createToon3ZoneMaterial('#e03c48', '#b02530', '#70131a'), inkHex, 0.009, [0, 0.94, 0]);
-    torsoGrp.add(ug);
+    chestGrp.add(ug);
     return;
   }
   const grp = new THREE.Group();
@@ -333,14 +337,21 @@ export function createArchetypeCharacter(presetOrOpts = 'hero', overrides = {}) 
     ? (ARCHETYPE_PRESETS[presetOrOpts] || ARCHETYPE_PRESETS.hero)
     : presetOrOpts;
   const cfg = { ...basePreset, ...overrides };
-  const rig = createToon3DCharacter(cfg);
+  const wantsBackpack = Array.isArray(cfg.outfitExtra) && cfg.outfitExtra.includes('backpack');
+  const rigCfg = {
+    ...cfg,
+    hasEars: cfg.hasEars ?? (Boolean(cfg.hair && cfg.hair !== 'none')),
+    ...(wantsBackpack ? { hasBackpack: cfg.hasBackpack ?? true, hasStrap: cfg.hasStrap ?? true } : {}),
+  };
+  const rig = createToon3DCharacter(rigCfg);
   const inkHex = cfg.inkColor || '#1a0e2e';
   const headCenter = rig.headPivot?.children?.[0] || rig.headPivot;
+  const torsoMount = rig.chest || rig.torsoGrp;
   attachHair(headCenter, cfg.hair, inkHex);
   attachHat(headCenter, cfg.hat, inkHex);
   attachFaceExtras(headCenter, cfg.faceExtra, inkHex);
-  attachOutfitExtras(rig.torsoGrp, cfg.outfitExtra, inkHex);
-  attachHandProp(rig.armR?.elbow || rig.torsoGrp, cfg.handProp, inkHex, rig.torsoGrp);
+  attachOutfitExtras(torsoMount, cfg.outfitExtra, inkHex);
+  attachHandProp(rig.armR?.elbow || torsoMount, cfg.handProp, inkHex, torsoMount);
   rig.archetype = cfg.archetype || 'custom';
   rig.root.name = `char_archetype_${rig.archetype}`;
   return rig;

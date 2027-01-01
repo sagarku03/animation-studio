@@ -20,3 +20,5 @@ Synced directly with `mcp_server/audit.py` and `mcp_server/director.py` (`v6.9.0
 - **`[CD-37]`** Dead-level `0.00°` horizon lock (`S01` never tilted, `<= 2` rare Dutch shots total).
 - **`[CD-38]`** Voiceover → Camera concrete-noun / spatial-verb / gaze-tilt mapping advisory (`v6.9.0`).
 - **`[CD-39]`** Continuous-Oner momentum & shutter motion-blur bridge advisory (`v6.9.0`).
+
+> **Note (`v7.1.0`):** Motion, secondary physics, facial micro-life, Hero-NPC parity, FX FSM, prop sockets & Zero-Bypass Director rules **`[RULE-061..074]`** and critique checks **`[CD-40..42]`** live in `mcp_server/audit.py`, `mcp_server/director.py`, `mcp_server/director_gate.py`, and `director/`.

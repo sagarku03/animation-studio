@@ -75,7 +75,7 @@ def main():
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "7.0.0"
+        assert init["result"]["serverInfo"]["version"] == "7.1.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -2280,7 +2280,7 @@ console.log('V700_DIRECTOR_ENGINE_OK');
                 "name": "studio_package_toonforge_zip",
                 "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_locked.zip")},
             }, req_id=119)["result"]["content"][0]["text"])
-            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.0.0", f"default fail-closed v70 zip failed: {pkg_v70}"
+            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.1.0", f"default fail-closed v70 zip failed: {pkg_v70}"
             with zipfile.ZipFile(pkg_v70["output_zip"], "r") as zf:
                 assert "release_manifest.json" in zf.namelist() and "picture_lock.json" in zf.namelist()
             # Tamper test: mutating app.js after picture lock MUST block packaging!
@@ -2292,6 +2292,210 @@ console.log('V700_DIRECTOR_ENGINE_OK');
             }, req_id=123)["result"]["content"][0]["text"])
             assert pkg_tampered["ok"] is False and any("LOCK_TAMPERED" in e for e in pkg_tampered["picture_lock_check"]["errors"]), f"Expected LOCK_TAMPERED: {pkg_tampered}"
             print("V700_DIRECTOR_GATE_AND_LOCK_OK")
+
+        # --- v7.1.0 Hardening Regression Tests (P0/P1 Bugs, Security, Honest Gates & Lock Coverage) ---
+        if shutil.which("node"):
+            v71_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+// 1. Standalone import of hand_rig.js & smooth_motion.js (ZERO circular ESM TDZ!)
+const handRigMod = await import('./vendor/hand_rig.js');
+const smoothMod = await import('./vendor/smooth_motion.js');
+assert.ok(handRigMod.HAND_PRESETS && smoothMod.NUM_CH === 55);
+
+// 2. evaluateProHandPipeline must NOT alias a shared mutable _proTmp object
+const hk = await import('./vendor/hand_kinematics_pro.js');
+const mkR = () => ({ rotation: { x: 0, y: 0, z: 0, set(a,b,c){this.x=a;this.y=b;this.z=c;} } });
+const mkDig = () => ({ mcp: mkR(), pip: mkR(), dip: mkR() });
+const makeHand = () => ({ side: 1, wrist: mkR(), pinkyArch: mkR(), index: mkDig(), middle: mkDig(), pinky: mkDig(), thumb: { cmc: mkR(), mcp: mkR(), ip: mkR() } });
+const stA = hk.evaluateProHandPipeline(makeHand(), { elbow: mkR() }, 0.1, { presetName: 'fist' });
+const stB = hk.evaluateProHandPipeline(makeHand(), { elbow: { rotation: { x: -0.8, y: 0, z: 0 } } }, 0.2, { presetName: 'open_splay' });
+assert.notStrictEqual(stA, stB, '_proTmp shared alias regression!');
+
+// 3. evaluateJaliJawLip supports 2-letter Hindi/English visemes distinctly
+const fml = await import('./vendor/face_micro_life.js');
+const jAA = fml.evaluateJaliJawLip('AA', 0.9, 'neutral', 0.5);
+const jOH = fml.evaluateJaliJawLip('OH', 0.9, 'neutral', 0.5);
+const jUU = fml.evaluateJaliJawLip('UU', 0.9, 'neutral', 0.5);
+const jMBP = fml.evaluateJaliJawLip('MBP', 0.9, 'neutral', 0.5);
+assert.ok(jAA.jawAction > jMBP.jawAction + 0.3, `Expected AA jaw > MBP jaw: ${JSON.stringify([jAA, jMBP])}`);
+assert.ok(jUU.lipPucker > jAA.lipPucker + 0.2 && jOH.lipPucker > jAA.lipPucker, `Expected UU/OH pucker > AA: ${JSON.stringify([jAA, jOH, jUU])}`);
+
+// 4. evaluateBSplineC2 clamped exact endpoints at u=0/1 AND smooth non-plateau progression at u=0.1/0.9!
+const hsc = await import('./vendor/human_smooth_core.js');
+const p0 = hsc.evaluateBSplineC2([[0, 0, 0], [1, 0, 0]], 0);
+const p01 = hsc.evaluateBSplineC2([[0, 0, 0], [1, 0, 0]], 0.1);
+const p09 = hsc.evaluateBSplineC2([[0, 0, 0], [1, 0, 0]], 0.9);
+const p1 = hsc.evaluateBSplineC2([[0, 0, 0], [1, 0, 0]], 1);
+assert.ok(Math.abs(p0[0] - 0) < 1e-6 && Math.abs(p1[0] - 1) < 1e-6, `B-spline endpoints failed: ${p0}, ${p1}`);
+assert.ok(p01[0] > 0.001 && p01[0] < 0.1 && p09[0] > 0.9 && p09[0] < 0.999, `B-spline dead plateau detected: p01=${p01[0]}, p09=${p09[0]}`);
+// 4b. Verify FEIX_GRASP_TAXONOMY inline mirrors match HAND_PRESETS 100% (zero drift!)
+assert.deepEqual(hk.FEIX_GRASP_TAXONOMY.medium_wrap.preset, handRigMod.HAND_PRESETS.bar_grip, 'medium_wrap drifted from bar_grip!');
+assert.deepEqual(hk.FEIX_GRASP_TAXONOMY.power_fist.preset, handRigMod.HAND_PRESETS.fist, 'power_fist drifted from fist!');
+
+// 5. situation_director hitEvent expires cleanly & anim_pipeline Stage-4 vec3 + Stage-5 posture range
+const sd = await import('./vendor/situation_director.js');
+assert.equal(Object.keys(sd.SITUATION_PROFILES).length, 13);
+assert.equal(sd.resolveSituationProfile({ hitEvent: { t: 1.0, duration: 0.8 }, tSec: 5.0 }).id, 'calm_idle');
+assert.equal(sd.resolveSituationProfile({ hitEvent: { t: 1.0, duration: 0.8 }, tSec: 1.2 }).id, 'hit_recoil');
+assert.equal(sd.resolveSituationProfile({ hitEvent: { t: 1.0, active: false }, tSec: 1.2 }).id, 'calm_idle');
+
+const ap = await import('./vendor/anim_pipeline.js');
+const mkJ = () => ({ rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1, set(a,b,c){this.x=a;this.y=b;this.z=c;} }, userData: {}, children: [] });
+const seenVel = [];
+const mockActor = {
+  root: { rotation: { y: 0 }, userData: {} },
+  torsoGrp: mkJ(), headPivot: mkJ(),
+  armL: { shoulder: mkJ(), elbow: { ...mkJ(), rotation: { x: -1.4, y: 0, z: 0 } } },
+  armR: { shoulder: mkJ(), elbow: { ...mkJ(), rotation: { x: -1.4, y: 0, z: 0 } } },
+  legL: { hip: mkJ(), knee: { ...mkJ(), rotation: { x: 1.0, y: 0, z: 0 } }, ankle: mkJ() },
+  legR: { hip: mkJ(), knee: { ...mkJ(), rotation: { x: 1.0, y: 0, z: 0 } }, ankle: mkJ() },
+};
+const rSprint = ap.evaluateActorPipeline(null, mockActor, 1.0, {
+  situation: 'stealth_sneak',
+  spineTwistPitch: 0,
+  secondaryChains: [{ update(_t, v) { seenVel.push(v); } }],
+});
+assert.equal(seenVel[0], null, `Stage 4 leaked scalar into secondaryChains: ${seenVel[0]}`);
+const sumPitch = rSprint.spineTwist.reduce((a, b) => a + b.rx, 0);
+assert.ok(Math.abs(sumPitch - 0.22) < 1e-4, `Stage 5 clipped stealth_sneak pitch (sum=${sumPitch}): ${JSON.stringify(rSprint.spineTwist)}`);
+
+// 6. applyCorrectiveMuscleBulge NEVER scales bone pivot!
+const bio = await import('./vendor/biomechanics_pro.js');
+bio.applyCorrectiveMuscleBulge(mockActor);
+assert.equal(mockActor.armL.elbow.scale.x, 1, 'elbow.scale distorted!');
+assert.ok(mockActor.root.userData.__muscleBulge.bL > 1.0, 'muscle bulge telemetry missing!');
+
+// 7. 15-tap cubic Savitzky-Golay kernel preserves constant & quadratic exactly
+const cr = await import('./vendor/camera_rig.js');
+const quad = Array.from({ length: 21 }, (_, i) => i * i * 0.5 - 3 * i + 7);
+const smQuad = cr.savitzkyGolaySmooth1D(quad, 15);
+assert.ok(Math.abs(smQuad[10] - quad[10]) < 1e-6, `SG-15 distorted quadratic: ${smQuad[10]} vs ${quad[10]}`);
+
+// 8. prop_sockets reports BEYOND_FAR_PLANE when box sits beyond camera.far
+const THREE = await import('./vendor/three.module.js');
+const ps = await import('./vendor/prop_sockets.js');
+const farCam = new THREE.PerspectiveCamera(50, 16 / 9, 0.2, 10.0);
+farCam.position.set(0, 0, 0);
+farCam.lookAt(0, 0, -10);
+farCam.updateMatrixWorld(true);
+const farMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5));
+farMesh.position.set(0, 0, -25);
+const fpRes = ps.checkPropScreenFootprint(THREE, farMesh, farCam, 1280, 720);
+assert.equal(fpRes.reason, 'BEYOND_FAR_PLANE', `Expected BEYOND_FAR_PLANE, got ${JSON.stringify(fpRes)}`);
+
+// 9. density_kit chains onBeforeCompile + customProgramCacheKey
+const dk = await import('./vendor/density_kit.js');
+const calls = [];
+const dummyMat = { onBeforeCompile: () => calls.push('prev'), customProgramCacheKey: () => 'base', userData: {} };
+dk.applyMikkelsenHexTiling(dummyMat, 2.0);
+dk.applyMacroMicroDetail(dummyMat, { macroAmt: 0.1 });
+dk.attachGPUWindSway(THREE, dummyMat, { amp: 0.05 });
+dummyMat.onBeforeCompile({ uniforms: {}, vertexShader: '#include <common>\n#include <begin_vertex>\n#include <worldpos_vertex>', fragmentShader: '#include <common>\n#include <map_fragment>\n#include <color_fragment>' }, null);
+assert.equal(calls.length, 1, 'onBeforeCompile did not chain previous hook!');
+assert.ok(dummyMat.customProgramCacheKey().includes('hex_tile') && dummyMat.customProgramCacheKey().includes('wind_sway'), 'cache key not chained!');
+
+// 10. Static sanity checks on cinema_post.js AgX + world_fx.js baseWaterY + creatures2d.js sel.idx
+const cpSrc = fs.readFileSync('./vendor/cinema_post.js', 'utf8');
+assert.ok(cpSrc.includes('agxToneMapping(') && !cpSrc.includes('return + 15.5') && cpSrc.includes('ppWhipRT') && cpSrc.includes('ppDofRT'), 'cinema_post AgX/GLSL ES 1.00/chaining check failed!');
+const wfSrc = fs.readFileSync('./vendor/world_fx.js', 'utf8');
+assert.ok(wfSrc.includes('let baseWaterY = waterY;'), 'world_fx baseWaterY fix missing!');
+const c2Src = fs.readFileSync('./vendor/creatures2d.js', 'utf8');
+assert.ok(!c2Src.includes('sel.sectorIdx') && c2Src.includes('sel.idx'), 'creatures2d hysteresis fix missing!');
+console.log('V710_JS_HARDENING_OK');
+"""
+            res_v71 = subprocess.run(
+                ["node", "--input-type=module", "-e", v71_node],
+                cwd=REPO, capture_output=True, text=True,
+            )
+            assert res_v71.returncode == 0 and "V710_JS_HARDENING_OK" in res_v71.stdout, f"v7.1.0 JS test failed: {res_v71.stderr}\n{res_v71.stdout}"
+
+        # 11. Security checks: lipsync.py path traversal & assets.py URL/ID validation
+        from mcp_server.lipsync import tool_generate_lipsync_data
+        from mcp_server.assets import tool_fetch_cc0_model, tool_fetch_polyhaven_pbr
+        sec_dir = os.path.join(tmp, "sec_proj")
+        os.makedirs(sec_dir, exist_ok=True)
+        wav_path = os.path.join(sec_dir, "tiny.wav")
+        import wave
+        with wave.open(wav_path, "wb") as wf:
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(8000); wf.writeframes(b"\x00\x00" * 800)
+        for bad_fn in ("../evil.js", "sub/evil.js", "..\\evil.js"):
+            try:
+                tool_generate_lipsync_data({"audio_path": wav_path, "project_dir": sec_dir, "output_filename": bad_fn})
+                raise AssertionError(f"Expected traversal rejection for {bad_fn}")
+            except ValueError:
+                pass
+        for bad_url in ("file:///etc/passwd", "http://127.0.0.1/x.glb", "http://169.254.169.254/latest/meta-data/x.glb", "http://localhost:8080/x.glb"):
+            try:
+                tool_fetch_cc0_model({"models_dir": sec_dir, "url": bad_url, "filename": "x.glb"})
+                raise AssertionError(f"Expected URL/SSRF rejection for {bad_url}")
+            except ValueError:
+                pass
+        try:
+            tool_fetch_polyhaven_pbr({"textures_dir": sec_dir, "materials": [{"asset_id": "../bad", "prefix": "x"}]})
+            raise AssertionError("Expected invalid asset_id rejection")
+        except ValueError:
+            pass
+
+        # 12. Honest audit.py gates: string // preservation, uncalled decl non-spoofing, numeric 0x000000, [RULE-072] +=/[]/cupboardCup & string "false" allow_legacy!
+        honest_dir = os.path.join(tmp, "honest_v71")
+        os.makedirs(honest_dir, exist_ok=True)
+        with open(os.path.join(honest_dir, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="12.0"/>')
+        with open(os.path.join(honest_dir, "app.js"), "w") as f:
+            f.write(
+                "import { evaluateWeatherFSM } from './vendor/fx_fsm.js';\n"
+                "function evaluateWeatherFSM() {}\n"
+                "const u = 'foo // bar'; const rain = createRainAndFloodFX();\n"
+                "const groundMat = { color: 0x000000 };\n"
+                "myCupboard.position.set(1, 0, 2);\n"
+                "cupboardCup.position['y'] = 2.0;\n"
+                "mySpoon.position.y += 1.0;\n"
+                "window.renderFrame = () => {}; window.__toonforgeReady = true;\n"
+            )
+        honest_aud = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": honest_dir, "strict_director": True}}, req_id=124)["result"]["content"][0]["text"])
+        all_msgs = " | ".join(honest_aud["issues"] + honest_aud["warnings"])
+        assert "[RULE-033]" in all_msgs, f"0x000000 not caught: {all_msgs}"
+        assert "[RULE-071]" in all_msgs, f"string // or uncalled decl spoofed [RULE-071]: {all_msgs}"
+        assert "[RULE-072]" in all_msgs, f"mySpoon.position.y+=1 / cupboardCup not caught: {all_msgs}"
+        assert "myCupboard" not in all_msgs, f"myCupboard false positive: {all_msgs}"
+        # Close strict_director=False, allow_legacy=False AND allow_legacy="false" bypasses!
+        for al_val in (False, "false"):
+            bypass_pkg = json.loads(rpc(proc, "tools/call", {
+                "name": "studio_package_toonforge_zip",
+                "arguments": {"project_dir": honest_dir, "output_zip": os.path.join(tmp, "bypass.zip"), "strict_director": False, "allow_legacy": al_val},
+            }, req_id=125)["result"]["content"][0]["text"])
+            assert bypass_pkg["ok"] is False, f"allow_legacy={al_val!r} bypassed gate: {bypass_pkg}"
+
+        # 13. write_picture_lock covers ALL recursive non-vendor JS (./scenes/*, ./src/*) and catches edits AND newly added JS!
+        from mcp_server.director_gate import write_picture_lock, verify_picture_lock
+        sc_dir = os.path.join(tmp, "lock_scenes_v71")
+        os.makedirs(os.path.join(sc_dir, "scenes"), exist_ok=True)
+        os.makedirs(os.path.join(sc_dir, "src"), exist_ok=True)
+        for fn, body in [
+            ("index.html", '<meta name="duration" content="5"/>'),
+            ("app.js", "window.renderFrame=()=>{}; window.__toonforgeReady=true;"),
+            ("director_blueprint.json", json.dumps({"title": "T", "duration_sec": 5.0, "shots": []})),
+            ("scenes/part1.js", "export const PART = 1;"),
+            ("src/helper.js", "export const H = 1;"),
+        ]:
+            with open(os.path.join(sc_dir, fn), "w") as f:
+                f.write(body)
+        write_picture_lock(sc_dir, {"title": "T", "duration_sec": 5.0}, {"score": 90, "grade": "A", "ok": True})
+        assert verify_picture_lock(sc_dir)["ok"] is True
+        with open(os.path.join(sc_dir, "src/helper.js"), "w") as f:
+            f.write("export const H = 2;")
+        tamper_sc = verify_picture_lock(sc_dir)
+        assert tamper_sc["ok"] is False and any("src/helper.js" in e for e in tamper_sc["errors"]), f"src/helper.js tamper missed: {tamper_sc}"
+        # Restore src/helper.js, then inject brand-new evil.js -> MUST detect unhashed file!
+        with open(os.path.join(sc_dir, "src/helper.js"), "w") as f:
+            f.write("export const H = 1;")
+        with open(os.path.join(sc_dir, "evil.js"), "w") as f:
+            f.write("export const EVIL = true;")
+        tamper_new = verify_picture_lock(sc_dir)
+        assert tamper_new["ok"] is False and any("evil.js" in e for e in tamper_new["errors"]), f"newly added evil.js missed: {tamper_new}"
+        print("V710_HARDENING_TESTS_OK")
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

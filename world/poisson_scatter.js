@@ -126,6 +126,7 @@ export function scatterPrefabInstanced(THREE, opts = {}) {
     im.setMatrixAt(i, dummy.matrix);
   }
   im.instanceMatrix.needsUpdate = true;
+  if (typeof im.computeBoundingSphere === 'function') im.computeBoundingSphere();
   im.name = 'poisson_instanced';
   return im;
 }

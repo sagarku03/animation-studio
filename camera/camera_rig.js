@@ -977,7 +977,9 @@ export function checkSubjectsInSafeZoneNDC(THREE, camera, namedObjects = {}, saf
     pt.copy(crown).project(camera);
     const crownInfo = { x: +pt.x.toFixed(3), y: +pt.y.toFixed(3), z: +pt.z.toFixed(3) };
     const visibleInFrame = cInFrustum && Math.abs(cInfo.x) <= 1.02 && Math.abs(cInfo.y) <= 1.02;
-    const crownClippedTop = visibleInFrame && crownInfo.y > activeSafe.top + 0.35;
+    const isLandscape = (camera?.aspect ?? (16 / 9)) >= 1.2;
+    const crownLimit = isLandscape ? Math.min(0.98, activeSafe.top + 0.15) : (activeSafe.top + 0.20);
+    const crownClippedTop = visibleInFrame && crownInfo.y > crownLimit;
     const ok = !visibleInFrame || (cInX && cInY && !crownClippedTop);
     subjects[name] = { visibleInFrame, ok, centerNdc: cInfo, crownNdc: crownInfo, crownClippedTop };
     if (!ok) {
@@ -1025,13 +1027,21 @@ export function updateTexelSnappedShadow(THREE, dirLight, targetPos, opts = {}) 
     shadowCam.bottom = -frustumSize;
     shadowCam.updateProjectionMatrix();
   }
-  // Place light from target along lightDir, then snap target in light-view space to integer texels!
+  // Place light from target along lightDir, sync shadowCam world matrix explicitly, then snap to integer texels!
   sc.camPos.copy(sc.tgt).addScaledVector(sc.dir, lightDist);
   dirLight.target.position.copy(sc.tgt);
   dirLight.position.copy(sc.camPos);
   dirLight.updateMatrixWorld();
   dirLight.target.updateMatrixWorld();
-  shadowCam.updateMatrixWorld();
+  if (typeof dirLight.shadow.updateMatrices === 'function') {
+    dirLight.shadow.updateMatrices(dirLight);
+  } else {
+    shadowCam.position.copy(sc.camPos);
+    shadowCam.up.set(0, 1, 0);
+    shadowCam.lookAt(sc.tgt);
+    shadowCam.updateMatrixWorld(true);
+    shadowCam.matrixWorldInverse.copy(shadowCam.matrixWorld).invert();
+  }
 
   const worldUnitsPerTexel = (frustumSize * 2.0) / Math.max(1, shadowRes);
   sc.lightSpace.copy(sc.tgt).applyMatrix4(shadowCam.matrixWorldInverse);
@@ -1143,6 +1153,7 @@ const _SG_KERNELS = {
   7:  { norm: 21,   w: [-2, 3, 6, 7, 6, 3, -2] },
   9:  { norm: 231,  w: [-21, 14, 39, 54, 59, 54, 39, 14, -21] },
   11: { norm: 429,  w: [-36, 9, 44, 69, 84, 89, 84, 69, 44, 9, -36] },
+  15: { norm: 1105, w: [-78, -13, 42, 87, 122, 147, 162, 167, 162, 147, 122, 87, 42, -13, -78] },
   19: { norm: 2261, w: [-136, -51, 24, 89, 144, 189, 224, 249, 264, 269, 264, 249, 224, 189, 144, 89, 24, -51, -136] },
 };
 
@@ -1152,8 +1163,8 @@ const _SG_KERNELS = {
 export function savitzkyGolaySmooth1D(arr, windowSize = 11) {
   const n = arr ? arr.length : 0;
   if (n < 5) return arr ? Array.from(arr) : [];
-  let ws = windowSize >= 19 ? 19 : (windowSize >= 11 ? 11 : (windowSize >= 9 ? 9 : (windowSize >= 7 ? 7 : 5)));
-  if (n < ws) ws = n >= 11 ? 11 : (n >= 9 ? 9 : (n >= 7 ? 7 : 5));
+  let ws = windowSize >= 19 ? 19 : (windowSize >= 15 ? 15 : (windowSize >= 11 ? 11 : (windowSize >= 9 ? 9 : (windowSize >= 7 ? 7 : 5))));
+  if (n < ws) ws = n >= 15 ? 15 : (n >= 11 ? 11 : (n >= 9 ? 9 : (n >= 7 ? 7 : 5)));
   const { norm, w } = _SG_KERNELS[ws];
   const half = (ws - 1) >> 1;
   const out = new Array(n);

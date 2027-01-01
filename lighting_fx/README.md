@@ -15,5 +15,5 @@
 - **`shader_cookbook.md`** — Proven GLSL recipes
 
 ## Bahar Se Connected Files
-- `camera/camera_smooth_engine.js` → calls `cinema_post.setWhipBlur()` automatically!
+- Scene / sequencer callers pass `computeAutoWhipBlurFromVelocity()` from `camera/camera_smooth_engine.js` → `cinema_post.setWhipBlur()`.
 - **Hard Rule `[RULE-038]`:** Kabhi floating 2D comic text/stickers/badges add mat karo.
