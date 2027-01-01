@@ -6,6 +6,26 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 
 ---
 
+## Folder Map (Har Cheez Apne Real Combo Folder Me!)
+
+| Folder | Kya Hai Inside |
+| :--- | :--- |
+| [`camera/`](camera/README.md) | Camera angles, `C¹` smooth splines, horizon lock, auto whip blur, `CAMERA_FORMULA.md` (`6` JS) |
+| [`director/`](director/README.md) | Creative Director playbook, storyboard & 3-layer rules |
+| [`character_face/`](character_face/README.md) | Face pack `72`, Mouth pack `28`, Lip-sync runtime, SDF head (`6` JS) |
+| [`character_motion/`](character_motion/README.md) | Walk/IK, hands/fingers, mocap, body acting, `60Hz` smooth motion (`8` JS) |
+| [`characters/`](characters/README.md) | Purple Hero v2 rig, NPCs, outfits, 2D/360° cast (`7` JS) |
+| [`world/`](world/README.md) | Buildings, trees, density, streets, cars, lagoon, crowd (`12` JS) |
+| [`lighting_fx/`](lighting_fx/README.md) | Post-FX, shaders, PBR textures, sky, water, rain (`8` JS) |
+| [`audio/`](audio/README.md) | Voiceover/pause alignment, music/SFX mix & lip-sync links |
+| [`qa_tools/`](qa_tools/README.md) | Scene validator & production QA standard (`1` JS) |
+| [`third_party/`](third_party/README.md) | Three.js `r170`, `GLTFLoader`, decoders (`5` JS) |
+| `mcp_server/` · `assets/` · `scripts/` | Python MCP tools, JSON presets, & `scripts/build_vendor.py` |
+
+> **Zero Broken Imports:** `scripts/build_vendor.py` aur `mcp_server/scaffold.py` in combo folders se flat `vendor/` stage (gitignored) & offline ToonForge ZIPs automatically bana dete hain — **0 duplicate source files, 0 symlinks!**
+
+---
+
 ## What Is Included
 
 1. **Agent Skill ([`skills/animation-studio/`](skills/animation-studio/SKILL.md))**
@@ -13,14 +33,8 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
    - Fluid mechanics, Fresnel & Wet-Rim optics, geological triplanar cliff shaders, non-cone alpha foliage, and high-contrast 2048px lighting rules.
    - Anti-blur & anti-flicker engineering checklist (Z-fighting avoidance, deterministic SSAO, smooth gradient noise, `smoothstep`/`pow` bounds guards).
    - Mandatory **Keyframe-First Check + Full MP4 Render -> Watch -> Fix** verification loop.
-   - **[Hybrid 2D-in-3D Guide (`references/hybrid_2d_in_3d_guide.md`)](skills/animation-studio/references/hybrid_2d_in_3d_guide.md):** Reusable playbook for placing volumetric 2D characters physically inside 3D Three.js worlds (`NoToneMapping`, clipped inner AO, contact shadows, pleated cloth geometry, downscaled rack-focus bokeh).
-   - **[Film Director, 360° & Zero-Void Guide (`references/film_director_and_360_guide.md`)](skills/animation-studio/references/film_director_and_360_guide.md):** Multi-agent Director → Set Designer → Cinematographer → Critic architecture, `director_blueprint.json` Shot Grammar DSL, `portals[]` validation, 360° turnaround math, Zero-Void horizon enclosure, lofted vehicles & offline CC0 `.glb` loading.
-   - **[3D Character Guide (`references/char3d_guide.md`)](skills/animation-studio/references/char3d_guide.md):** Zero-box organic 3D anime-ink character rules, sphere-hugging headband math, anatomical 4-finger thumb-side law, 3-zone velvet shading, `[RULE-027]` Android VRAM safety caps & preview-before-push workflow.
-   - **[Creative Director Playbook (`references/creative_director_playbook.md`)](skills/animation-studio/references/creative_director_playbook.md):** 4-layer Creative Director brain (Walter Murch Rule of Six, Bruce Block Contrast/Affinity, Pixar Beat Boards & Squint Test, Spielberg 3-Layer Depth, short-form 0–3s hook & Cinemetrics ASL curve, isolated Critic subagent rubric, `[RULE-032]`).
-   - **[Unified Camera Hub (`camera/README.md`)](camera/README.md):** **`v6.9.0` single-source-of-truth folder** (`CAMERA_FORMULA.md`, `RULES_AND_GATES.md`, `camera_presets.json`, `index.js`) distilled from 6 viral Shorts + linked `vendor/camera_smooth_engine.js` (`C¹` Hermite splines, `W=19` baking, auto velocity motion blur, `[RULE-059..060]`, `[CD-38..39]`).
-   - **[Camera Shooting Guide (`references/camera_shooting_guide.md`)](skills/animation-studio/references/camera_shooting_guide.md):** 16 canonical framings, 6 terrain-relative height modes, 12 deterministic camera rigs, universal `9:16` & `16:9` safe boxes, CoC/EV optics, AgX night color separation, and continuity rules (`[RULE-033]`).
-   - **[v6.4.0 Pro Film Camera Mastery & World Density Standard (`references/v6_production_standard.md`)](skills/animation-studio/references/v6_production_standard.md):** Distilled from `1,100` web research queries (`video_formula.md` + `world_density_research_100.md` + `camera_research_100.md`): reusable topic-agnostic `multicam_sequencer.js` (Whisper/beat-snap cuts, Cinemetrics ASL, Shannon Entropy, pan `<=35°/s`, Dutch `<=±15°` comfort gates `[CD-32..35]`), `camera_rig.js` v6.4 (`smootherstep`, flip-free `slerpCameraLookAt`, Bishop parallel-transport spline banking, Squirrel Eiserloh `computeTraumaShake`, `Box3` `autoFrameBoundingSphere`, `enforceDepthPrecision` `far/near<=3000`, `clampCameraBounds`, `createOcclusionFader`, `mapSpeedRampTime`/`createTimeWarpClock`, `checkSubjectsInSafeZoneNDC`, `updateTexelSnappedShadow`, single-instance `createDebugCameraHelper`, `verifyEyelineMatch`), `cinema_post.js` directional whip-pan motion blur (`setWhipBlur`), `[RULE-054..057]`, zero floating 2D comic overlays (`[RULE-038]`), hollow seating (`[RULE-036]`), continuous motion & closed loops (`[RULE-035]`, `[CD-11..35]`), `density_kit.js` (understory moat shrubs, terrain berms, secondary kiosks, lagoon reeds/lilies, climbing vines, decal atlas, kites/balloons/cloud sky fill, `THREE.LOD`, Mikkelsen hex anti-tiling, `batchStaticGroup`, `measureSceneDensityStats`, `[RULE-050..053]`), `fwidth` anti-aliased cel terminators (`#96`), bold `#09090b` `72`-face + `28`-mouth separate packs (`horrified` pinpoint pupils), `11`-preset articulated 4-finger `hand_rig.js`, scrub-safe `60 Hz` `Float32Array` `smooth_motion.js` (`seatPelvisY`), real audio lip-sync (`studio_generate_lipsync_data`), 3-tier 360° `vista_world.js`, `pro_polish.js` (sculpted teddy/duck/trophy prizes + canopy), `world_life.js`, `natural_motion.js`, `hero_npc.js`, `sky_weather.js`, `procedural_pbr.js`, `fx_pro.js`, and `multicam.js`.
-2. **Offline Zero-CDN Studio Kit (`vendor/`)**
+   - **[Hybrid 2D-in-3D Guide](characters/hybrid_2d_in_3d_guide.md)** · **[Film Director & 360° Guide](director/film_director_and_360_guide.md)** · **[3D Character Guide](characters/char3d_guide.md)** · **[Creative Director Playbook](director/creative_director_playbook.md)** · **[Unified Camera Hub](camera/README.md)** · **[Camera Shooting Guide](camera/camera_shooting_guide.md)** · **[v6 Production Standard](qa_tools/v6_production_standard.md)**.
+2. **Offline Zero-CDN Studio Modules (Materialized to `vendor/` for ToonForge ZIPs)**
    - `characters2d.js` — Volumetric 2D-in-3D character & pillowy shading kit.
    - `character360.js` — **True 360° 5-view / 8-direction `atan2` turnaround rig** (Front, 3/4 Front, Side, 3/4 Back, Back + mirror with hysteresis).
    - `world_enclosure.js` — **Jittered 8-step 3D volumetric ray-marched cloud Sky Dome** (3-octave FBM, Beer-Lambert self-shadowing + Henyey-Greenstein rim scatter), horizon-matched `FogExp2`, multi-depth 360° skyline silhouette ring & `InstancedMesh` scatter ring.

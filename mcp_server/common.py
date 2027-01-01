@@ -4,20 +4,134 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import hashlib
 import json
 import os
+import shutil
 import struct
 import time
 import urllib.parse
 import urllib.request
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Generated flat staging dir (gitignored) — rebuilt automatically from canonical combo folders!
 VENDOR_DIR = os.path.join(REPO_ROOT, "vendor")
 ASSETS_DIR = os.path.join(REPO_ROOT, "assets")
-VENDOR_THREE = os.path.join(VENDOR_DIR, "three.module.js")
-VENDOR_CHARS2D = os.path.join(VENDOR_DIR, "characters2d.js")
 CACHE_DIR = os.environ.get(
     "ANIMATION_STUDIO_CACHE",
     os.path.join(os.path.expanduser("~"), ".cache", "animation-studio"),
 )
+
+# Single Source of Truth: every runtime JS module mapped to its real top-level combo folder!
+MODULE_CATEGORIES = {
+    "camera": (
+        "camera_rig.js",
+        "camera_smooth_engine.js",
+        "cinema_camera.js",
+        "director_cam.js",
+        "multicam.js",
+        "multicam_sequencer.js",
+    ),
+    "character_face": (
+        "char3d_face_pack.js",
+        "face_anim_pack.js",
+        "face_pack_v2.js",
+        "lipsync_runtime.js",
+        "mouth_pack.js",
+        "toon_head_sdf.js",
+    ),
+    "character_motion": (
+        "body_acting.js",
+        "char3d_anim.js",
+        "char3d_events.js",
+        "char3d_interact.js",
+        "char3d_mocap.js",
+        "hand_rig.js",
+        "natural_motion.js",
+        "smooth_motion.js",
+    ),
+    "characters": (
+        "char3d_archetypes.js",
+        "char3d_rig.js",
+        "character360.js",
+        "characters2d.js",
+        "creatures2d.js",
+        "hero_npc.js",
+        "paper_doll_rig.js",
+    ),
+    "world": (
+        "arch_kit.js",
+        "density_kit.js",
+        "poisson_scatter.js",
+        "pro_polish.js",
+        "room_dresser.js",
+        "street_world.js",
+        "stylized_foliage.js",
+        "vehicles3d.js",
+        "vista_world.js",
+        "world_enclosure.js",
+        "world_life.js",
+        "world_prefabs.js",
+    ),
+    "lighting_fx": (
+        "cinema_post.js",
+        "diegetic_ui.js",
+        "fx_pro.js",
+        "motion_fx.js",
+        "procedural_pbr.js",
+        "sky_weather.js",
+        "water_fx.js",
+        "world_fx.js",
+    ),
+    "qa_tools": (
+        "scene_validator.js",
+    ),
+    "third_party": (
+        "BufferGeometryUtils.js",
+        "GLTFLoader.js",
+        "asset_loader.js",
+        "meshopt_decoder.module.js",
+        "three.module.js",
+    ),
+}
+
+MODULE_REGISTRY = {
+    mod: os.path.join(REPO_ROOT, cat, mod)
+    for cat, mods in MODULE_CATEGORIES.items()
+    for mod in mods
+}
+
+
+def resolve_vendor_path(mod_name: str) -> str:
+    """Resolve a flat runtime JS filename to its canonical combo-folder source path."""
+    bn = os.path.basename(mod_name)
+    canon = MODULE_REGISTRY.get(bn)
+    if canon and os.path.isfile(canon):
+        return canon
+    return os.path.join(VENDOR_DIR, bn)
+
+
+def sync_vendor_stage(dst_dir: str | None = None, clean_stale: bool = True) -> dict:
+    """Materialize canonical combo-folder JS modules into a flat runtime vendor/ stage (zero symlinks!)."""
+    out_dir = os.path.abspath(dst_dir or VENDOR_DIR)
+    os.makedirs(out_dir, exist_ok=True)
+    copied = 0
+    for mod, src in sorted(MODULE_REGISTRY.items()):
+        if not os.path.isfile(src):
+            raise FileNotFoundError(f"Canonical module missing: {src}")
+        dst = os.path.join(out_dir, mod)
+        if not os.path.isfile(dst) or _sha256_file(src) != _sha256_file(dst):
+            shutil.copy2(src, dst)
+            copied += 1
+    removed = 0
+    if clean_stale:
+        valid = set(MODULE_REGISTRY.keys())
+        for fn in os.listdir(out_dir):
+            if fn.endswith(".js") and fn not in valid:
+                os.remove(os.path.join(out_dir, fn))
+                removed += 1
+    return {"ok": True, "out_dir": out_dir, "total": len(MODULE_REGISTRY), "copied": copied, "removed": removed}
+
+
+VENDOR_THREE = resolve_vendor_path("three.module.js")
+VENDOR_CHARS2D = resolve_vendor_path("characters2d.js")
 
 THIRD_PARTY_VENDOR = frozenset({
     "three.module.js",

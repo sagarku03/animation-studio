@@ -25,6 +25,14 @@ def rpc(proc, method, params=None, req_id=1):
 
 
 def main():
+    # Ensure gitignored flat vendor/ stage is synced from canonical combo folders!
+    sys.path.insert(0, REPO)
+    from mcp_server.common import sync_vendor_stage
+    sync_info = sync_vendor_stage()
+    assert sync_info["ok"] and sync_info["total"] >= 50, f"Vendor stage sync failed: {sync_info}"
+    chk_layout = subprocess.run([sys.executable, os.path.join(REPO, "scripts", "build_vendor.py"), "--check"], capture_output=True, text=True)
+    assert chk_layout.returncode == 0, f"Combo-folder layout check failed: {chk_layout.stdout} {chk_layout.stderr}"
+
     proc = subprocess.Popen(
         [sys.executable, SERVER],
         stdin=subprocess.PIPE,

@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import zipfile
 
-from .common import THIRD_PARTY_VENDOR, VENDOR_DIR, _sha256_file
+from .common import THIRD_PARTY_VENDOR, _sha256_file, resolve_vendor_path
 
 
 def _collect_local_js_graph(entry_js: str, project_dir: str) -> tuple[list[str], list[str], list[str]]:
@@ -107,7 +107,7 @@ def tool_audit_scene(args: dict) -> dict:
             continue
         rel = os.path.relpath(p, project_dir).replace("\\", "/")
         _scan_js_bugs(rel, open(p, "r", encoding="utf-8", errors="ignore").read(), issues, warnings)
-        repo_copy = os.path.join(VENDOR_DIR, bn)
+        repo_copy = resolve_vendor_path(bn)
         if os.path.isfile(repo_copy) and _sha256_file(p) != _sha256_file(repo_copy):
             warnings.append(f"Vendor drift: {rel} differs from studio repo vendor/{bn} (run scaffold overwrite=true if stale).")
 

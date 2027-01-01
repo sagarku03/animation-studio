@@ -3,7 +3,7 @@
 import os
 import shutil
 
-from .common import ASSETS_DIR, CORE_3D_KIT_MODULES, STUDIO_KIT_MODULES, VENDOR_CHARS2D, VENDOR_DIR, VENDOR_THREE
+from .common import ASSETS_DIR, CORE_3D_KIT_MODULES, STUDIO_KIT_MODULES, VENDOR_CHARS2D, VENDOR_THREE, resolve_vendor_path
 
 
 def tool_scaffold_project(args: dict) -> dict:
@@ -57,7 +57,7 @@ def tool_scaffold_project(args: dict) -> dict:
     if include_studio_kit:
         mods = STUDIO_KIT_MODULES if (style_mode == "hybrid_2d_in_3d" or include_chars2d) else CORE_3D_KIT_MODULES
         for mod in mods:
-            src = os.path.join(VENDOR_DIR, mod)
+            src = resolve_vendor_path(mod)
             dst = os.path.join(project_dir, "vendor", mod)
             if os.path.isfile(src) and (not os.path.exists(dst) or args.get("overwrite", False)):
                 shutil.copy2(src, dst)
