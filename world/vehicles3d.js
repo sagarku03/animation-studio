@@ -582,14 +582,70 @@ export function createProceduralVehicle(THREE, opts = {}) {
     if (isFront) frontSteerPivots.push(pivot);
   }
 
+  // Optional volumetric headlight beam cones (hidden in daylight, toggled by setHeadlightsOn(true)!)
+  const beamMat = new THREE.MeshBasicMaterial({ color: '#fff4cf', transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  const headlightCones = [];
+  for (const sx of [-1, 1]) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.95, 5.4, 16, 1, true), beamMat);
+    cone.rotation.x = -Math.PI * 0.5;
+    cone.position.set(sx * (hW - 0.34), yFloor + 0.38, hL + 2.68);
+    cone.visible = false;
+    group.add(cone);
+    headlightCones.push(cone);
+  }
+  // Lightweight exhaust smoke puff pool (active only when updateExhaust(t, throttle > 0) called!)
+  const exGeo = new THREE.BufferGeometry();
+  const EX_N = 10;
+  const exPos = new Float32Array(EX_N * 3);
+  exGeo.setAttribute('position', new THREE.BufferAttribute(exPos, 3));
+  const exMat = new THREE.PointsMaterial({ color: '#cfd4dc', size: 0.22, transparent: true, opacity: 0.32, depthWrite: false });
+  const exhaustPoints = new THREE.Points(exGeo, exMat);
+  exhaustPoints.position.set(-0.52, 0.26, -hL - 0.08);
+  exhaustPoints.visible = false;
+  exhaustPoints.frustumCulled = false;
+  group.add(exhaustPoints);
+
   if (shadowTexture) {
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(W + 0.8, L + 0.6), new THREE.MeshBasicMaterial({ map: shadowTexture, transparent: true, depthWrite: false }));
     sh.rotation.x = -Math.PI * 0.5; sh.position.y = 0.012; group.add(sh);
   }
+  const wheelBase = Math.max(1.2, Math.abs(zF - zR));
+  const trackW = Math.max(1.0, wheelTrack * 2);
   return {
-    group, wheels, wheelRadius: wr,
+    group, wheels, wheelRadius: wr, headlightCones,
     setWheelDistance(meters) { const spin = meters / wr; for (const w of wheels) if (w.userData?.spinGroup) w.userData.spinGroup.rotation.x = spin; },
-    setSteering(rad) { for (const p of frontSteerPivots) p.rotation.y = rad; },
+    // Ackermann steering geometry: inner wheel turns sharper than outer wheel!
+    setSteering(rad = 0) {
+      const a = Math.max(-0.62, Math.min(0.62, Number(rad) || 0));
+      if (Math.abs(a) < 1e-4) { for (const p of frontSteerPivots) p.rotation.y = 0; return; }
+      const turnR = wheelBase / Math.tan(Math.abs(a));
+      const innerA = Math.atan(wheelBase / Math.max(0.35, turnR - trackW * 0.5));
+      const outerA = Math.atan(wheelBase / (turnR + trackW * 0.5));
+      if (frontSteerPivots.length >= 2) {
+        frontSteerPivots[0].rotation.y = a > 0 ? innerA : -outerA;
+        frontSteerPivots[1].rotation.y = a > 0 ? outerA : -innerA;
+      }
+    },
+    setSuspension(heave = 0, pitch = 0, roll = 0) {
+      const hv = Math.max(-0.07, Math.min(0.07, Number(heave) || 0));
+      group.rotation.x = Math.max(-0.12, Math.min(0.12, Number(pitch) || 0));
+      group.rotation.z = Math.max(-0.12, Math.min(0.12, Number(roll) || 0));
+      group.position.y = hv;
+    },
+    setHeadlightsOn(on = true) { for (const c of headlightCones) c.visible = Boolean(on); },
+    updateExhaust(tSec = 0, throttle = 0) {
+      const th = Math.max(0, Math.min(1, Number(throttle) || 0));
+      exhaustPoints.visible = th > 0.02;
+      if (!exhaustPoints.visible) return;
+      const arr = exGeo.attributes.position.array;
+      for (let i = 0; i < EX_N; i++) {
+        const p = ((tSec * (0.8 + th * 1.4) + i / EX_N) % 1 + 1) % 1;
+        arr[i * 3] = Math.sin(tSec * 2 + i) * 0.08 * p;
+        arr[i * 3 + 1] = p * 0.42 * (0.4 + th);
+        arr[i * 3 + 2] = -p * (0.9 + th * 1.3);
+      }
+      exGeo.attributes.position.needsUpdate = true;
+    },
   };
 }
 
@@ -915,7 +971,79 @@ export function createProceduralScooterOrBike(THREE, kind = 'scooter', opts = {}
   };
 }
 
-/** Zero-Box Iconic 3-Wheeler Auto-Rickshaw with crystal-clear windshield & seated driver (`v7.5.0`). */
+/**
+ * Full Multi-Part Street / Sport Motorcycle (`v7.6.0` Category 5 Vehicle Props):
+ * Tubular trellis frame, sculpted fuel tank w/ stripe, twin inverted forks, spoked wheels,
+ * dual exhaust muffler, contoured seat, mirrors, kickstand, license plate & optional rider!
+ */
+export function createProceduralMotorcycle(THREE, opts = {}) {
+  const group = new THREE.Group();
+  group.name = 'vehicle_motorcycle';
+  const paintColor = opts.paintColor || '#b83832';
+  const paintMat = _makePaintMat(THREE, paintColor, 7590);
+  const darkMat = _makeDarkTrimMat(THREE, '#22262e');
+  const chromeMat = _makeChromeMat(THREE);
+  const wr = 0.31, wz = 0.72;
+  const wheels = [];
+  for (const z of [-wz, wz]) {
+    const w = createWheelAssembly(THREE, { radius: wr, width: z < 0 ? 0.14 : 0.11, spokes: 10, caliperColor: '#c9a638' });
+    w.position.set(0, wr, z); group.add(w); wheels.push(w);
+  }
+  const tube = (a, b, r = 0.020, m = darkMat) => new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(...a), new THREE.Vector3(...b)]), 4, r, 7, false),
+    m,
+  );
+  // Trellis frame, swingarm & inverted front forks
+  for (const sx of [-0.11, 0.11]) {
+    group.add(tube([sx * 0.65, 0.90, 0.42], [sx, 0.56, -0.10], 0.018));
+    group.add(tube([sx, 0.56, -0.10], [sx, wr, -wz], 0.022));
+    group.add(tube([sx * 0.85, 0.88, 0.44], [sx * 0.75, wr, wz], 0.022, chromeMat));
+  }
+  // Sculpted fuel tank, engine block, stepped saddle, rear cowl & dual exhaust
+  const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.36, 8, 12).rotateX(Math.PI * 0.5).scale(0.95, 0.82, 1.05), paintMat);
+  tank.position.set(0, 0.84, 0.14); tank.castShadow = true;
+  const stripe = new THREE.Mesh(createRoundedBox(THREE, 0.06, 0.04, 0.52, 0.01, 1), chromeMat);
+  stripe.position.set(0, 0.96, 0.14);
+  const engine = new THREE.Mesh(createRoundedBox(THREE, 0.28, 0.32, 0.42, 0.04, 1), _makeDarkTrimMat(THREE, '#3a404c'));
+  engine.position.set(0, 0.48, 0.02);
+  const seat = new THREE.Mesh(createRoundedBox(THREE, 0.24, 0.10, 0.58, 0.04, 2), darkMat);
+  seat.position.set(0, 0.76, -0.34);
+  const tailCowl = new THREE.Mesh(createRoundedBox(THREE, 0.22, 0.12, 0.28, 0.04, 1), paintMat);
+  tailCowl.position.set(0, 0.80, -0.68);
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.048, 0.72, 10).rotateX(Math.PI * 0.42), chromeMat);
+  exhaust.position.set(0.20, 0.38, -0.44);
+  const fFender = new THREE.Mesh(new THREE.TorusGeometry(wr + 0.04, 0.042, 6, 16, Math.PI * 0.85).rotateY(Math.PI * 0.5), paintMat);
+  fFender.position.set(0, wr, wz);
+  // Headlamp cowl, LED lens, handlebars, mirrors, taillight, kickstand & plate
+  const hlCowl = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10).scale(0.95, 1.0, 0.85), paintMat);
+  hlCowl.position.set(0, 0.84, 0.54);
+  const hlLens = new THREE.Mesh(new THREE.CircleGeometry(0.075, 14), new THREE.MeshStandardMaterial({ color: '#fff8dc', emissive: '#ffeaad', emissiveIntensity: 1.35 }));
+  hlLens.position.set(0, 0.84, 0.64);
+  const hbar = new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.64, 4, 8).rotateZ(Math.PI * 0.5), chromeMat);
+  hbar.position.set(0, 0.98, 0.40);
+  for (const sx of [-1, 1]) {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), chromeMat);
+    stalk.position.set(sx * 0.28, 1.05, 0.40); stalk.rotation.z = sx * -0.3;
+    const mir = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8).scale(1.2, 0.85, 0.32), chromeMat);
+    mir.position.set(sx * 0.34, 1.12, 0.40);
+    group.add(stalk, mir);
+  }
+  const tailLight = new THREE.Mesh(createRoundedBox(THREE, 0.14, 0.055, 0.03, 0.01, 1), new THREE.MeshStandardMaterial({ color: '#e63644', emissive: '#d91f30', emissiveIntensity: 1.3 }));
+  tailLight.position.set(0, 0.80, -0.84);
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.09), new THREE.MeshBasicMaterial({ map: makePlateTexture(THREE, opts.plateText || 'MH 12 MC 07') }));
+  plate.position.set(0, 0.62, -0.86); plate.rotation.y = Math.PI;
+  const stand = tube([-0.12, 0.28, -0.10], [-0.26, 0.02, -0.14], 0.012);
+  group.add(tank, stripe, engine, seat, tailCowl, exhaust, fFender, hlCowl, hlLens, hbar, tailLight, plate, stand);
+  if (opts.includeRider) {
+    const rider = _buildSeatedOccupant(THREE, { shirtColor: opts.riderShirt || '#2f4858', reachingWheel: true, scale: 0.96 });
+    rider.position.set(0, 0.78, -0.22);
+    group.add(rider);
+  }
+  return {
+    group, wheels, wheelRadius: wr,
+    setWheelDistance(m) { const spin = m / wr; for (const w of wheels) if (w.userData?.spinGroup) w.userData.spinGroup.rotation.x = spin; },
+  };
+}
 export function createProceduralAutoRickshaw(THREE, opts = {}) {
   const group = new THREE.Group();
   group.name = 'vehicle_auto_rickshaw';

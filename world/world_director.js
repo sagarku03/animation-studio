@@ -284,7 +284,110 @@ export function generateCrowdSpec(count = 10, seed = 7201) {
 }
 
 /**
- * Master Topic-to-World Planner (`planWorldFromTopic`): returns complete 4-zone living world manifest.
+ * v7.6.0 — Auto-route topic/script words across ALL 7 Studio Prop Categories!
+ */
+export const PROP_TOPIC_KEYWORDS = Object.freeze({
+  hand_prop: [
+    ['smartphone', /\b(phone|mobile|chat|call|text|selfie)\b/i],
+    ['coffee_mug', /\b(coffee|mug|espresso|latte)\b/i],
+    ['umbrella', /\b(umbrella|chhata|rain|baarish|monsoon)\b/i],
+    ['key', /\b(key|chabi|unlock|lock)\b/i],
+    ['pen', /\b(pen|write|likh|sign|exam|homework)\b/i],
+    ['hardcover_book', /\b(book|kitaab|library|read|study|padh)\b/i],
+    ['flashlight_torch', /\b(torch|flashlight|dark|andhera|ghost|cave)\b/i],
+    ['microphone', /\b(mic|microphone|sing|song|concert|interview|news)\b/i],
+    ['water_bottle', /\b(bottle|paani|water|gym|thirst)\b/i],
+    ['briefcase_bag', /\b(office|briefcase|boss|job|work|business|bag)\b/i],
+    ['wrench_tool', /\b(wrench|repair|mechanic|garage|fix|tool)\b/i],
+    ['clipboard', /\b(doctor|hospital|notes|inspector|police|clipboard)\b/i],
+  ],
+  set_prop: [
+    ['dining_table', /\b(dinner|dining|lunch|breakfast|khana|kitchen|family)\b/i],
+    ['study_desk', /\b(study|desk|homework|coding|office|room)\b/i],
+    ['coffee_table', /\b(living|sofa|guest|lounge|home|ghar)\b/i],
+    ['dining_chair', /\b(chair|kursi|sit|dinner|table|dining)\b/i],
+    ['office_swivel_chair', /\b(office|boss|coding|desk|startup|work)\b/i],
+    ['l_sofa', /\b(sofa|couch|living|tv|movie|home|ghar)\b/i],
+    ['double_bed', /\b(bed|bistar|bedroom|sleep|wake|dream|morning)\b/i],
+    ['wardrobe_almirah', /\b(wardrobe|almirah|closet|clothes|kapde|bedroom)\b/i],
+    ['bookshelf_open', /\b(library|bookshelf|study|book|living|room)\b/i],
+    ['shop_counter', /\b(shop|dukaan|store|cashier|counter|market|bazaar)\b/i],
+  ],
+  decor_prop: [
+    ['flower_pot_plant', /\b(plant|flower|gamla|home|balcony|park|room)\b/i],
+    ['framed_painting', /\b(painting|art|museum|gallery|home|living|wall)\b/i],
+    ['wall_clock', /\b(clock|ghadi|time|late|morning|alarm|office|room)\b/i],
+    ['table_lamp', /\b(lamp|night|study|desk|bedroom|reading)\b/i],
+    ['floor_lamp', /\b(living|lounge|lamp|home|cozy|evening)\b/i],
+    ['woven_rug', /\b(rug|carpet|living|bedroom|home|palace)\b/i],
+    ['pleated_curtain', /\b(curtain|window|bedroom|home|parda)\b/i],
+    ['wall_mirror', /\b(mirror|sheesha|bathroom|bedroom|ready|hair)\b/i],
+    ['ceramic_vase', /\b(vase|decor|table|hotel|home)\b/i],
+    ['trophy_cup', /\b(trophy|win|winner|champion|medal|prize|cricket|sport)\b/i],
+  ],
+  interactive_prop: [
+    ['hinged_door', /\b(door|darwaza|knock|enter|open|room|house|ghar)\b/i],
+    ['light_switch', /\b(switch|light|bijli|dark|off|on|room)\b/i],
+    ['desktop_pc', /\b(computer|pc|coding|developer|hack|office|gamer)\b/i],
+    ['hinged_laptop', /\b(laptop|coding|email|startup|work|student|office)\b/i],
+    ['interactive_phone', /\b(phone|mobile|notification|app|message|call)\b/i],
+    ['double_door_fridge', /\b(fridge|refrigerator|kitchen|milk|ice|hungry)\b/i],
+    ['drawer_cabinet', /\b(drawer|secret|file|search|bedroom|office)\b/i],
+    ['ceiling_fan', /\b(fan|pankha|summer|hot|garmi|room)\b/i],
+    ['keypad_panel', /\b(keypad|pin|vault|bank|lab|secret|security|lock)\b/i],
+  ],
+  vehicle_prop: [
+    ['sedan', /\b(car|sedan|gaadi|drive|city|traffic|uber|taxi)\b/i],
+    ['suv', /\b(suv|jeep|luxury|billionaire|mountain|highway)\b/i],
+    ['hatchback', /\b(hatchback|small car|city|commute)\b/i],
+    ['van', /\b(van|delivery|courier|ambulance|robbery)\b/i],
+    ['bus_school', /\b(school bus|school|student|teacher|bachhe)\b/i],
+    ['bus_city', /\b(bus|transit|conductor|city|highway|travel)\b/i],
+    ['truck_cargo', /\b(truck|lorry|cargo|highway|delivery)\b/i],
+    ['truck_tanker', /\b(tanker|petrol|fuel|oil|milk tanker)\b/i],
+    ['auto_rickshaw', /\b(auto|rickshaw|tuktuk|market|bazaar|india)\b/i],
+    ['scooter', /\b(scooter|activa|market|street|delivery)\b/i],
+    ['bicycle', /\b(bicycle|cycle|village|park|school|kids)\b/i],
+    ['motorcycle', /\b(motorcycle|motorbike|bullet|bike|race|speed|rider)\b/i],
+  ],
+  food_prop: [
+    ['pizza', /\b(pizza|cheese|party|dominos|slice|hungry|fastfood)\b/i],
+    ['burger', /\b(burger|fries|fastfood|cafe|hungry|eat)\b/i],
+    ['fruit_bowl', /\b(fruit|apple|banana|orange|healthy|breakfast|kitchen)\b/i],
+    ['water_glass', /\b(water|paani|thirst|pyaas|glass|drink)\b/i],
+    ['water_bottle_clear', /\b(bottle|water|paani|gym|travel)\b/i],
+    ['chai_cup_saucer', /\b(chai|tea|tapri|morning|subah|guest|market)\b/i],
+    ['dinner_plate_set', /\b(dinner|lunch|thali|plate|khana|eat|food)\b/i],
+    ['birthday_cake', /\b(cake|birthday|janamdin|party|celebration)\b/i],
+    ['samosa_plate', /\b(samosa|snack|chutney|chai|market|bazaar)\b/i],
+  ],
+  special_prop: [
+    ['magic_wand', /\b(magic|wand|jadu|wizard|spell|fantasy|fairy)\b/i],
+    ['treasure_chest', /\b(treasure|chest|khajana|gold|pirate|secret|cave)\b/i],
+    ['scifi_gadget', /\b(gadget|scifi|future|robot|alien|scanner|ai|laser)\b/i],
+    ['glowing_crystal', /\b(crystal|gem|power|energy|magic|glow|stone)\b/i],
+    ['ancient_scroll', /\b(scroll|ancient|map|naksha|secret|king|temple)\b/i],
+    ['portal_ring', /\b(portal|teleport|time travel|dimension|future|space)\b/i],
+    ['gift_box', /\b(gift|present|surprise|birthday|tohfa|box)\b/i],
+  ],
+});
+
+export function resolvePropsFromTopic(topicText = '') {
+  const s = String(topicText || '');
+  const out = {};
+  for (const [cat, rules] of Object.entries(PROP_TOPIC_KEYWORDS)) {
+    const matched = [];
+    for (const [id, rx] of rules) {
+      if (rx.test(s) && !matched.includes(id)) matched.push(id);
+    }
+    out[cat] = matched;
+  }
+  return out;
+}
+
+/**
+ * Master Topic-to-World Planner (`planWorldFromTopic`): returns complete 4-zone living world manifest
+ * PLUS `recommendedProps` auto-routed across all 7 prop categories (`v7.6.0`).
  */
 export function planWorldFromTopic(topicText = '', opts = {}) {
   const biome = resolveWorldBiome(opts.biome || topicText, opts.fallbackBiome || 'city_street');
@@ -295,8 +398,9 @@ export function planWorldFromTopic(topicText = '', opts = {}) {
     scaled[k] = v > 0 ? Math.max(1, Math.round(v * densityScale)) : 0;
   }
   const hasRainHint = /\b(rain|baarish|barish|monsoon|storm|toofan|flood)\b/i.test(String(topicText || ''));
+  const recommendedProps = resolvePropsFromTopic(topicText);
   return {
-    schemaVersion: '7.5.0',
+    schemaVersion: '7.6.0',
     biomeId: biome.id,
     label: biome.label,
     skyMood: opts.skyMood || (hasRainHint ? 'cool_mystery' : biome.skyMood),
@@ -312,6 +416,7 @@ export function planWorldFromTopic(topicText = '', opts = {}) {
     crowdSpec: generateCrowdSpec(scaled.crowdCount, seed),
     cc0Queries: biome.cc0Queries.slice(),
     blueprintIds: biome.blueprintIds.slice(),
+    recommendedProps,
     zeroBoxPolicy: true,
     recommendedToneMapping: (biome.id === 'night_alley' || hasRainHint) ? 'agx' : 'neutral',
   };

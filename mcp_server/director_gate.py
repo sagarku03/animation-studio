@@ -491,7 +491,7 @@ def write_picture_lock(project_dir: str, bp: dict, critique: dict, audit_report:
                 hashes[rel] = sha256_file(fp)
 
     lock = {
-        "schema_version": "7.5.0",
+        "schema_version": "7.6.0",
         "locked_at_utc": datetime.now(timezone.utc).isoformat(),
         "title": bp.get("title") if isinstance(bp, dict) else os.path.basename(pdir),
         "duration_sec": bp.get("duration_sec") if isinstance(bp, dict) else None,
@@ -563,8 +563,8 @@ def build_release_manifest(project_dir: str, added_files: list[str], director_ga
         if os.path.isfile(fp):
             files_sha256[rel] = sha256_file(fp)
     return {
-        "schema_version": "7.5.0",
-        "studio_version": "7.5.0",
+        "schema_version": "7.6.0",
+        "studio_version": "7.6.0",
         "built_at_utc": datetime.now(timezone.utc).isoformat(),
         "files_count": len(files_sha256),
         "files_sha256": files_sha256,

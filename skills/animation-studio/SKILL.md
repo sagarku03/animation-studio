@@ -188,5 +188,6 @@ Every time you build or update a 3D or Hybrid 2D-in-3D Reel:
 - [`characters/char3d_guide.md`](../../characters/char3d_guide.md) — Zero-box organic 3D anime-ink character rig & Android VRAM safety.
 - [`director/creative_director_playbook.md`](../../director/creative_director_playbook.md) — 4-layer Director brain & Critic rubric.
 - [`camera/README.md`](../../camera/README.md) & [`camera/camera_shooting_guide.md`](../../camera/camera_shooting_guide.md) — Unified camera hub, `CAMERA_FORMULA.md`, `C¹` Hermite smooth splines, auto motion blur, and dual-aspect safe zones.
-- [`qa_tools/v6_production_standard.md`](../../qa_tools/v6_production_standard.md) — Permanent `v6.x` Production Standard (`[RULE-035..060]`, `[CD-11..39]`, multi-angle QA).
-- [`world/new_asset_builder_guide.md`](../../world/new_asset_builder_guide.md) — Adding new reusable world/prop assets.
+- [`qa_tools/v6_production_standard.md`](../../qa_tools/v6_production_standard.md) — Permanent `v6.x` Production Standard (`[RULE-035..086]`, `[CD-11..39]`, multi-angle QA).
+- [`world/new_asset_builder_guide.md`](../../world/new_asset_builder_guide.md) — Adding new reusable world/architecture assets.
+- [`props/README.md`](../../props/README.md) & [`props/new_prop_builder_skill.md`](../../props/new_prop_builder_skill.md) — **Unified 7-Category Zero-Box Prop System (`v7.6.0`, `71` built-in props)** + **AI Prop Artisan Skill** (`studio_plan_new_prop` & `skills/prop-artisan/SKILL.md`).

@@ -15,12 +15,13 @@ Built from real frame-by-frame physics, optical water reflection, photogrammetry
 | [`character_face/`](character_face/README.md) | Face pack `72`, Mouth pack `28`, Lip-sync runtime, micro saccades/blink/pupil/JALI (`7` JS) |
 | [`character_motion/`](character_motion/README.md) | 5-stage `anim_pipeline`, `situation_director`, minimum-jerk human smoother, Feix/FABRIK hands, foot roll/balance/XPBD cloth, `60Hz` smooth motion (`15` JS) |
 | [`characters/`](characters/README.md) | Purple Hero v2 rig, NPCs, outfits, 2D/360° cast (`7` JS) |
-| [`world/`](world/README.md) | Buildings, trees, density, streets, cars, lagoon, crowd (`12` JS) |
+| [`world/`](world/README.md) | Buildings, trees, density, streets, hollow vehicles (`Sedan`/`SUV`/`Bus`/`Truck`/`Auto`/`Scooter`/`Bike`/`Motorcycle`), lagoon, crowd (`15` JS) |
+| [`props/`](props/README.md) | Unified 7-category zero-box props (`hand`, `set/furniture`, `decor`, `interactive`, `food`, `special` + `vehicle` bridge), `prop_registry.js` & `new_prop_builder_skill.md` (`8` JS) |
 | [`lighting_fx/`](lighting_fx/README.md) | Post-FX, shaders, PBR textures, SSS skin, silk, carved sandstone, sky, water (`9` JS) |
 | [`audio/`](audio/README.md) | Voiceover/pause alignment, music/SFX mix & lip-sync links |
 | [`qa_tools/`](qa_tools/README.md) | Scene validator & production QA standard (`1` JS) |
 | [`third_party/`](third_party/README.md) | Three.js `r170`, `GLTFLoader`, decoders (`5` JS) |
-| `mcp_server/` · `assets/` · `scripts/` | Python MCP tools, JSON presets, & `scripts/build_vendor.py` |
+| `mcp_server/` · `assets/` · `scripts/` | Python MCP tools (`26` incl. `studio_plan_new_prop`), `prop_catalog.json` (`71` props), `world_blueprints.json`, & `scripts/build_vendor.py` |
 
 > **Zero Broken Imports:** `scripts/build_vendor.py` aur `mcp_server/scaffold.py` in combo folders se flat `vendor/` stage (gitignored) & offline ToonForge ZIPs automatically bana dete hain — **0 duplicate source files, 0 symlinks!**
 

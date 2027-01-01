@@ -74,8 +74,9 @@ def main():
             "studio_preview_motion",
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
+            "studio_plan_new_prop",
         }, f"Unexpected tools: {names}"
-        assert init["result"]["serverInfo"]["version"] == "7.5.0"
+        assert init["result"]["serverInfo"]["version"] == "7.6.0"
 
         # 1. Scaffold default photoreal_3d project (now has full Studio Kit parity + characters2d.js + camera_rig.js!)
         proj = os.path.join(tmp, "demo_reel")
@@ -2282,7 +2283,7 @@ console.log('V700_DIRECTOR_ENGINE_OK');
                 "name": "studio_package_toonforge_zip",
                 "arguments": {"project_dir": lock_dir, "output_zip": os.path.join(tmp, "v70_locked.zip")},
             }, req_id=119)["result"]["content"][0]["text"])
-            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.5.0", f"default fail-closed v70 zip failed: {pkg_v70}"
+            assert pkg_v70["ok"] is True and pkg_v70["release_manifest"]["studio_version"] == "7.6.0", f"default fail-closed v70 zip failed: {pkg_v70}"
             with zipfile.ZipFile(pkg_v70["output_zip"], "r") as zf:
                 assert "release_manifest.json" in zf.namelist() and "picture_lock.json" in zf.namelist()
             # Tamper test: mutating app.js after picture lock MUST block packaging!
@@ -2552,11 +2553,11 @@ console.log('V720_WORLD_REALISM_JS_OK');
             res_v72 = subprocess.run(["node", "--input-type=module", "-e", v72_node], cwd=REPO, capture_output=True, text=True)
             assert res_v72.returncode == 0 and "V720_WORLD_REALISM_JS_OK" in res_v72.stdout, f"v7.2.0 JS test failed: {res_v72.stderr}\n{res_v72.stdout}"
 
-        # 4. studio_search_library returns 52 multi-part world_blueprints.json entries
+        # 4. studio_search_library returns 53 multi-part world_blueprints.json entries (incl. bp_motorcycle v7.6.0)
         lib_bp = json.loads(rpc(proc, "tools/call", {"name": "studio_search_library", "arguments": {"query": "auto", "limit": 10}}, req_id=126)["result"]["content"][0]["text"])
         assert any(r.get("id") == "bp_auto_rickshaw" for r in lib_bp["results"]), f"world_blueprints not indexed: {lib_bp}"
         wb_all = json.load(open(os.path.join(REPO, "assets", "world_blueprints.json")))
-        assert len(wb_all["blueprints"]) == 52, f"Expected 52 blueprints, got {len(wb_all['blueprints'])}"
+        assert len(wb_all["blueprints"]) == 53, f"Expected 53 blueprints, got {len(wb_all['blueprints'])}"
 
         # 5. [RULE-075] Zero-Box & [RULE-076] Empty-World audit checks
         zbox_dir = os.path.join(tmp, "zbox_v72")
@@ -2654,9 +2655,9 @@ console.log('V730_MATURE_REALISM_JS_OK totalYawL=' + totalYawL.toFixed(2) + ' ob
             assert res_v73.returncode == 0 and "V730_MATURE_REALISM_JS_OK" in res_v73.stdout, f"v7.3.0 JS test failed: {res_v73.stderr}\n{res_v73.stdout}"
             print(res_v73.stdout.strip())
 
-        # 5. [RULE-077..079] Audit checks + server version 7.5.0
+        # 5. [RULE-077..086] Audit checks + server version 7.6.0
         init_info = rpc(proc, "initialize", {}, req_id=128)
-        assert init_info["result"]["serverInfo"]["version"] == "7.5.0", f"Unexpected version: {init_info}"
+        assert init_info["result"]["serverInfo"]["version"] == "7.6.0", f"Unexpected version: {init_info}"
         v73_bad = os.path.join(tmp, "bad_v73")
         os.makedirs(v73_bad, exist_ok=True)
         with open(os.path.join(v73_bad, "index.html"), "w") as f:
@@ -2827,6 +2828,88 @@ console.log('V750_HOLLOW_VEHICLES_JS_OK');
         m75 = " | ".join(aud_75["warnings"] + aud_75["issues"])
         assert m75.count("[RULE-085]") >= 2, f"Expected both [RULE-085] warnings: {m75}"
         print("V750_HOLLOW_VEHICLES_TESTS_OK")
+
+        # --- v7.6.0 Unified 7-Category Zero-Box Props (71 built-ins), Vehicle Upgrades, prop_catalog & studio_plan_new_prop ---
+        tools_list_76 = rpc(proc, "tools/list", {}, req_id=132)["result"]["tools"]
+        t_names_76 = {t["name"] for t in tools_list_76}
+        assert "studio_plan_new_prop" in t_names_76, f"Missing studio_plan_new_prop in {sorted(t_names_76)}"
+
+        v76_node = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import {
+  ALL_PROP_CATEGORIES, listAllPropIds, createPropById, mountHandPropToHand
+} from './vendor/prop_registry.js';
+import { resolvePropsFromTopic, planWorldFromTopic } from './vendor/world_director.js';
+import { createProceduralVehicle, createProceduralMotorcycle } from './vendor/vehicles3d.js';
+
+const cats = Object.keys(ALL_PROP_CATEGORIES);
+assert.equal(cats.length, 7, 'Must have all 7 prop categories!');
+const allIds = listAllPropIds();
+assert.equal(allIds.length, 71, 'Expected 71 built-in props, got ' + allIds.length);
+for (const id of allIds) {
+  const p = createPropById(THREE, id, {});
+  assert.ok(p && p.group && p.category, 'Prop failed: ' + id);
+  if (p.category === 'food_prop') { p.setState('sliced'); p.setState('half'); p.setState('empty'); p.setState('whole'); p.update(0.5); }
+  if (p.category === 'interactive_prop') { p.setState('open', 1.0); p.setState('on', 1.0); p.update(0.5); }
+  if (p.category === 'special_prop') { p.setState('open', 1.0); p.setState('active', 1.0); p.update(0.5); }
+  p.dispose?.();
+}
+
+const palm = new THREE.Group(); palm.name = 'hand_R_palm';
+const mug = createPropById(THREE, 'coffee_mug');
+const mRes = mountHandPropToHand(mug, palm);
+assert.equal(mRes.ok, true);
+assert.equal(mug.propRoot.parent, palm);
+mug.dispose();
+
+const car = createProceduralVehicle(THREE, { bodyType: 'sedan' });
+car.setSteering(0.25); car.setSuspension(0.03, 0.02, -0.01); car.setHeadlightsOn(true); car.updateExhaust(0.4, 0.8);
+assert.equal(car.headlightCones.length, 2);
+assert.equal(car.headlightCones[0].visible, true);
+const mc = createProceduralMotorcycle(THREE, { includeRider: true });
+assert.equal(mc.wheels.length, 2); mc.setWheelDistance(1.5);
+
+const routed = resolvePropsFromTopic('Raat mein laptop par coding karte waqt pizza aur chai, phir magic wand se portal khula aur SUV chali!');
+assert.ok(routed.interactive_prop.includes('hinged_laptop'));
+assert.ok(routed.food_prop.includes('pizza') && routed.food_prop.includes('chai_cup_saucer'));
+assert.ok(routed.special_prop.includes('magic_wand') && routed.special_prop.includes('portal_ring'));
+assert.ok(routed.vehicle_prop.includes('suv'));
+const wp = planWorldFromTopic('birthday party with pizza, cake, gift box and sofa');
+assert.equal(wp.schemaVersion, '7.6.0');
+assert.ok(wp.recommendedProps.food_prop.includes('birthday_cake'));
+console.log('V760_ALL_71_PROPS_JS_OK total=' + allIds.length);
+"""
+        res_v76 = subprocess.run(["node", "--input-type=module", "-e", v76_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v76.returncode == 0 and "V760_ALL_71_PROPS_JS_OK" in res_v76.stdout, f"v7.6.0 JS test failed: {res_v76.stderr}\n{res_v76.stdout}"
+        print(res_v76.stdout.strip())
+
+        lib_pizza = json.loads(rpc(proc, "tools/call", {"name": "studio_search_library", "arguments": {"query": "pizza"}}, req_id=133)["result"]["content"][0]["text"])
+        assert any(it.get("id") == "pizza" and it.get("_source") == "prop_catalog.json" for it in lib_pizza.get("results", [])), f"pizza missing from library search: {lib_pizza}"
+
+        plan_reuse = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_new_prop", "arguments": {"prop_name": "pizza", "category": "food_prop"}}, req_id=134)["result"]["content"][0]["text"])
+        assert plan_reuse["ok"] is True and plan_reuse["recommendation"] == "REUSE_EXISTING", plan_reuse
+        plan_bat = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_new_prop", "arguments": {"prop_name": "cricket bat", "category": "hand_prop", "description": "Wooden English willow cricket bat"}}, req_id=135)["result"]["content"][0]["text"])
+        assert plan_bat["ok"] is True and plan_bat["recommendation"] == "BUILD_CUSTOM_MULTI_PART" and len(plan_bat["blueprint"]["subparts"]) >= 4 and "wrapAsHandPropRoot" in plan_bat["scaffold_js"], plan_bat
+        plan_cam = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_new_prop", "arguments": {"prop_name": "DSLR camera", "category": "hand_prop"}}, req_id=136)["result"]["content"][0]["text"])
+        assert plan_cam["ok"] is True and any(p["name"] == "lens_barrel" for p in plan_cam["blueprint"]["subparts"]), plan_cam
+
+        v76_bad = os.path.join(tmp, "bad_v76")
+        os.makedirs(v76_bad, exist_ok=True)
+        with open(os.path.join(v76_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="12.0"/>')
+        with open(os.path.join(v76_bad, "app.js"), "w") as f:
+            f.write(
+                "const pizzaMesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.05, 0.4));\n"
+                "const pizzaGlaze = new THREE.MeshPhysicalMaterial({ clearcoat: 0.92 });\n"
+                "const m = createHandProp(THREE, 'coffee_mug');\n"
+                "const d = createInteractiveProp(THREE, 'hinged_door');\n"
+                "window.renderFrame = () => {}; window.__toonforgeReady = true;\n"
+            )
+        aud_76 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v76_bad, "strict_director": False}}, req_id=137)["result"]["content"][0]["text"])
+        m76 = " | ".join(aud_76["warnings"] + aud_76["issues"])
+        assert m76.count("[RULE-086]") >= 4, f"Expected all 4 [RULE-086] warnings: {m76}"
+        print("V760_7CAT_PROPS_AND_ARTISAN_TESTS_OK")
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

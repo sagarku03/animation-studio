@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-085]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-086]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -1047,6 +1047,25 @@ def tool_audit_scene(args: dict) -> dict:
         warnings.append(
             "[RULE-085] Vehicle mirage white-glare risk: high `clearcoat >= 0.6` on vehicles blows out under sunlight/bloom! "
             "Use `vehicles3d.js` v7.5.0 satin-matte paint (`roughness: 0.56, clearcoat: 0.18, clearcoatRoughness: 0.48, envMapIntensity: 0.26`)."
+        )
+
+    # [RULE-086] 7-Category Real-Shape Prop Taxonomy, Pivot & Glaze Safety Guard (`v7.6.0`)
+    if re.search(r"\b(?:pizza|burger|cake|fruit|chai|food|mug|wand|chest|laptop|door|table|chair|sofa|bed)\w*\s*=\s*new\s+THREE\.Mesh\s*\(\s*new\s+THREE\.BoxGeometry", js_nocomments, re.IGNORECASE):
+        warnings.append(
+            "[RULE-086] Single raw BoxGeometry used for a recognizable prop! Use `props/prop_registry.js` (`createPropById`) "
+            "or `studio_plan_new_prop` + `props/new_prop_builder_skill.md` for multi-part sculpted real-shape geometry."
+        )
+    if re.search(r"\b(?:pizza|burger|cake|fruit|food|glaze)\w*", js_nocomments, re.IGNORECASE) and re.search(r"\bclearcoat\s*:\s*(?:0?\.(?:7[3-9]|[89]\d)|1(?:\.0+)?)\b", js_nocomments):
+        warnings.append(
+            "[RULE-086] Food glaze bloom-glare risk: keep food `clearcoat <= 0.62` and `clearcoatRoughness >= 0.16` via `makeGlazeMat()` in `props/prop_core.js`."
+        )
+    if re.search(r"\bcreateHandProp\s*\(", js_calls_only) and not re.search(r"\b(?:mountHandPropToHand|attachPropToSocket|propRoot|gripAnchor)\b", js_nocomments):
+        warnings.append(
+            "[RULE-086] Hand prop instantiated without socket attachment (`mountHandPropToHand` / `attachPropToSocket` / `gripAnchor`) — risk of floating prop!"
+        )
+    if re.search(r"\bcreateInteractiveProp\s*\(", js_calls_only) and not re.search(r"\bsetState\s*\(", js_nocomments):
+        warnings.append(
+            "[RULE-086] Interactive prop missing `.setState(...)` animation/FSM control (door/switch/laptop/fridge/keypad will stay frozen)."
         )
 
     if strict_vram:

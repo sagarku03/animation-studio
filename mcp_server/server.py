@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Animation Studio MCP Server v7.5.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
+Animation Studio MCP Server v7.6.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 25 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 26 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -34,6 +34,7 @@ if __package__ in (None, ""):
     from mcp_server.audit import tool_audit_scene, tool_package_toonforge_zip
     from mcp_server.verify import tool_verify_keyframes
     from mcp_server.library import tool_generate_character_part, tool_register_asset, tool_search_library
+    from mcp_server.prop_planner import tool_plan_new_prop
     from mcp_server.char3d_preview import tool_preview_char
     from mcp_server.char3d_anim import tool_plan_char_anim
     from mcp_server.char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
@@ -60,6 +61,7 @@ else:
     from .audit import tool_audit_scene, tool_package_toonforge_zip
     from .verify import tool_verify_keyframes
     from .library import tool_generate_character_part, tool_register_asset, tool_search_library
+    from .prop_planner import tool_plan_new_prop
     from .char3d_preview import tool_preview_char
     from .char3d_anim import tool_plan_char_anim
     from .char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
@@ -508,6 +510,24 @@ TOOLS = [
             "required": ["project_dir", "output_zip"],
         },
     },
+    {
+        "name": "studio_plan_new_prop",
+        "description": "Reuse-first 7-category prop planner & real-shape multi-part ES module scaffold generator (checks assets/prop_catalog.json + world_blueprints.json first; emits exact Lathe/Extrude/Tube/Loft anatomy, metric bbox, gripAnchor/hinge pivot, Feix grasp, bloom-safe PBR rules & 4-angle QA plan for any brand-new future topic prop!).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "prop_name": {"type": "string"},
+                "category": {"type": "string", "description": "hand_prop | set_prop | decor_prop | interactive_prop | vehicle_prop | food_prop | special_prop"},
+                "description": {"type": "string"},
+                "dimensions_m": {"type": "array", "items": {"type": "number"}},
+                "parts_hint": {"type": "array", "items": {"type": "string"}},
+                "interactive": {"type": "boolean"},
+                "emissive": {"type": "boolean"},
+                "write_scaffold_path": {"type": "string"},
+            },
+            "required": ["prop_name"],
+        },
+    },
 ]
 
 def tool_approve_picture_lock(args: dict) -> dict:
@@ -548,6 +568,7 @@ DISPATCH = {
     "studio_audit_scene": tool_audit_scene,
     "studio_verify_keyframes": tool_verify_keyframes,
     "studio_search_library": tool_search_library,
+    "studio_plan_new_prop": tool_plan_new_prop,
     "studio_generate_character_part": tool_generate_character_part,
     "studio_register_asset": tool_register_asset,
     "studio_preview_char": tool_preview_char,
@@ -575,7 +596,7 @@ def handle_request(msg: dict):
             "result": {
                 "protocolVersion": params.get("protocolVersion", "2024-11-05"),
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "animation-studio", "version": "7.5.0"},
+                "serverInfo": {"name": "animation-studio", "version": "7.6.0"},
             },
         }
     if method == "notifications/initialized":

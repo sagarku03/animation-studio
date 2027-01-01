@@ -16,6 +16,13 @@ PART_FILES = {
 
 POLY_BUDGETS = {
     "prop": 1500,
+    "hand_prop": 1500,
+    "set_prop": 2500,
+    "decor_prop": 1500,
+    "interactive_prop": 2500,
+    "vehicle_prop": 9000,
+    "food_prop": 1800,
+    "special_prop": 3500,
     "furniture": 1500,
     "street_prop": 1500,
     "nature": 2000,
@@ -67,6 +74,11 @@ def tool_search_library(args: dict) -> dict:
     wb = _load_json(os.path.join(assets_dir, "world_blueprints.json"), {"blueprints": []})
     for bp in wb.get("blueprints") or []:
         hits.append({**bp, "_source": "world_blueprints.json"})
+
+    # 2c. v7.6.0 Unified 7-category prop catalog (71 built-in multi-part props!)
+    pc = _load_json(os.path.join(assets_dir, "prop_catalog.json"), {"props": []})
+    for pr in pc.get("props") or []:
+        hits.append({**pr, "_source": "prop_catalog.json"})
 
     # 3. 2D character parts (hair, top, bottom, footwear, accessory)
     for slot, fn in PART_FILES.items():
