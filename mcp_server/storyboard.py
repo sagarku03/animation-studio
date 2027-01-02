@@ -9,21 +9,29 @@ from .director_gate import (
     validate_environment_timeline,
     validate_object_inventories,
     validate_prop_ledger,
+    verify_character_lock,
 )
 
 
 def compute_cast_signature(ch: dict) -> str:
-    """Matches vendor/motion_fx.js computeCharacterSignature() byte-for-byte."""
-    gear_raw = ch.get("gear")
-    gear = ",".join(sorted(str(g) for g in gear_raw)) if isinstance(gear_raw, list) else ""
+    """Structural 12-dimension character identity signature (colors are SECONDARY, not uniqueness!)."""
+    w = ch.get("wardrobe") if isinstance(ch.get("wardrobe"), dict) else {}
+    h = ch.get("hair") if isinstance(ch.get("hair"), dict) else {}
+    acc_raw = ch.get("accessories") or ch.get("gear")
+    acc = ",".join(sorted(str(g).lower() for g in acc_raw)) if isinstance(acc_raw, list) else ""
     return "|".join([
-        str(ch.get("hairStyle") or ch.get("hair") or "default").lower(),
-        str(ch.get("outfit") or "default").lower(),
-        str(ch.get("primaryColor") or ch.get("top") or "").lower(),
-        str(ch.get("secondaryColor") or ch.get("bot") or "").lower(),
-        str(ch.get("accent") or "").lower(),
+        str(ch.get("ageGroup") or ch.get("age_group") or "young_adult").lower(),
+        str(ch.get("genderPresentation") or ch.get("gender_presentation") or ch.get("gender") or "neutral").lower(),
+        str(ch.get("bodyType") or ch.get("body_type") or "average").lower(),
+        str(ch.get("heightProfile") or ch.get("height_profile") or "average").lower(),
+        str(h.get("style") or ch.get("hairStyle") or (ch.get("hair") if isinstance(ch.get("hair"), str) else "default")).lower(),
+        str(h.get("facialHair") or ch.get("facialHair") or ch.get("facial_hair") or "clean_shaven").lower(),
+        str(ch.get("faceStyle") or ch.get("face_style") or "lucas_chill").lower(),
+        str(w.get("fullOutfit") or w.get("top") or ch.get("top") or ch.get("outfit") or "default").lower(),
+        str("full" if w.get("fullOutfit") else (w.get("bottom") or ch.get("bottom") or "default")).lower(),
+        str(w.get("footwear") or ch.get("footwear") or "default").lower(),
         str(bool(ch.get("glasses"))).lower(),
-        gear,
+        acc,
     ])
 
 
@@ -148,6 +156,11 @@ def tool_plan_film_storyboard(args: dict) -> dict:
             )
         else:
             seen_cast[sig] = cid
+
+    # v10.1 Mandatory Character Approval Production Lock (NO CHARACTER APPROVAL = NO STORYBOARD/PRODUCTION!)
+    char_lock = verify_character_lock(project_dir, require_approval=bool(args.get("require_character_approval", False)))
+    if not char_lock["ok"]:
+        errors.extend(char_lock["errors"])
 
     # v7.0.0 Director Gate checks: causal DAG, prop ledger, object inventories & environment timeline
     dag_res = validate_causal_dag(bp)

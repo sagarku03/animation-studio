@@ -257,6 +257,7 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
     hasEars = true,
     scale = 0.96,
     expr = 'neutral',
+    faceStyle = 'lucas_chill',
     seed = 1,
     handScale = 1.24,
   } = opts;
@@ -405,7 +406,7 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
   }
 
   const faceMat = new THREE.MeshBasicMaterial({
-    map: getSharedFaceTex(THREE, expr, skin, inkHex),
+    map: getSharedFaceTex(THREE, expr, skin, inkHex, faceStyle),
     transparent: true,
     depthWrite: false,
     polygonOffset: true,
@@ -457,7 +458,7 @@ export function createHeroFamilyNPC(THREE, opts = {}) {
     const key = nextExpr || 'neutral';
     if (key === curTexKey) return;
     curTexKey = key;
-    faceMat.map = getSharedFaceTex(THREE, key, skin, inkHex);
+    faceMat.map = getSharedFaceTex(THREE, key, skin, inkHex, faceStyle);
     faceMat.needsUpdate = true;
   }
 

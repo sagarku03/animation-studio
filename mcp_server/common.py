@@ -59,7 +59,9 @@ MODULE_CATEGORIES = {
     ),
     "characters": (
         "char3d_archetypes.js",
+        "char3d_profiles.js",
         "char3d_rig.js",
+        "char3d_wardrobe.js",
         "character360.js",
         "characters2d.js",
         "creatures2d.js",

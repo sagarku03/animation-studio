@@ -1131,13 +1131,17 @@ def tool_audit_scene(args: dict) -> dict:
 
 
 def tool_package_toonforge_zip(args: dict) -> dict:
-    from .director_gate import build_release_manifest, require_approved_blueprint, verify_picture_lock, write_release_manifest
+    from .director_gate import build_release_manifest, require_approved_blueprint, verify_character_lock, verify_picture_lock, write_release_manifest
 
     project_dir = os.path.abspath(args["project_dir"])
     output_zip = os.path.abspath(args["output_zip"])
     # v7.1.0: FAIL-CLOSED BY DEFAULT! Strict bool parsing prevents "false" string turning truthy!
     allow_legacy = _parse_bool(args.get("allow_legacy"), False)
     enforce_director = _parse_bool(args.get("strict_director"), not allow_legacy) or (not allow_legacy)
+    # v10.1: Mandatory Character Approval Production Lock (`NO CHARACTER APPROVAL = NO VIDEO PRODUCTION`)!
+    char_lock = verify_character_lock(project_dir, require_approval=_parse_bool(args.get("require_character_approval"), False))
+    if not char_lock["ok"]:
+        return {"ok": False, "error": "Character approval lock blocked production packaging.", "character_lock": char_lock}
     audit = tool_audit_scene({
         "project_dir": project_dir,
         "strict_director": enforce_director,

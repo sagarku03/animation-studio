@@ -830,8 +830,22 @@ export function evaluateFaceTimeline(timeline = [], tSec = 0, opts = {}) {
 // ---------- UNIFIED SINGLE `TOI v9.0` 3D FACE CONTROLLER (DEFAULT FOR `char3d_rig.js`!) ----------
 export function createToiFaceController(THREE, opts = {}) {
   const baseProf = FACE_STYLE_PROFILES[opts.faceStyle || 'lucas_chill'] || FACE_STYLE_PROFILES.lucas_chill;
+  const fi = (opts.faceIdentity && typeof opts.faceIdentity === 'object') ? opts.faceIdentity : null;
+  const eyeSc = fi?.eyeScale ?? 1.0;
+  const eyeSp = fi?.eyeSpacing ?? 1.0;
+  const browTM = fi?.browThickMul ?? 1.0;
+  const browGM = fi?.browGapMul ?? 1.0;
+  const mYOff = fi?.mouthYOffset ?? 0;
   const profile = {
     ...baseProf,
+    eyeXOff: Math.round(baseProf.eyeXOff * eyeSp),
+    dPillW: Math.round(baseProf.dPillW * eyeSc),
+    dPillH: Math.round(baseProf.dPillH * eyeSc),
+    tallPillW: Math.round(baseProf.tallPillW * eyeSc),
+    tallPillH: Math.round(baseProf.tallPillH * eyeSc),
+    browThick: +(baseProf.browThick * browTM).toFixed(1),
+    browGap: Math.round(baseProf.browGap * browGM),
+    mouthY: Math.round(baseProf.mouthY + mYOff),
     inkHex: opts.inkHex || baseProf.inkHex || TOI_INK,
     seed: opts.seed ?? 1,
   };

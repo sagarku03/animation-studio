@@ -75,6 +75,8 @@ def main():
             "studio_generate_lipsync_data",
             "studio_package_toonforge_zip",
             "studio_plan_new_prop",
+            "studio_design_cast",
+            "studio_review_character_cast",
         }, f"Unexpected tools: {names}"
         assert init["result"]["serverInfo"]["version"] == "8.0.0"
 
@@ -3718,6 +3720,199 @@ console.log('V900_FULL_TOI_REBUILD_OK mouths=' + MOUTH_LIST.length + ' uniqueSig
         res_v90 = subprocess.run(["node", "--input-type=module", "-e", v90_node], cwd=REPO, capture_output=True, text=True)
         assert res_v90.returncode == 0 and "V900_FULL_TOI_REBUILD_OK" in res_v90.stdout, f"v9.0.0 full TOI rebuild test failed: {res_v90.stderr}\n{res_v90.stdout}"
         print(res_v90.stdout.strip())
+
+        # --- v10.0.0 PARAMETRIC DIVERSE CHARACTER SYSTEM & STUDIO_DESIGN_CAST ---
+        cast_def = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_design_cast",
+            "arguments": {"topic": "5 morning habits"},
+        }, req_id=1001)["result"]["content"][0]["text"])
+        assert cast_def["ok"] is True and cast_def["used_default_hero"] is True and cast_def["cast"][0]["isDefaultHero"] is True, f"Default hero not preserved: {cast_def}"
+
+        cast_hi = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_design_cast",
+            "arguments": {"topic": "Ek gaon ka mota dukandaar aur ek school ka bachcha aur ek buzurg dadaji"},
+        }, req_id=1002)["result"]["content"][0]["text"])
+        assert cast_hi["ok"] is True and cast_hi["used_default_hero"] is False and cast_hi["uniqueness"]["ok"] is True, f"Hindi/Hinglish cast failed: {cast_hi}"
+        assert cast_hi["uniqueness"]["unique_signatures"] == len(cast_hi["cast"]) >= 3, f"Expected >=3 unique cast members: {cast_hi}"
+        assert any(c["ageGroup"] in ("toddler", "young_child", "older_child") and c["childSafe"] is True for c in cast_hi["cast"]), f"Child safety/age missing: {cast_hi}"
+        assert any(c["bodyType"] in ("heavy", "slightly_heavy", "round_bodied") for c in cast_hi["cast"]), f"Heavy shopkeeper bodyType missing: {cast_hi}"
+        assert any(c["ageGroup"] == "elderly" for c in cast_hi["cast"]), f"Elderly dadaji missing: {cast_hi}"
+
+        # Color-only clone check via studio_plan_film_storyboard [RULE-024]
+        bp_color_clone = dict(bp_good, cast=[
+            {"id": "c1", "bodyType": "average", "hair": "short_fluffy", "top": "tshirt", "bottom": "jeans", "topColor": "#112233", "bottomColor": "#445566"},
+            {"id": "c2", "bodyType": "average", "hair": "short_fluffy", "top": "tshirt", "bottom": "jeans", "topColor": "#ff0000", "bottomColor": "#00ff00"},
+        ])
+        bp_cc_d = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": hyb_dir, "blueprint": bp_color_clone}}, req_id=1003)["result"]["content"][0]["text"])
+        assert any("[RULE-024]" in w for w in bp_cc_d["warnings"]), f"Color-only clone bypassed [RULE-024]: {bp_cc_d}"
+
+        v100_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from './vendor/three.module.js';
+import {
+  BODY_TYPE_NAMES, AGE_GROUP_NAMES, GENDER_NAMES, HEIGHT_PROFILES,
+  resolveCharacterProfile, computeCharacterSignature, compareCharacterSimilarity,
+} from './vendor/char3d_profiles.js';
+import {
+  UPPER_GARMENT_IDS, LOWER_GARMENT_IDS, FOOTWEAR_IDS, HAIRSTYLE_IDS, FACIAL_HAIR_IDS, FABRIC_TYPES,
+} from './vendor/char3d_wardrobe.js';
+import { createToon3DCharacter, auditCharacterGeometry } from './vendor/char3d_rig.js';
+import { ARCHETYPE_PRESETS, SHOWCASE_10_IDS, createArchetypeCharacter } from './vendor/char3d_archetypes.js';
+import { applyCharacterMotion, evaluateGait } from './vendor/char3d_anim.js';
+
+// 1. Exact catalog counts
+assert.equal(BODY_TYPE_NAMES.length, 13);
+assert.equal(AGE_GROUP_NAMES.length, 7);
+assert.equal(GENDER_NAMES.length, 3);
+assert.equal(Object.keys(HEIGHT_PROFILES).length, 5);
+assert.equal(UPPER_GARMENT_IDS.length, 27);
+assert.equal(LOWER_GARMENT_IDS.length, 20);
+assert.equal(FOOTWEAR_IDS.length, 12);
+assert.equal(HAIRSTYLE_IDS.length, 30);
+assert.equal(FACIAL_HAIR_IDS.length, 8);
+assert.equal(FABRIC_TYPES.length, 9);
+
+// 2. Purple Hero v2 default parity + 4 fingers strict
+const _noop = () => {}; const _grad = { addColorStop: _noop };
+const _ctx = new Proxy({}, { get: (_t, k) => (k === 'createLinearGradient' || k === 'createRadialGradient') ? (() => _grad) : _noop });
+globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => _ctx }) };
+
+const hero = createToon3DCharacter();
+assert.equal(hero.profile.isDefaultHero, true);
+assert.equal(hero.metrics.pelvisRestY, 0.72);
+assert.ok(hero.signature && typeof hero.signature === 'string');
+assert.equal(hero.hands.L.digitCount, 4);
+assert.equal(hero.hands.R.digitCount, 4);
+assert.equal(hero.hands.R.ring, undefined);
+
+// 3. Color-only clone detection
+const cloneA = resolveCharacterProfile({ bodyType: 'average', ageGroup: 'young_adult', hair: { style: 'short_fluffy' }, wardrobe: { top: 'tshirt', bottom: 'regular_jeans', footwear: 'running_shoe' }, topColor: '#2244aa' });
+const cloneB = resolveCharacterProfile({ bodyType: 'average', ageGroup: 'young_adult', hair: { style: 'short_fluffy' }, wardrobe: { top: 'tshirt', bottom: 'regular_jeans', footwear: 'running_shoe' }, topColor: '#ee3311' });
+const cmp = compareCharacterSimilarity(cloneA, cloneB);
+assert.equal(cmp.isColorOnlyClone, true, `Expected color-only clone flag: ${JSON.stringify(cmp)}`);
+
+// 4. All 10 showcase characters unique, non-uniformly scaled, 4 fingers, finite animation
+const sigs = new Set();
+const box = new THREE.Box3();
+const heights = {};
+for (const id of SHOWCASE_10_IDS) {
+  assert.ok(ARCHETYPE_PRESETS[id], `Missing showcase preset ${id}`);
+  const ch = createArchetypeCharacter(id);
+  assert.ok(ch.signature && !sigs.has(ch.signature), `Duplicate signature on ${id}: ${ch.signature}`);
+  sigs.add(ch.signature);
+  assert.equal(ch.hands.L.digitCount, 4, `${id} L digits != 4`);
+  assert.equal(ch.hands.R.digitCount, 4, `${id} R digits != 4`);
+  assert.equal(ch.hands.L.ring, undefined, `${id} L has ring finger!`);
+  const gait = evaluateGait(0.45, { speed: 0.9 });
+  applyCharacterMotion(ch, gait);
+  ch.root.updateMatrixWorld(true);
+  const qaN = auditCharacterGeometry(createArchetypeCharacter(id), { poseLabel: 'neutral' });
+  const qaW = auditCharacterGeometry(ch, { poseLabel: 'walk_0.45' });
+  assert.equal(qaN.ok, true, `${id} neutral QA failed: ${JSON.stringify(qaN.issues)}`);
+  assert.equal(qaW.ok, true, `${id} walk QA failed: ${JSON.stringify(qaW.issues)}`);
+  box.setFromObject(ch.root);
+  assert.ok(Number.isFinite(box.min.y) && Number.isFinite(box.max.y), `${id} non-finite bounds`);
+  heights[id] = Number((box.max.y - box.min.y).toFixed(3));
+  if (ch.metrics.isSkirtOrDrape && Math.abs(gait.legL.hipX) > 0.05) {
+    assert.ok(Math.abs(ch.legL.hip.rotation.x) < Math.abs(gait.legL.hipX) * 0.5, `${id} skirt leg damping missing!`);
+  }
+}
+assert.equal(sigs.size, 10);
+assert.ok(heights.tall_slim_man > heights.young_child, `Expected tall_slim_man (${heights.tall_slim_man}) > young_child (${heights.young_child})`);
+
+// 5. Secondary hair tail bones, faceIdentity diversity & hero_npc forwards faceStyle
+const ramesh = createArchetypeCharacter('shopkeeper_heavy');
+const arjun = createArchetypeCharacter('tall_slim_man');
+assert.notDeepEqual(ramesh.profile.faceIdentity.jawWidth, arjun.profile.faceIdentity.jawWidth, 'Expected distinct faceIdentity jawWidth!');
+assert.equal(ramesh.profile.bodyType, 'fat');
+const pony = createToon3DCharacter({ hair: { style: 'ponytail' }, wardrobe: { top: 'tshirt', bottom: 'regular_jeans' } });
+assert.ok(Array.isArray(pony.hairTailBones) && pony.hairTailBones.length >= 1, 'Expected hairTailBones on ponytail');
+const npcSrc = fs.readFileSync('./characters/hero_npc.js', 'utf8');
+assert.ok(npcSrc.includes('faceStyle') && npcSrc.includes('getSharedFaceTex(THREE, expr, skin, inkHex, faceStyle)'), 'hero_npc.js must forward faceStyle to getSharedFaceTex');
+
+console.log('V1000_CHARACTER_DIVERSITY_OK bodies=' + BODY_TYPE_NAMES.length + ' ages=' + AGE_GROUP_NAMES.length + ' tops=' + UPPER_GARMENT_IDS.length + ' bottoms=' + LOWER_GARMENT_IDS.length + ' shoes=' + FOOTWEAR_IDS.length + ' hairs=' + HAIRSTYLE_IDS.length + ' facialHair=' + FACIAL_HAIR_IDS.length + ' showcaseUnique=' + sigs.size + '/10 digits=4');
+"""
+        res_v100 = subprocess.run(["node", "--input-type=module", "-e", v100_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v100.returncode == 0 and "V1000_CHARACTER_DIVERSITY_OK" in res_v100.stdout, f"v10.0.0 diversity test failed: {res_v100.stderr}\n{res_v100.stdout}"
+        print(res_v100.stdout.strip())
+        print("V1000_CHAR_DIRECTOR_PY_OK")
+
+        # --- v10.1.0 MANDATORY CHARACTER REVIEW, QA GATE, APPROVAL, REVISION & IDENTITY LOCK ---
+        wf_dir = os.path.join(tmp, "v101_workflow_proj")
+        os.makedirs(wf_dir, exist_ok=True)
+        d101 = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_design_cast",
+            "arguments": {"project_dir": wf_dir, "topic": "Ek gaon ka mota dukandaar aur ek school ka bachcha"},
+        }, req_id=1010)["result"]["content"][0]["text"])
+        assert d101["ok"] is True and d101["production_blocked"] is True and os.path.isfile(d101["character_cast_path"]), f"v101 cast init failed: {d101}"
+        cid0, cid1 = d101["cast"][0]["id"], d101["cast"][1]["id"]
+
+        # Production MUST be blocked BEFORE approval!
+        blk_sb = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_plan_film_storyboard",
+            "arguments": {"project_dir": wf_dir, "blueprint": bp_good},
+        }, req_id=1011)["result"]["content"][0]["text"])
+        assert blk_sb["ok"] is False and any("CHARACTER_APPROVAL_REQUIRED" in e for e in blk_sb["errors"]), f"Storyboard was NOT blocked before approval: {blk_sb}"
+        rpc(proc, "tools/call", {"name": "studio_scaffold_project", "arguments": {"project_dir": wf_dir, "title": "V101 Gate", "duration_sec": 5.0}}, req_id=1012)
+        blk_zip = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_package_toonforge_zip",
+            "arguments": {"project_dir": wf_dir, "output_zip": os.path.join(tmp, "blocked.zip"), "allow_legacy": True},
+        }, req_id=1013)["result"]["content"][0]["text"])
+        assert blk_zip["ok"] is False and "character_lock" in blk_zip, f"Packaging was NOT blocked before approval: {blk_zip}"
+
+        # QA NEEDS_FIX blocks approval even if user tries APPROVE_CHARACTER
+        rpc(proc, "tools/call", {
+            "name": "studio_review_character_cast",
+            "arguments": {"project_dir": wf_dir, "action": "RECORD_QA_REPORT", "qa_results": {cid0: {"verdict": "NEEDS_FIX", "issues": ["ARM_IN_BELLY"]}, cid1: {"verdict": "PASS", "issues": []}}},
+        }, req_id=1014)
+        blk_app = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_review_character_cast",
+            "arguments": {"project_dir": wf_dir, "action": "APPROVE_CHARACTER", "character_id": cid0},
+        }, req_id=1015)["result"]["content"][0]["text"])
+        assert blk_app["ok"] is False and "NEEDS_FIX" in blk_app["error"], f"NEEDS_FIX character allowed approval: {blk_app}"
+
+        # Revision changes ONLY requested attribute & bumps version
+        rev = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_review_character_cast",
+            "arguments": {"project_dir": wf_dir, "action": "REQUEST_CHANGES", "character_id": cid0, "changes": {"topColor": "#3c88b5", "wardrobe": {"top": "polo"}}},
+        }, req_id=1016)["result"]["content"][0]["text"])
+        assert rev["ok"] is True and rev["version"] == 2 and rev["character"]["topColor"] == "#3c88b5" and rev["character"]["wardrobe"]["top"] == "polo" and rev["character"]["bodyType"] == d101["cast"][0]["bodyType"], f"Revision failed: {rev}"
+        assert len(rev["character"].get("revision_history") or []) == 1, f"Missing revision_history: {rev}"
+        assert os.path.isfile(os.path.join(wf_dir, "character_registry.json")), "Missing persistent character_registry.json!"
+
+        # Re-record QA PASS -> TECHNICAL_PASS + VISUAL_PASS marks READY_FOR_USER_REVIEW, STILL keeps production BLOCKED!
+        qa_r2 = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_review_character_cast",
+            "arguments": {"project_dir": wf_dir, "action": "RECORD_QA_REPORT", "qa_results": {cid0: {"technical_status": "TECHNICAL_PASS", "visual_status": "VISUAL_PASS", "issues": []}}},
+        }, req_id=1017)["result"]["content"][0]["text"])
+        assert qa_r2["updated"][0]["approval_status"] == "READY_FOR_USER_REVIEW", f"Expected READY_FOR_USER_REVIEW: {qa_r2}"
+        st_pre = json.loads(rpc(proc, "tools/call", {"name": "studio_review_character_cast", "arguments": {"project_dir": wf_dir, "action": "STATUS"}}, req_id=1018)["result"]["content"][0]["text"])
+        assert st_pre["production_blocked"] is True, f"QA PASS silently auto-approved: {st_pre}"
+
+        # Individual approve cid0 -> cast still blocked until cid1 approved too!
+        ap0 = json.loads(rpc(proc, "tools/call", {"name": "studio_review_character_cast", "arguments": {"project_dir": wf_dir, "action": "APPROVE_CHARACTER", "character_id": cid0, "approved_by": "owner"}}, req_id=1019)["result"]["content"][0]["text"])
+        assert ap0["ok"] is True and ap0["all_characters_approved"] is False
+
+        # Approve all -> creates SHA-256 character_lock.json & unlocks storyboard + packaging!
+        ap_all = json.loads(rpc(proc, "tools/call", {"name": "studio_review_character_cast", "arguments": {"project_dir": wf_dir, "action": "APPROVE_ALL_CHARACTERS", "approved_by": "owner"}}, req_id=1020)["result"]["content"][0]["text"])
+        assert ap_all["ok"] is True and ap_all["lock_status"] == "LOCKED" and os.path.isfile(ap_all["character_lock_path"]), f"Cast lock failed: {ap_all}"
+        unlk_sb = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": wf_dir, "blueprint": bp_good}}, req_id=1021)["result"]["content"][0]["text"])
+        assert unlk_sb["ok"] is True, f"Storyboard stayed blocked after approval: {unlk_sb}"
+
+        # Scene expression change does NOT mutate locked identity SHA-256!
+        lk0 = json.loads(rpc(proc, "tools/call", {"name": "studio_review_character_cast", "arguments": {"project_dir": wf_dir, "action": "GET_LOCKED_CHARACTER", "character_id": cid0, "expr": "surprised", "scene_id": "S02"}}, req_id=1022)["result"]["content"][0]["text"])
+        assert lk0["ok"] is True and lk0["identity_sha256"] == ap_all["characters_sha256"][cid0] and lk0["character"]["active_expr"] == "surprised"
+
+        # Tampering with character_cast.json after approval MUST block production again!
+        with open(d101["character_cast_path"], "r", encoding="utf-8") as cf:
+            tampered = json.load(cf)
+        tampered["cast"][0]["hair"]["style"] = "bald"
+        with open(d101["character_cast_path"], "w", encoding="utf-8") as cf:
+            json.dump(tampered, cf)
+        tamp_sb = json.loads(rpc(proc, "tools/call", {"name": "studio_plan_film_storyboard", "arguments": {"project_dir": wf_dir, "blueprint": bp_good}}, req_id=1023)["result"]["content"][0]["text"])
+        assert tamp_sb["ok"] is False and any("CHARACTER_LOCK_TAMPERED" in e for e in tamp_sb["errors"]), f"Tampered character bypassed lock: {tamp_sb}"
+        print("V1010_REVIEW_APPROVAL_LOCK_OK")
 
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:

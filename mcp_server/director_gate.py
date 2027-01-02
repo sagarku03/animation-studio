@@ -601,3 +601,75 @@ def write_release_manifest(project_dir: str, zip_path: str, added_files: list[st
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
     return {"ok": True, "manifest_path": out_path, "manifest": manifest}
+
+
+def verify_character_lock(project_dir: str, require_approval: bool = False) -> dict:
+    """Zero-bypass Character Approval & Identity Lock verifier (`character_cast.json` + `character_lock.json`).
+
+    Rule: NO CHARACTER APPROVAL = NO VIDEO PRODUCTION.
+    Legacy/default Purple Hero v2 projects without `character_cast.json` remain allowed unless
+    `require_approval=True`.
+    """
+    from .char_director import canonical_char_hash
+
+    pdir = os.path.abspath(project_dir)
+    cast_path = os.path.join(pdir, "character_cast.json")
+    lock_path = os.path.join(pdir, "character_lock.json")
+
+    if not os.path.isfile(cast_path):
+        if require_approval:
+            return {
+                "ok": False, "required": True, "lock_path": lock_path,
+                "errors": ["CHARACTER_APPROVAL_REQUIRED: character_cast.json missing; run studio_design_cast() and obtain user approval before production."],
+            }
+        return {"ok": True, "required": False, "status": "DEFAULT_HERO_OR_LEGACY", "errors": []}
+
+    try:
+        with open(cast_path, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+    except Exception as exc:
+        return {"ok": False, "required": True, "errors": [f"CHARACTER_CAST_INVALID_JSON: {exc}"]}
+
+    if doc.get("used_default_hero") is True:
+        return {"ok": True, "required": False, "status": "DEFAULT_HERO_ONLY", "errors": []}
+
+    errors = []
+    cast = doc.get("cast") or []
+    if not cast:
+        errors.append("CHARACTER_CAST_EMPTY: character_cast.json contains no characters.")
+    for ch in cast:
+        cid = ch.get("id") or "unknown"
+        if ch.get("qa_status") == "NEEDS_FIX":
+            errors.append(f"CHARACTER_QA_FAILED: '{cid}' has qa_status=NEEDS_FIX ({ch.get('qa_issues')}).")
+        if not ch.get("isDefaultHero") and ch.get("approval_status") != "APPROVED":
+            errors.append(f"CHARACTER_APPROVAL_REQUIRED: '{cid}' approval_status={ch.get('approval_status')!r} (must be 'APPROVED' by user).")
+
+    if not os.path.isfile(lock_path):
+        errors.append("CHARACTER_LOCK_MISSING: character_lock.json missing; run studio_review_character_cast(APPROVE_ALL_CHARACTERS).")
+        return {"ok": False, "required": True, "cast_path": cast_path, "lock_path": lock_path, "errors": errors}
+
+    try:
+        with open(lock_path, "r", encoding="utf-8") as f:
+            lock = json.load(f)
+    except Exception as exc:
+        errors.append(f"CHARACTER_LOCK_INVALID_JSON: {exc}")
+        return {"ok": False, "required": True, "cast_path": cast_path, "lock_path": lock_path, "errors": errors}
+
+    expected_map = lock.get("characters_sha256") or {}
+    for ch in cast:
+        cid = ch.get("id") or "unknown"
+        live_h = canonical_char_hash(ch)
+        if cid not in expected_map:
+            errors.append(f"CHARACTER_LOCK_TAMPERED: '{cid}' missing from character_lock.json.")
+        elif expected_map[cid] != live_h:
+            errors.append(f"CHARACTER_LOCK_TAMPERED: '{cid}' spec changed after approval (re-submit for user approval!).")
+
+    return {
+        "ok": len(errors) == 0,
+        "required": True,
+        "status": "LOCKED" if len(errors) == 0 else "BLOCKED",
+        "cast_path": cast_path,
+        "lock_path": lock_path,
+        "cast_count": len(cast),
+        "errors": errors,
+    }

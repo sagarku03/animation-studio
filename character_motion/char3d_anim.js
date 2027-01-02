@@ -547,12 +547,19 @@ export function sampleBeatPose(tSec, timeline, opts = {}) {
  * 3-DOF mocap swing-twist arms/legs, and full-body flips have ZERO drift or Euler coupling.
  */
 export function applyCharacterMotion(char, st) {
+  const m = char.metrics;
+  const isCustom = Boolean(m && char.profile && !char.profile.isDefaultHero);
+  const basePelvis = isCustom ? (m.pelvisRestY ?? 0.72) : 0.72;
+  const rawPelvisY = st.pelvisY ?? 0.72;
+  const effPelvisY = isCustom ? (basePelvis + (rawPelvisY - 0.72) * (basePelvis / 0.72)) : rawPelvisY;
+  const stoop = isCustom ? (m.stoopPitch || 0.0) : 0.0;
+
   char.pelvis.rotation.order = 'YXZ';
-  char.pelvis.position.set(st.pelvisX || 0, st.pelvisY ?? 0.72, st.pelvisZ || 0);
+  char.pelvis.position.set(st.pelvisX || 0, effPelvisY, st.pelvisZ || 0);
   char.pelvis.rotation.set(st.pelvisPitch || 0, st.pelvisYaw || 0, st.pelvisRoll || 0);
 
   char.torsoGrp.rotation.order = 'YXZ';
-  char.torsoGrp.rotation.set(st.torsoPitch || 0, st.torsoYaw || 0, st.torsoRoll || 0);
+  char.torsoGrp.rotation.set((st.torsoPitch || 0) + stoop, st.torsoYaw || 0, st.torsoRoll || 0);
   const sy = clamp(st.squashY ?? 1.0, 0.92, 1.08);
   const sxz = 1.0 / Math.sqrt(sy); // volume preservation!
   char.torsoGrp.scale.set(sxz, sy, sxz);
@@ -590,25 +597,36 @@ export function applyCharacterMotion(char, st) {
   }
 
   // XZY order: Ry(shoulderY) twists the elbow-bend plane FIRST leaving straight-down (-Y) invariant!
+  // v10.1 Collision-Aware Arm Clearance Clamp: prevents hanging/swinging arms from penetrating belly, hips, or skirt!
+  const minClearZ = (isCustom && m.minShoulderZAbs) ? m.minShoulderZAbs : 0.0;
+  const _clampArmZ = (sideSign, sx, sz) => {
+    if (minClearZ <= 0.0) return sz;
+    // Apply smoothly whenever arm hangs down near the lower torso/belly/skirt band (`|sx| < 1.05`).
+    const w = Math.max(0.0, Math.min(1.0, (1.05 - Math.abs(sx)) / 0.55));
+    const req = minClearZ * w;
+    return sideSign > 0 ? Math.max(sz, req) : Math.min(sz, -req);
+  };
+  const sLX = st.armL.shoulderX || 0, sRX = st.armR.shoulderX || 0;
   char.armL.shoulder.rotation.order = 'XZY';
-  char.armL.shoulder.rotation.set(st.armL.shoulderX || 0, st.armL.shoulderY || 0, st.armL.shoulderZ || 0);
+  char.armL.shoulder.rotation.set(sLX, st.armL.shoulderY || 0, _clampArmZ(1, sLX, st.armL.shoulderZ || 0));
   char.armL.elbow.rotation.set(st.armL.elbowX || 0, 0, 0);
   if (char.armL.forearm?.rotation) char.armL.forearm.rotation.set(0, 0, 0);
   char.armR.shoulder.rotation.order = 'XZY';
-  char.armR.shoulder.rotation.set(st.armR.shoulderX || 0, st.armR.shoulderY || 0, st.armR.shoulderZ || 0);
+  char.armR.shoulder.rotation.set(sRX, st.armR.shoulderY || 0, _clampArmZ(-1, sRX, st.armR.shoulderZ || 0));
   char.armR.elbow.rotation.set(st.armR.elbowX || 0, 0, 0);
   if (char.armR.forearm?.rotation) char.armR.forearm.rotation.set(0, 0, 0);
 
   // XZY order: Ry(hipY) aligns knee plane FIRST, then Rz(hipZ) abducts/spreads leg, Rx(hipX) swings forward/back!
+  const skirtLegScale = (isCustom && m.isSkirtOrDrape) ? 0.34 : 1.0;
   char.legL.hip.rotation.order = 'XZY';
-  char.legL.hip.rotation.set(st.legL.hipX || 0, st.legL.hipY || 0, st.legL.hipZ || 0);
-  char.legL.knee.rotation.set(st.legL.kneeX || 0, 0, 0);
+  char.legL.hip.rotation.set((st.legL.hipX || 0) * skirtLegScale, st.legL.hipY || 0, st.legL.hipZ || 0);
+  char.legL.knee.rotation.set((st.legL.kneeX || 0) * (isCustom && m.isSkirtOrDrape ? 0.48 : 1.0), 0, 0);
   char.legL.ankle.rotation.set(st.legL.ankleX || 0, 0, 0);
   if (char.legL.ball?.rotation) char.legL.ball.rotation.set(0, 0, 0);
   if (char.legL.toe?.rotation) char.legL.toe.rotation.set(st.toeLX || 0, 0, 0);
   char.legR.hip.rotation.order = 'XZY';
-  char.legR.hip.rotation.set(st.legR.hipX || 0, st.legR.hipY || 0, st.legR.hipZ || 0);
-  char.legR.knee.rotation.set(st.legR.kneeX || 0, 0, 0);
+  char.legR.hip.rotation.set((st.legR.hipX || 0) * skirtLegScale, st.legR.hipY || 0, st.legR.hipZ || 0);
+  char.legR.knee.rotation.set((st.legR.kneeX || 0) * (isCustom && m.isSkirtOrDrape ? 0.48 : 1.0), 0, 0);
   char.legR.ankle.rotation.set(st.legR.ankleX || 0, 0, 0);
   if (char.legR.ball?.rotation) char.legR.ball.rotation.set(0, 0, 0);
   if (char.legR.toe?.rotation) char.legR.toe.rotation.set(st.toeRX || 0, 0, 0);

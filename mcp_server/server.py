@@ -2,7 +2,7 @@
 """
 Animation Studio MCP Server v8.0.0 (Zero-Dependency Python Stdlib; optional NumPy/Pillow fast paths)
 ==================================================================================================
-Modular JSON-RPC 2.0 stdio server exposing 26 tools for photorealistic, hybrid & toon3D WebGL2 reels.
+Modular JSON-RPC 2.0 stdio server exposing 28 tools for photorealistic, hybrid & toon3D WebGL2 reels.
 """
 
 import json
@@ -36,6 +36,7 @@ if __package__ in (None, ""):
     from mcp_server.library import tool_generate_character_part, tool_register_asset, tool_search_library
     from mcp_server.prop_planner import tool_plan_new_prop
     from mcp_server.char3d_preview import tool_preview_char
+    from mcp_server.char_director import tool_design_cast, tool_review_character_cast
     from mcp_server.char3d_anim import tool_plan_char_anim
     from mcp_server.char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
     from mcp_server.char3d_motion_preview import tool_preview_motion
@@ -63,6 +64,7 @@ else:
     from .library import tool_generate_character_part, tool_register_asset, tool_search_library
     from .prop_planner import tool_plan_new_prop
     from .char3d_preview import tool_preview_char
+    from .char_director import tool_design_cast, tool_review_character_cast
     from .char3d_anim import tool_plan_char_anim
     from .char3d_mocap import tool_fetch_motion_clip, tool_retarget_motion
     from .char3d_motion_preview import tool_preview_motion
@@ -528,6 +530,41 @@ TOOLS = [
             "required": ["prop_name"],
         },
     },
+    {
+        "name": "studio_design_cast",
+        "description": "Story-based 3D Character Director (v10.1): analyzes video topic/script/roles (English/Hindi/Hinglish), preserves Purple Hero v2 as default when no new character is needed, persists PENDING_REVIEW character_cast.json when project_dir is provided, and outputs structurally unique CHAR-xxx-001 specs with fabrics, hair, wardrobe & anti color-only clone validation.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "topic": {"type": "string"},
+                "script": {"type": "string"},
+                "roles": {"type": "array", "items": {"type": "string"}},
+                "include_hero": {"type": "boolean"},
+                "project_dir": {"type": "string"},
+            },
+        },
+    },
+    {
+        "name": "studio_review_character_cast",
+        "description": "Mandatory Character Review, Revision, QA Recording, Approval & SHA-256 Identity Lock workflow (v10.1). Actions: STATUS | RECORD_QA_REPORT | APPROVE_CHARACTER | REQUEST_CHANGES | REGENERATE_CHARACTER | APPROVE_ALL_CHARACTERS | GET_LOCKED_CHARACTER. NO CHARACTER APPROVAL = NO VIDEO PRODUCTION.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_dir": {"type": "string"},
+                "action": {"type": "string", "description": "STATUS | RECORD_QA_REPORT | APPROVE_CHARACTER | REQUEST_CHANGES | REGENERATE_CHARACTER | APPROVE_ALL_CHARACTERS | GET_LOCKED_CHARACTER"},
+                "character_id": {"type": "string"},
+                "changes": {"type": "object"},
+                "notes": {"type": "string"},
+                "seed": {"type": "integer"},
+                "qa_results": {"type": "object"},
+                "approved_by": {"type": "string"},
+                "require_qa_pass": {"type": "boolean"},
+                "expr": {"type": "string"},
+                "scene_id": {"type": "string"},
+            },
+            "required": ["project_dir", "action"],
+        },
+    },
 ]
 
 def tool_approve_picture_lock(args: dict) -> dict:
@@ -572,6 +609,8 @@ DISPATCH = {
     "studio_generate_character_part": tool_generate_character_part,
     "studio_register_asset": tool_register_asset,
     "studio_preview_char": tool_preview_char,
+    "studio_design_cast": tool_design_cast,
+    "studio_review_character_cast": tool_review_character_cast,
     "studio_plan_char_anim": tool_plan_char_anim,
     "studio_fetch_motion_clip": tool_fetch_motion_clip,
     "studio_retarget_motion": tool_retarget_motion,

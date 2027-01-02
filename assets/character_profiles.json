@@ -1,0 +1,55 @@
+{
+  "version": "10.4.0",
+  "default_hero": "Purple Hero v2 (MAIN_HERO_PRESET — unchanged pixel-identical default)",
+  "body_types": [
+    "very_slim", "slim", "average", "slightly_heavy", "fat", "very_fat", "heavy",
+    "muscular", "short_stocky", "tall_lean", "broad_shouldered", "pear_shaped", "round_bodied"
+  ],
+  "age_groups": [
+    "toddler", "young_child", "older_child", "teenager", "young_adult", "middle_aged", "elderly"
+  ],
+  "gender_presentations": ["neutral", "male", "female"],
+  "height_profiles": ["very_short", "short", "average", "tall", "very_tall"],
+  "independent_proportions": [
+    "overall_height", "head_size", "neck_length", "shoulder_width", "chest_width", "chest_depth",
+    "torso_length", "waist_width", "hip_width", "arm_thickness", "forearm_thickness", "hand_size",
+    "leg_length", "thigh_thickness", "calf_thickness", "foot_size"
+  ],
+  "upper_garments": [
+    "hoodie", "zip_hoodie", "tshirt", "oversized_tee", "polo", "shirt_full", "shirt_half",
+    "formal_shirt", "casual_shirt", "sweatshirt", "sweater", "cardigan", "varsity_jacket",
+    "denim_jacket", "leather_jacket", "winter_coat", "suit_coat", "blazer", "kurta",
+    "long_kurta", "short_kurta", "nehru_jacket", "sleeveless_top", "tunic", "dress_bodice",
+    "saree_blouse", "school_uniform_top"
+  ],
+  "lower_garments": [
+    "slim_jeans", "regular_jeans", "loose_jeans", "straight_trousers", "formal_pants",
+    "chinos", "cargo_pants", "joggers", "shorts", "knee_shorts", "wide_leg_pants",
+    "dhoti", "pajamas", "salwar", "skirt_short", "skirt_midi", "skirt_long", "pleated_skirt",
+    "lehenga_skirt", "saree_drape"
+  ],
+  "full_outfits": ["casual_dress", "long_dress", "salwar_suit", "saree", "lehenga", "jumpsuit", "overalls", "long_coat_outfit"],
+  "footwear": [
+    "skate_sneaker", "sneakers", "running_shoes", "formal_shoes", "leather_shoes",
+    "sandals", "slippers", "boots", "ankle_boots", "traditional_jutti", "heels", "loafers"
+  ],
+  "hairstyles": [
+    "none", "bald", "buzz", "undercut", "short", "short_straight", "short_fluffy", "medium",
+    "long", "long_layered", "very_long", "curly", "wavy", "straight", "messy", "spiky",
+    "side_part", "parted_short", "middle_part", "slick_back", "ponytail", "bun", "braided",
+    "bob", "fringe", "receding", "elderly_grey", "pigtails", "balding", "curls"
+  ],
+  "fabrics": [
+    "cotton", "denim", "wool", "leather", "silk", "linen", "polyester", "knit", "traditional"
+  ],
+  "facial_hair": [
+    "clean_shaven", "stubble", "short_beard", "full_beard", "long_beard",
+    "moustache", "handlebar_moustache", "walrus_moustache"
+  ],
+  "accessories": [
+    "glasses", "round_glasses", "square_glasses", "sunglasses", "watch", "necklace", "pearls",
+    "earrings", "cap", "officer_cap", "straw_hat", "beanie", "hat", "turban", "bindi",
+    "scarf", "backpack", "belt", "floral_crown"
+  ],
+  "hand_invariant": "EXACTLY 4 fingers per hand (thumb, index, middle, pinky — ZERO ring/5th finger)"
+}

@@ -1,358 +1,270 @@
-// Animation Studio — Modular Multi-Archetype Cast Builder (v5.0)
-// Pure zero-dependency ES module building 13+ visually distinct characters on top of our
-// finalized Purple Hero v2 (`vendor/char3d_rig.js`) using ONLY zero-box organic rounded geometry!
-// NEVER alters MAIN_HERO_PRESET defaults — `hero` stays pixel-identical to Purple Hero v2.
+// Animation Studio v10.0 — Upgraded Modular Multi-Archetype Cast Builder
+// ZERO hoodie clones! Every preset uses genuine parametric body type, age group, gender presentation,
+// real sculpted 3D wardrobe, bottoms, footwear, hair, facial hair & accessories!
+// `hero` stays 100% pixel-identical to finalized Purple Hero v2 (`MAIN_HERO_PRESET`).
 
 import * as THREE from './three.module.js';
 import {
   MAIN_HERO_PRESET,
   createToon3DCharacter,
-  createToon3ZoneMaterial,
-  createSmoothOutlineGeo,
-  getSharedInkMaterial,
 } from './char3d_rig.js';
-
-function addInkMesh(parent, geo, mat, inkHex = '#1a0e2e', thick = 0.011, pos = null, rot = null, scale = null) {
-  const grp = new THREE.Group();
-  if (pos) grp.position.set(pos[0], pos[1], pos[2]);
-  if (rot) grp.rotation.set(rot[0], rot[1], rot[2]);
-  if (scale) grp.scale.set(scale[0], scale[1], scale[2]);
-  const m = new THREE.Mesh(geo, mat);
-  m.castShadow = true; m.receiveShadow = true;
-  grp.add(m);
-  if (thick > 0) {
-    const out = new THREE.Mesh(createSmoothOutlineGeo(geo), getSharedInkMaterial(inkHex, thick));
-    grp.add(out);
-  }
-  parent.add(grp);
-  return grp;
-}
+import {
+  resolveStoryCharacterSpec,
+  compareCharacterSimilarity,
+  computeCharacterSignature,
+} from './char3d_profiles.js';
 
 export const ARCHETYPE_PRESETS = {
+  // 1. UNCHANGED DEFAULT — Purple Hero v2
   hero: {
     ...MAIN_HERO_PRESET,
     archetype: 'hero',
-    hair: 'none', hat: 'none', faceExtra: [], outfitExtra: [], handProp: 'none',
   },
+
+  // ---------- 9 NEW DIVERSE SHOWCASE PRESETS (v10.2 Deep Anatomy, Organic Fabrics, Hair, Face Identity & Elderly Craft!) ----------
+  shopkeeper_heavy: {
+    archetype: 'shopkeeper_heavy',
+    characterId: 'CHAR-RAMESH-001',
+    name: 'Ramesh (Shopkeeper)',
+    role: 'Local kirana shopkeeper', personality: 'friendly, practical', socialBackground: 'market town',
+    ageGroup: 'middle_aged', ageYears: 48, genderPresentation: 'male',
+    bodyType: 'fat', heightProfile: 'short',
+    faceIdentity: { headWidth: 1.07, headHeight: 0.96, jawWidth: 1.14, cheekVolume: 0.16, chinTaper: -0.05, eyeScale: 0.92, eyeSpacing: 1.05, browThickMul: 1.12, mouthYOffset: 4, noseStyle: 'wide' },
+    hair: { style: 'messy', color: '#2c2220', facialHair: 'moustache' },
+    wardrobe: { top: 'shirt_half', bottom: 'loose_trousers', footwear: 'sandals' },
+    fabrics: { top: 'cotton', bottom: 'linen', footwear: 'leather' },
+    topColor: '#e6d0a4', innerColor: '#faf9f5', bottomColor: '#544d42', accentColor: '#c48f48', shoeColor: '#6b472b',
+    accessories: ['watch', 'belt'],
+    faceStyle: 'sacha_rival', expression: 'happy',
+  },
+  tall_slim_man: {
+    archetype: 'tall_slim_man',
+    characterId: 'CHAR-ARJUN-002',
+    name: 'Arjun (Tall Slim)',
+    role: 'Office analyst', personality: 'sharp, polite', socialBackground: 'urban professional',
+    ageGroup: 'young_adult', ageYears: 26, genderPresentation: 'male',
+    bodyType: 'tall_lean', heightProfile: 'tall',
+    faceIdentity: { headWidth: 0.94, headHeight: 1.05, jawWidth: 0.89, cheekVolume: 0.01, chinTaper: 0.09, eyeScale: 0.96, eyeSpacing: 0.96, browThickMul: 0.94, mouthYOffset: 0, noseStyle: 'petite' },
+    hair: { style: 'side_part', color: '#3b2c26', facialHair: 'stubble' },
+    wardrobe: { top: 'formal_shirt', bottom: 'slim_jeans', footwear: 'running_shoes' },
+    fabrics: { top: 'cotton', bottom: 'denim', footwear: 'polyester' },
+    topColor: '#4c88c4', innerColor: '#f7f8fc', bottomColor: '#364b6e', accentColor: '#d9534f', shoeColor: '#e8e8ee',
+    accessories: ['square_glasses'],
+    faceStyle: 'lucas_chill', expression: 'proud',
+  },
+  slim_woman: {
+    archetype: 'slim_woman',
+    characterId: 'CHAR-PRIYA-003',
+    name: 'Priya (Slim Woman)',
+    role: 'College student', personality: 'cheerful, energetic', socialBackground: 'city campus',
+    ageGroup: 'young_adult', ageYears: 24, genderPresentation: 'female',
+    bodyType: 'slim', heightProfile: 'average',
+    faceIdentity: { headWidth: 0.96, headHeight: 1.02, jawWidth: 0.88, cheekVolume: 0.04, chinTaper: 0.11, eyeScale: 1.06, eyeSpacing: 1.01, browThickMul: 0.84, mouthYOffset: 1, noseStyle: 'petite' },
+    hair: { style: 'ponytail', color: '#4f3329', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'tunic', bottom: 'pleated_skirt', footwear: 'sandals' },
+    fabrics: { top: 'traditional', bottom: 'wool', footwear: 'leather' },
+    topColor: '#e07a96', innerColor: '#fff5f7', bottomColor: '#3d4f78', accentColor: '#f2c84b', shoeColor: '#b57b52',
+    accessories: ['earrings', 'necklace'],
+    faceStyle: 'zoe_sparkle', expression: 'happy',
+  },
+  heavy_woman: {
+    archetype: 'heavy_woman',
+    characterId: 'CHAR-KAVITA-004',
+    name: 'Kavita (Saree)',
+    role: 'Community host', personality: 'warm, confident', socialBackground: 'traditional family',
+    ageGroup: 'middle_aged', ageYears: 44, genderPresentation: 'female',
+    bodyType: 'pear_shaped', heightProfile: 'short',
+    bodyProportions: { waist_width: 1.24, belly_amount: 0.25 },
+    faceIdentity: { headWidth: 1.04, headHeight: 0.98, jawWidth: 1.05, cheekVolume: 0.12, chinTaper: -0.02, eyeScale: 0.98, eyeSpacing: 1.04, browThickMul: 0.92, mouthYOffset: 2, noseStyle: 'round' },
+    hair: { style: 'bun', color: '#3b2b27', facialHair: 'clean_shaven' },
+    wardrobe: { fullOutfit: 'saree', top: 'saree_blouse', bottom: 'saree_drape', footwear: 'slippers' },
+    fabrics: { top: 'silk', bottom: 'silk', footwear: 'leather' },
+    topColor: '#2f7a60', bottomColor: '#c94a64', accentColor: '#f2c84b', shoeColor: '#8c5a3e',
+    accessories: ['bindi', 'earrings', 'necklace'],
+    faceStyle: 'zoe_sparkle', expression: 'sparkle_joy',
+  },
+  young_child: {
+    archetype: 'young_child',
+    characterId: 'CHAR-AARAV-005',
+    name: 'Aarav (School Kid)',
+    role: 'Primary school student', personality: 'curious, playful', socialBackground: 'neighborhood school',
+    ageGroup: 'young_child', ageYears: 7, genderPresentation: 'male',
+    bodyType: 'average', heightProfile: 'average',
+    faceIdentity: { headWidth: 1.06, headHeight: 0.94, jawWidth: 1.02, cheekVolume: 0.14, chinTaper: -0.03, eyeScale: 1.12, eyeSpacing: 1.04, browThickMul: 0.82, mouthYOffset: 2, noseStyle: 'button' },
+    hair: { style: 'fringe', color: '#4d3528', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'school_uniform_top', bottom: 'knee_shorts', footwear: 'sneakers' },
+    fabrics: { top: 'cotton', bottom: 'polyester', footwear: 'polyester' },
+    topColor: '#f5f7fc', innerColor: '#ffffff', bottomColor: '#3a4b70', accentColor: '#d94848', shoeColor: '#383b45',
+    accessories: ['backpack'],
+    faceStyle: 'zoe_sparkle', expression: 'excited',
+  },
+  teenager: {
+    archetype: 'teenager',
+    characterId: 'CHAR-NEHA-006',
+    name: 'Neha (Teenager)',
+    role: 'High school teen', personality: 'bold, creative', socialBackground: 'suburban high school',
+    ageGroup: 'teenager', ageYears: 15, genderPresentation: 'female',
+    bodyType: 'slim', heightProfile: 'average',
+    faceIdentity: { headWidth: 0.97, headHeight: 1.03, jawWidth: 0.91, cheekVolume: 0.04, chinTaper: 0.08, eyeScale: 1.04, eyeSpacing: 0.97, browThickMul: 0.90, mouthYOffset: -1, noseStyle: 'petite' },
+    hair: { style: 'bob', color: '#5c3a2d', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'denim_jacket', bottom: 'joggers', footwear: 'running_shoes' },
+    fabrics: { top: 'denim', bottom: 'polyester', footwear: 'polyester' },
+    topColor: '#4f7bb0', innerColor: '#f2b84b', bottomColor: '#474c5e', accentColor: '#ffffff', shoeColor: '#d9534f',
+    accessories: ['backpack'],
+    faceStyle: 'zoe_sparkle', expression: 'friendly',
+  },
+  elderly_man: {
+    archetype: 'elderly_man',
+    characterId: 'CHAR-DADA-007',
+    name: 'Harish (Elderly Man)',
+    role: 'Village grandfather', personality: 'wise, gentle', socialBackground: 'elderly storyteller',
+    ageGroup: 'elderly', ageYears: 72, genderPresentation: 'male',
+    bodyType: 'slightly_heavy', heightProfile: 'short',
+    faceIdentity: { headWidth: 0.99, headHeight: 1.02, jawWidth: 1.06, cheekVolume: 0.11, chinTaper: -0.06, eyeScale: 0.90, eyeSpacing: 1.03, browThickMul: 1.04, mouthYOffset: 4, noseStyle: 'wide', elderlyDetail: true },
+    skinTone: '#f4ebe2',
+    hair: { style: 'receding', color: '#d0d4dc', facialHair: 'walrus_moustache' },
+    wardrobe: { top: 'kurta', bottom: 'pajamas', footwear: 'traditional_jutti' },
+    fabrics: { top: 'linen', bottom: 'linen', footwear: 'leather' },
+    topColor: '#efe2c7', innerColor: '#ffffff', bottomColor: '#dbd5c9', accentColor: '#c99848', shoeColor: '#8c5a32',
+    accessories: ['round_glasses'],
+    faceStyle: 'sacha_rival', expression: 'friendly',
+  },
+  elderly_woman: {
+    archetype: 'elderly_woman',
+    characterId: 'CHAR-DADI-008',
+    name: 'Savitri (Elderly Woman)',
+    role: 'Family grandmother', personality: 'kind, warm-hearted', socialBackground: 'joint family elder',
+    ageGroup: 'elderly', ageYears: 69, genderPresentation: 'female',
+    bodyType: 'round_bodied', heightProfile: 'short',
+    stoopPitch: 0.085,
+    faceIdentity: { headWidth: 0.98, headHeight: 0.99, jawWidth: 1.08, cheekVolume: 0.15, chinTaper: -0.07, eyeScale: 0.88, eyeSpacing: 1.02, browThickMul: 0.84, browGapMul: 1.15, mouthYOffset: 4, noseStyle: 'round', elderlyDetail: true },
+    skinTone: '#f6ede4',
+    hair: { style: 'curls', color: '#d8dce6', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'cardigan', bottom: 'skirt_long', footwear: 'loafers' },
+    fabrics: { top: 'knit', bottom: 'wool', footwear: 'leather' },
+    topColor: '#9c7eb8', innerColor: '#faf7fc', bottomColor: '#82709b', accentColor: '#f2e2b3', shoeColor: '#5c4940',
+    accessories: ['round_glasses', 'pearls'],
+    faceStyle: 'zoe_sparkle', expression: 'soft_smile',
+  },
+  muscular_man: {
+    archetype: 'muscular_man',
+    characterId: 'CHAR-VIKRAM-009',
+    name: 'Vikram (Muscular)',
+    role: 'Fitness trainer', personality: 'disciplined, intense', socialBackground: 'athletic gym coach',
+    ageGroup: 'young_adult', ageYears: 29, genderPresentation: 'male',
+    bodyType: 'muscular', heightProfile: 'tall',
+    faceIdentity: { headWidth: 1.03, headHeight: 1.00, jawWidth: 1.10, cheekVolume: 0.02, chinTaper: 0.10, eyeScale: 0.94, eyeSpacing: 0.98, browThickMul: 1.18, mouthYOffset: 1, noseStyle: 'wide' },
+    hair: { style: 'undercut', color: '#382a26', facialHair: 'short_beard' },
+    wardrobe: { top: 'sleeveless_top', bottom: 'cargo_pants', footwear: 'ankle_boots' },
+    fabrics: { top: 'polyester', bottom: 'cotton', footwear: 'leather' },
+    topColor: '#4c5c40', innerColor: '#dce0d5', bottomColor: '#3a3d42', accentColor: '#c97b38', shoeColor: '#3b302a',
+    accessories: ['watch', 'belt'],
+    faceStyle: 'sacha_rival', expression: 'determined',
+  },
+
+  // ---------- UPGRADED LEGACY 12 ARCHETYPES (NO MORE HOODIE CLONES!) ----------
   baby: {
-    archetype: 'baby', scale: 0.62, expression: 'curious',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false, hasPocket: false,
-    hoodieLit: '#9cc4e8', hoodieMid: '#6d9ac2', hoodieShd: '#3e6282',
-    pantsLit: '#86b2d8', pantsMid: '#5b88ad', pantsShd: '#345470',
-    shoeBaseLit: '#c9e0f5', shoeBaseMid: '#94b6d4', shoeBaseShd: '#5e7a94',
-    hair: 'none', hat: 'bear_ears', faceExtra: ['rosy_cheeks'], outfitExtra: [], handProp: 'spoon',
+    archetype: 'baby', ageGroup: 'toddler', genderPresentation: 'neutral', bodyType: 'round_bodied',
+    hair: { style: 'none', color: '#6b472f', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'sweatshirt', bottom: 'shorts', footwear: 'slippers' },
+    topColor: '#9cc4e8', bottomColor: '#6d9ac2', shoeColor: '#c9e0f5', expression: 'curious',
   },
   mom: {
-    archetype: 'mom', scale: 0.98, expression: 'sleepy',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#d9b57e', hoodieMid: '#b58d54', hoodieShd: '#75562b',
-    pantsLit: '#7d8fa8', pantsMid: '#54647d', pantsShd: '#323e52',
-    shoeBaseLit: '#a86b52', shoeBaseMid: '#7d4a36', shoeBaseShd: '#4d2b1d',
-    hair: 'bun', hat: 'none', faceExtra: ['tired_bags'], outfitExtra: ['apron'], handProp: 'mug',
+    archetype: 'mom', ageGroup: 'middle_aged', genderPresentation: 'female', bodyType: 'average',
+    hair: { style: 'bun', color: '#4a2d24', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'tunic', bottom: 'straight_trousers', footwear: 'slippers' },
+    topColor: '#d9b57e', bottomColor: '#637896', shoeColor: '#a86b52', accessories: ['earrings'], expression: 'soft_smile',
   },
   granny: {
-    archetype: 'granny', scale: 0.90, expression: 'happy',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#bfa3d9', hoodieMid: '#9274b0', hoodieShd: '#5c4278',
-    pantsLit: '#726b82', pantsMid: '#4f495e', pantsShd: '#302c3b',
-    shoeBaseLit: '#5c4940', shoeBaseMid: '#3d302a', shoeBaseShd: '#241c18',
-    hair: 'curls', hat: 'straw_hat', faceExtra: ['glasses_round'], outfitExtra: ['pearls'], handProp: 'umbrella',
+    archetype: 'granny', ageGroup: 'elderly', genderPresentation: 'female', bodyType: 'slightly_heavy',
+    hair: { style: 'curls', color: '#d4d0d9', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'cardigan', bottom: 'skirt_long', footwear: 'loafers' },
+    topColor: '#bfa3d9', bottomColor: '#686078', shoeColor: '#5c4940', accessories: ['round_glasses', 'pearls', 'straw_hat'], expression: 'warm',
   },
   general: {
-    archetype: 'general', scale: 1.04, expression: 'angry',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false, hasPocket: false,
-    hoodieLit: '#5c6e46', hoodieMid: '#404f2f', hoodieShd: '#25301a',
-    pantsLit: '#465239', pantsMid: '#2f3825', pantsShd: '#1b2115',
-    shoeBaseLit: '#2e2a2c', shoeBaseMid: '#1d1a1c', shoeBaseShd: '#100e10',
-    hair: 'slick_back', hat: 'officer_cap', faceExtra: ['mustache'], outfitExtra: ['medal_cluster'], handProp: 'clipboard',
+    archetype: 'general', ageGroup: 'middle_aged', genderPresentation: 'male', bodyType: 'broad_shouldered',
+    hair: { style: 'slick_back', color: '#3a302b', facialHair: 'handlebar_moustache' },
+    wardrobe: { top: 'formal_shirt', bottom: 'cargo_pants', footwear: 'boots' },
+    topColor: '#5c6e46', bottomColor: '#3f4c31', shoeColor: '#2e2a2c', accessories: ['officer_cap', 'belt'], expression: 'stern',
   },
   scientist: {
-    archetype: 'scientist', scale: 0.96, expression: 'deadpan',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#f6f7fa', hoodieMid: '#dce0ea', hoodieShd: '#adb5c9',
-    pantsLit: '#4d6078', pantsMid: '#344357', pantsShd: '#1e2836',
-    shoeBaseLit: '#3a3d45', shoeBaseMid: '#26282e', shoeBaseShd: '#14161a',
-    hair: 'bob', hat: 'none', faceExtra: ['glasses_square'], outfitExtra: ['tie'], handProp: 'clipboard',
+    archetype: 'scientist', ageGroup: 'young_adult', genderPresentation: 'female', bodyType: 'slim',
+    hair: { style: 'bob', color: '#3a241d', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'winter_coat', bottom: 'formal_pants', footwear: 'leather_shoes' },
+    topColor: '#f2f4fa', innerColor: '#5478a8', bottomColor: '#455469', shoeColor: '#383a42', accessories: ['square_glasses'], expression: 'focused',
   },
   mayor: {
-    archetype: 'mayor', scale: 1.02, expression: 'proud',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#355c96', hoodieMid: '#23406e', hoodieShd: '#132440',
-    pantsLit: '#2d466e', pantsMid: '#1d2f4d', pantsShd: '#111c2e',
-    shoeBaseLit: '#2b2626', shoeBaseMid: '#1b1818', shoeBaseShd: '#0e0c0c',
-    hair: 'slick_back', hat: 'none', faceExtra: ['mustache'], outfitExtra: ['sash_medallion'], handProp: 'microphone',
+    archetype: 'mayor', ageGroup: 'middle_aged', genderPresentation: 'male', bodyType: 'slightly_heavy',
+    hair: { style: 'side_part', color: '#453e3c', facialHair: 'moustache' },
+    wardrobe: { top: 'blazer', bottom: 'formal_pants', footwear: 'formal_shoes' },
+    topColor: '#355c96', innerColor: '#ffffff', bottomColor: '#2d466e', accentColor: '#e04f47', shoeColor: '#2b2626', expression: 'proud',
   },
   kid: {
-    archetype: 'kid', scale: 0.78, expression: 'happy',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#54a66d', hoodieMid: '#387d4e', hoodieShd: '#1e4d2e',
-    pantsLit: '#4973ad', pantsMid: '#315282', pantsShd: '#1d3354',
-    shoeBaseLit: '#d94545', shoeBaseMid: '#a82c2c', shoeBaseShd: '#691818',
-    hair: 'pigtails', hat: 'none', faceExtra: ['rosy_cheeks'], outfitExtra: ['overalls_straps'], handProp: 'banana',
+    archetype: 'kid', ageGroup: 'young_child', genderPresentation: 'female', bodyType: 'slim',
+    hair: { style: 'pigtails', color: '#d4a644', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'tshirt', bottom: 'pleated_skirt', footwear: 'sneakers' },
+    topColor: '#54a66d', bottomColor: '#4973ad', shoeColor: '#d94545', expression: 'happy',
   },
   fisherman: {
-    archetype: 'fisherman', scale: 0.99, expression: 'curious',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#364559', hoodieMid: '#243040', hoodieShd: '#141c26',
-    pantsLit: '#2e5961', pantsMid: '#1f3f45', pantsShd: '#11262a',
-    shoeBaseLit: '#2b6b6e', shoeBaseMid: '#1d4c4f', shoeBaseShd: '#102e30',
-    hair: 'none', hat: 'beanie', faceExtra: ['glasses_square', 'beard'], outfitExtra: ['hi_vis_vest'], handProp: 'none',
+    archetype: 'fisherman', ageGroup: 'middle_aged', genderPresentation: 'male', bodyType: 'short_stocky',
+    hair: { style: 'none', color: '#5c4d42', facialHair: 'full_beard' },
+    wardrobe: { top: 'sweater', bottom: 'loose_jeans', footwear: 'boots' },
+    topColor: '#3c546e', bottomColor: '#2e5961', shoeColor: '#2b6b6e', accessories: ['beanie'], expression: 'curious',
   },
   bride: {
-    archetype: 'bride', scale: 0.95, expression: 'happy',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false, hasPocket: false,
-    hoodieLit: '#fcfafd', hoodieMid: '#e8e2f0', hoodieShd: '#c4b8d4',
-    pantsLit: '#f6f2fa', pantsMid: '#dfd7e8', pantsShd: '#b8acc9',
-    shoeBaseLit: '#f4eef7', shoeBaseMid: '#d4c9de', shoeBaseShd: '#a696b5',
-    hair: 'bob', hat: 'floral_crown', faceExtra: ['rosy_cheeks'], outfitExtra: [], handProp: 'bouquet',
+    archetype: 'bride', ageGroup: 'young_adult', genderPresentation: 'female', bodyType: 'slim',
+    hair: { style: 'braided', color: '#332018', facialHair: 'clean_shaven' },
+    wardrobe: { fullOutfit: 'lehenga', top: 'saree_blouse', bottom: 'lehenga_skirt', footwear: 'heels' },
+    topColor: '#c9384e', bottomColor: '#d9485e', accentColor: '#f2c84b', shoeColor: '#f2d980', accessories: ['floral_crown', 'earrings', 'necklace', 'bindi'], expression: 'happy',
   },
   monk: {
-    archetype: 'monk', scale: 0.96, expression: 'neutral',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false, hasPocket: false,
-    hoodieLit: '#323f5c', hoodieMid: '#212b40', hoodieShd: '#121826',
-    pantsLit: '#2d374d', pantsMid: '#1d2436', pantsShd: '#101420',
-    shoeBaseLit: '#7a5c42', shoeBaseMid: '#59402c', shoeBaseShd: '#362619',
-    hair: 'balding', hat: 'none', faceExtra: [], outfitExtra: ['kimono_sash'], handProp: 'none',
+    archetype: 'monk', ageGroup: 'elderly', genderPresentation: 'male', bodyType: 'slim',
+    hair: { style: 'bald', color: '#c4c8d1', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'long_kurta', bottom: 'dhoti', footwear: 'sandals' },
+    topColor: '#d97b38', bottomColor: '#c46828', accentColor: '#f2c84b', shoeColor: '#7a5c42', expression: 'calm',
   },
   soldier: {
-    archetype: 'soldier', scale: 0.98, expression: 'deadpan',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#6c8056', hoodieMid: '#4c5c3a', hoodieShd: '#2c3621',
-    pantsLit: '#5a6b48', pantsMid: '#3e4a31', pantsShd: '#232b1c',
-    shoeBaseLit: '#38302b', shoeBaseMid: '#241f1c', shoeBaseShd: '#141110',
-    packLit: '#5e6f4a', packMid: '#414f32', packShd: '#252e1b',
-    hair: 'none', hat: 'helmet', faceExtra: [], outfitExtra: ['backpack'], handProp: 'none',
+    archetype: 'soldier', ageGroup: 'young_adult', genderPresentation: 'male', bodyType: 'muscular',
+    hair: { style: 'short', color: '#2d221c', facialHair: 'stubble' },
+    wardrobe: { top: 'leather_jacket', bottom: 'cargo_pants', footwear: 'boots' },
+    topColor: '#6c8056', bottomColor: '#5a6b48', shoeColor: '#38302b', accessories: ['backpack', 'belt'], expression: 'determined',
   },
   news_anchor: {
-    archetype: 'news_anchor', scale: 0.97, expression: 'surprised',
-    outfit: 'hoodie', headwear: 'none', hasBadge: false, hasDrawstrings: false,
-    hoodieLit: '#3b4f78', hoodieMid: '#263554', hoodieShd: '#151e33',
-    pantsLit: '#2d364a', pantsMid: '#1e2433', pantsShd: '#11151f',
-    shoeBaseLit: '#28252b', shoeBaseMid: '#1a181c', shoeBaseShd: '#0e0d0f',
-    hair: 'parted_short', hat: 'none', faceExtra: [], outfitExtra: ['tie'], handProp: 'microphone',
+    archetype: 'news_anchor', ageGroup: 'young_adult', genderPresentation: 'neutral', bodyType: 'average',
+    hair: { style: 'parted_short', color: '#2b201b', facialHair: 'clean_shaven' },
+    wardrobe: { top: 'suit_coat', bottom: 'formal_pants', footwear: 'formal_shoes' },
+    topColor: '#3b4f78', innerColor: '#ffffff', bottomColor: '#2d364a', accentColor: '#d94848', shoeColor: '#28252b', expression: 'focused',
   },
 };
 
-function attachHair(headCenter, style, inkHex) {
-  if (!style || style === 'none') return;
-  const hairCol = style === 'balding' || style === 'curls' ? '#d4d0d9' : (style === 'pigtails' ? '#e8c45c' : '#4a2d24');
-  const mat = createToon3ZoneMaterial(hairCol, hairCol, '#261714', { sheenAmt: 0.04, rimAmt: 0.07 });
-  if (style === 'bun') {
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.325, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), mat, inkHex, 0.011, [0, 0.04, -0.04]);
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.155, 16, 12), mat, inkHex, 0.010, [0, 0.34, -0.14]);
-  } else if (style === 'bob') {
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.352, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.60), mat, inkHex, 0.012, [0, 0.03, -0.03]);
-    for (const sx of [-1, 1]) {
-      addInkMesh(headCenter, new THREE.CapsuleGeometry(0.08, 0.16, 6, 10), mat, inkHex, 0.010, [sx * 0.30, -0.04, -0.02]);
-    }
-  } else if (style === 'pigtails') {
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.34, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), mat, inkHex, 0.011, [0, 0.04, -0.03]);
-    for (const sx of [-1, 1]) {
-      addInkMesh(headCenter, new THREE.SphereGeometry(0.11, 14, 10), mat, inkHex, 0.010, [sx * 0.34, 0.12, -0.08]);
-      addInkMesh(headCenter, new THREE.CapsuleGeometry(0.07, 0.14, 6, 10), mat, inkHex, 0.010, [sx * 0.39, -0.01, -0.08], [0, 0, sx * 0.25]);
-    }
-  } else if (style === 'curls') {
-    for (const [cx, cy, cz] of [[-0.28, 0.04, -0.08], [0.28, 0.04, -0.08], [0, 0.16, -0.26], [-0.18, 0.12, -0.24], [0.18, 0.12, -0.24]]) {
-      addInkMesh(headCenter, new THREE.SphereGeometry(0.12, 12, 10), mat, inkHex, 0.009, [cx, cy, cz]);
-    }
-  } else if (style === 'balding') {
-    addInkMesh(headCenter, new THREE.TorusGeometry(0.28, 0.075, 10, 20, Math.PI * 1.1), mat, inkHex, 0.009, [0, 0.02, -0.04], [Math.PI * 0.5, 0, Math.PI * 0.95]);
-  } else {
-    // parted_short | slick_back
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.345, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.48), mat, inkHex, 0.011, [0, 0.05, -0.02], [style === 'slick_back' ? -0.18 : -0.05, 0, 0]);
-  }
-}
-
-function attachHat(headCenter, hat, inkHex) {
-  if (!hat || hat === 'none') return;
-  if (hat === 'officer_cap') {
-    const capM = createToon3ZoneMaterial('#5c6e46', '#3e4c2e', '#242e1a', { sheenAmt: 0.02, rimAmt: 0.07 });
-    const brimM = createToon3ZoneMaterial('#26282a', '#181a1c', '#0e0f10', { sheenAmt: 0.12, rimAmt: 0.08 });
-    addInkMesh(headCenter, new THREE.CylinderGeometry(0.36, 0.30, 0.16, 22), capM, inkHex, 0.011, [0, 0.28, 0], [-0.08, 0, 0]);
-    addInkMesh(headCenter, new THREE.CylinderGeometry(0.26, 0.28, 0.04, 18, 1, false, -Math.PI * 0.42, Math.PI * 0.84), brimM, inkHex, 0.008, [0, 0.20, 0.18], [0.15, Math.PI * 0.5, 0]);
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.045, 10, 8), createToon3ZoneMaterial('#f5c84c', '#c99b2a', '#7a5a12'), inkHex, 0.006, [0, 0.29, 0.31]);
-  } else if (hat === 'helmet') {
-    const m = createToon3ZoneMaterial('#6c8056', '#4a593a', '#29331f', { sheenAmt: 0.05, rimAmt: 0.09 });
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.365, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), m, inkHex, 0.012, [0, 0.04, 0], [-0.12, 0, 0]);
-    // Tiny daisy accent
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.045, 10, 8), createToon3ZoneMaterial('#fff4cc', '#f2cf5c', '#c9982c'), inkHex, 0.005, [0.24, 0.16, 0.22]);
-  } else if (hat === 'straw_hat') {
-    const straw = createToon3ZoneMaterial('#ecd494', '#c9af6d', '#8c7640', { sheenAmt: 0.01, rimAmt: 0.06 });
-    addInkMesh(headCenter, new THREE.CylinderGeometry(0.50, 0.52, 0.04, 24), straw, inkHex, 0.010, [0, 0.22, -0.02], [-0.14, 0, 0]);
-    addInkMesh(headCenter, new THREE.CylinderGeometry(0.28, 0.30, 0.18, 20), straw, inkHex, 0.010, [0, 0.32, -0.03], [-0.14, 0, 0]);
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.06, 10, 8), createToon3ZoneMaterial('#f07d9e', '#c95476', '#822c46'), inkHex, 0.006, [0.24, 0.27, 0.16]);
-  } else if (hat === 'beanie') {
-    const bMat = createToon3ZoneMaterial('#4a6e78', '#314c54', '#1a2b30', { sheenAmt: 0.01, rimAmt: 0.06 });
-    addInkMesh(headCenter, new THREE.SphereGeometry(0.355, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.54), bMat, inkHex, 0.012, [0, 0.06, -0.02], [-0.15, 0, 0]);
-    addInkMesh(headCenter, new THREE.TorusGeometry(0.32, 0.055, 10, 24).rotateX(Math.PI * 0.5), bMat, inkHex, 0.010, [0, 0.14, -0.01], [-0.15, 0, 0]);
-  } else if (hat === 'bear_ears') {
-    const eMat = createToon3ZoneMaterial('#d49e6a', '#ab794b', '#6e4a2a', { sheenAmt: 0.02, rimAmt: 0.06 });
-    for (const sx of [-1, 1]) {
-      addInkMesh(headCenter, new THREE.SphereGeometry(0.11, 14, 10), eMat, inkHex, 0.010, [sx * 0.22, 0.27, 0.0]);
-    }
-  } else if (hat === 'floral_crown') {
-    const ring = new THREE.TorusGeometry(0.31, 0.032, 10, 24).rotateX(Math.PI * 0.5);
-    addInkMesh(headCenter, ring, createToon3ZoneMaterial('#6ab04c', '#457a30', '#27471a'), inkHex, 0.008, [0, 0.22, 0]);
-    const fc = ['#fff4f6', '#f7a6bd', '#ffd966'];
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      addInkMesh(headCenter, new THREE.SphereGeometry(0.05, 10, 8), createToon3ZoneMaterial(fc[i % 3], fc[i % 3], '#c496a4'), inkHex, 0.005, [Math.cos(a) * 0.31, 0.24, Math.sin(a) * 0.31]);
-    }
-  }
-}
-
-function attachFaceExtras(headCenter, extras, inkHex) {
-  if (!extras || !extras.length) return;
-  const gMat = createToon3ZoneMaterial('#362b42', '#21192b', '#120d17', { sheenAmt: 0.22 });
-  const rGlass = createToon3ZoneMaterial('#c93845', '#96232e', '#591118', { sheenAmt: 0.14 });
-  for (const ex of extras) {
-    if (ex === 'glasses_square' || ex === 'glasses_round') {
-      const m = ex === 'glasses_square' ? rGlass : gMat;
-      for (const sx of [-1, 1]) {
-        const g = new THREE.TorusGeometry(0.072, 0.015, 8, ex === 'glasses_square' ? 4 : 20);
-        addInkMesh(headCenter, g, m, inkHex, 0.004, [sx * 0.105, 0.03, 0.325], [0, sx * 0.22, ex === 'glasses_square' ? Math.PI * 0.25 : 0]);
-      }
-      addInkMesh(headCenter, new THREE.CapsuleGeometry(0.012, 0.05, 4, 6).rotateZ(Math.PI * 0.5), m, inkHex, 0.003, [0, 0.03, 0.335]);
-    } else if (ex === 'mustache') {
-      const mm = createToon3ZoneMaterial('#4a3c36', '#332924', '#1d1714');
-      for (const sx of [-1, 1]) {
-        addInkMesh(headCenter, new THREE.CapsuleGeometry(0.032, 0.095, 6, 10).rotateZ(Math.PI * 0.5), mm, inkHex, 0.006, [sx * 0.068, -0.09, 0.315], [0, sx * 0.18, sx * -0.18]);
-      }
-    } else if (ex === 'beard') {
-      const bm = createToon3ZoneMaterial('#6e5c52', '#4a3d36', '#2b231f');
-      addInkMesh(headCenter, new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), bm, inkHex, 0.009, [0, -0.14, 0.19]);
-    } else if (ex === 'tired_bags') {
-      const tm = createToon3ZoneMaterial('#8c789c', '#6e5c7d', '#4f405c');
-      for (const sx of [-1, 1]) {
-        addInkMesh(headCenter, new THREE.TorusGeometry(0.055, 0.012, 6, 14, Math.PI), tm, '', 0, [sx * 0.105, -0.01, 0.322], [0, 0, Math.PI]);
-      }
-    } else if (ex === 'rosy_cheeks') {
-      const cm = createToon3ZoneMaterial('#f7a1b0', '#e37e90', '#c45b6e');
-      for (const sx of [-1, 1]) {
-        addInkMesh(headCenter, new THREE.SphereGeometry(0.05, 10, 8), cm, '', 0, [sx * 0.19, -0.05, 0.285], null, [1.2, 0.65, 0.4]);
-      }
-    }
-  }
-}
-
-function attachOutfitExtras(chestGrp, extras, inkHex) {
-  if (!extras || !extras.length) return;
-  // Coordinates expressed in `rig.chest` local space (`lowerSpine 0.06 + chest 0.30 = +0.36m` above `torsoGrp`).
-  const yOff = -0.36;
-  for (const ex of extras) {
-    if (ex === 'medal_cluster') {
-      const epM = createToon3ZoneMaterial('#f5c84c', '#cfa12b', '#876614');
-      for (const sx of [-1, 1]) {
-        addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.032, 0.09, 4, 8).rotateZ(Math.PI * 0.5), epM, inkHex, 0.005, [sx * 0.20, 0.53 + yOff, 0.02]);
-      }
-      const cols = ['#ffd23f', '#e84855', '#3b9eff', '#50c878'];
-      for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
-        addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.016, 0.026, 4, 6), createToon3ZoneMaterial(cols[(r * 4 + c) % 4], cols[(r * 4 + c) % 4], '#443322'), inkHex, 0.003, [-0.14 + c * 0.042, 0.43 - r * 0.06 + yOff, 0.222]);
-      }
-    } else if (ex === 'sash_medallion') {
-      const sash = createToon3ZoneMaterial('#e83848', '#b82532', '#70131a');
-      addInkMesh(chestGrp, new THREE.TorusGeometry(0.255, 0.045, 10, 24), sash, inkHex, 0.008, [0, 0.34 + yOff, 0.03], [0.15, 0.08, -0.78]);
-      addInkMesh(chestGrp, new THREE.CylinderGeometry(0.062, 0.062, 0.026, 18).rotateX(Math.PI * 0.5), createToon3ZoneMaterial('#ffd23f', '#d9a625', '#8f690f'), inkHex, 0.006, [0, 0.45 + yOff, 0.24]);
-    } else if (ex === 'tie') {
-      const tMat = createToon3ZoneMaterial('#2e6fb8', '#1d4c82', '#102d4f');
-      addInkMesh(chestGrp, new THREE.ConeGeometry(0.055, 0.32, 4), tMat, inkHex, 0.006, [0, 0.36 + yOff, 0.228], [Math.PI, Math.PI * 0.25, 0]);
-    } else if (ex === 'apron') {
-      // Three.js CylinderGeometry theta=0 faces +Z directly — zero rotation.y keeps apron on FRONT torso!
-      const aMat = createToon3ZoneMaterial('#faf6ee', '#e4dfd3', '#bdb6a8');
-      addInkMesh(chestGrp, new THREE.CylinderGeometry(0.24, 0.30, 0.48, 20, 1, false, -Math.PI * 0.34, Math.PI * 0.68), aMat, inkHex, 0.009, [0, 0.16 + yOff, 0.03]);
-      // Bib straps
-      for (const sx of [-1, 1]) {
-        addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.018, 0.16, 4, 6), aMat, inkHex, 0.004, [sx * 0.10, 0.46 + yOff, 0.19]);
-      }
-    } else if (ex === 'hi_vis_vest') {
-      const vMat = createToon3ZoneMaterial('#d8f03a', '#abc221', '#6e7f0e');
-      addInkMesh(chestGrp, new THREE.TorusGeometry(0.23, 0.022, 8, 22).rotateX(Math.PI * 0.5), vMat, inkHex, 0.006, [0, 0.32 + yOff, 0]);
-      addInkMesh(chestGrp, new THREE.TorusGeometry(0.22, 0.022, 8, 22).rotateX(Math.PI * 0.5), vMat, inkHex, 0.006, [0, 0.16 + yOff, 0]);
-    } else if (ex === 'pearls') {
-      const pMat = createToon3ZoneMaterial('#fffdf7', '#e5dfec', '#bab2c4');
-      for (let i = -3; i <= 3; i++) {
-        const a = i * 0.24;
-        addInkMesh(chestGrp, new THREE.SphereGeometry(0.022, 8, 8), pMat, inkHex, 0.003, [Math.sin(a) * 0.16, 0.57 + yOff - Math.cos(a) * 0.03, Math.cos(a) * 0.19]);
-      }
-    } else if (ex === 'kimono_sash' || ex === 'overalls_straps') {
-      const sm = createToon3ZoneMaterial(ex === 'kimono_sash' ? '#f4f0e8' : '#3a6aa3', '#c8c4bc', '#78746c');
-      if (ex === 'kimono_sash') {
-        addInkMesh(chestGrp, new THREE.TorusGeometry(0.235, 0.048, 10, 22).rotateX(Math.PI * 0.5), sm, inkHex, 0.008, [0, 0.16 + yOff, 0]);
-      } else {
-        for (const sx of [-1, 1]) {
-          addInkMesh(chestGrp, new THREE.CapsuleGeometry(0.024, 0.28, 4, 8), sm, inkHex, 0.005, [sx * 0.10, 0.42 + yOff, 0.195]);
-        }
-      }
-    }
-    // Note: 'backpack' is enabled natively on `createToon3DCharacter(cfg)` via `hasBackpack: true, hasStrap: true`!
-  }
-}
-
-function attachHandProp(elbow, prop, inkHex, chestGrp = null) {
-  if (!prop || prop === 'none') return;
-  if (prop === 'umbrella' && chestGrp) {
-    // Mount upright beside right hand on chestGrp so elbow bend never tilts umbrella sideways!
-    const ug = new THREE.Group();
-    ug.position.set(-0.40, 0.18 - 0.36, 0.16);
-    ug.rotation.set(0.06, 0, -0.06);
-    addInkMesh(ug, new THREE.CylinderGeometry(0.018, 0.018, 0.92, 8), createToon3ZoneMaterial('#523e32', '#382a22', '#211814'), inkHex, 0.005, [0, 0.46, 0]);
-    addInkMesh(ug, new THREE.ConeGeometry(0.46, 0.24, 20, 1, false), createToon3ZoneMaterial('#e03c48', '#b02530', '#70131a'), inkHex, 0.009, [0, 0.94, 0]);
-    chestGrp.add(ug);
-    return;
-  }
-  const grp = new THREE.Group();
-  grp.position.set(0, -0.25, 0.09);
-  if (prop === 'banana') {
-    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(-0.08, 0.02, 0), new THREE.Vector3(0, -0.04, 0.02), new THREE.Vector3(0.09, 0.04, 0)]);
-    addInkMesh(grp, new THREE.TubeGeometry(curve, 10, 0.032, 8, false), createToon3ZoneMaterial('#ffde3b', '#e6b820', '#9e7a0c'), inkHex, 0.007);
-  } else if (prop === 'mug') {
-    addInkMesh(grp, new THREE.CylinderGeometry(0.065, 0.058, 0.13, 14), createToon3ZoneMaterial('#f5efe6', '#dbd2c4', '#a89f92'), inkHex, 0.007, [0, 0.02, 0.04]);
-  } else if (prop === 'umbrella') {
-    // Oriented upright relative to idle bent arm so canopy sits cleanly above shoulder, not sideways!
-    addInkMesh(grp, new THREE.CylinderGeometry(0.018, 0.018, 0.72, 8), createToon3ZoneMaterial('#523e32', '#382a22', '#211814'), inkHex, 0.005, [0, 0.24, 0.05], [-0.24, 0, 0.16]);
-    addInkMesh(grp, new THREE.ConeGeometry(0.42, 0.22, 18, 1, false), createToon3ZoneMaterial('#e03c48', '#b02530', '#70131a'), inkHex, 0.009, [-0.08, 0.56, 0.12], [-0.24, 0, 0.16]);
-  } else if (prop === 'microphone') {
-    addInkMesh(grp, new THREE.CylinderGeometry(0.02, 0.016, 0.22, 10), createToon3ZoneMaterial('#363840', '#202226', '#101114'), inkHex, 0.005, [0, 0.08, 0.04], [-0.4, 0, 0]);
-    addInkMesh(grp, new THREE.SphereGeometry(0.048, 12, 10), createToon3ZoneMaterial('#585c66', '#383b42', '#1d1f24'), inkHex, 0.006, [0, 0.19, 0.09]);
-  } else if (prop === 'bouquet') {
-    const fc = ['#f27999', '#fff4f6', '#ffd25a'];
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      addInkMesh(grp, new THREE.SphereGeometry(0.055, 10, 8), createToon3ZoneMaterial(fc[i % 3], fc[i % 3], '#a66b78'), inkHex, 0.005, [Math.cos(a) * 0.06, 0.06 + (i % 2) * 0.03, Math.sin(a) * 0.06]);
-    }
-  } else if (prop === 'spoon') {
-    addInkMesh(grp, new THREE.CapsuleGeometry(0.014, 0.22, 4, 8), createToon3ZoneMaterial('#cfd6de', '#a0a9b5', '#68707d'), inkHex, 0.005, [0, 0.06, 0.04], [0.5, 0, 0]);
-    addInkMesh(grp, new THREE.SphereGeometry(0.042, 10, 8), createToon3ZoneMaterial('#dde4eb', '#adb7c4', '#727b88'), inkHex, 0.005, [0, 0.17, 0.11], null, [0.9, 1.25, 0.35]);
-  } else if (prop === 'clipboard') {
-    addInkMesh(grp, new THREE.CylinderGeometry(0.14, 0.14, 0.024, 4), createToon3ZoneMaterial('#9c6e46', '#734e2e', '#452e1a'), inkHex, 0.006, [0, 0.05, 0.06], [Math.PI * 0.35, Math.PI * 0.25, 0], [1.0, 1.0, 1.3]);
-  }
-  elbow.add(grp);
-}
+export const SHOWCASE_10_IDS = Object.freeze([
+  'hero',
+  'shopkeeper_heavy',
+  'tall_slim_man',
+  'slim_woman',
+  'heavy_woman',
+  'young_child',
+  'teenager',
+  'elderly_man',
+  'elderly_woman',
+  'muscular_man',
+]);
 
 /**
- * Create any named preset archetype or custom slot override built on top of `char3d_rig.js`.
+ * Create any named preset archetype, natural story description, or custom slot spec!
  */
-export function createArchetypeCharacter(presetOrOpts = 'hero', overrides = {}) {
-  const basePreset = typeof presetOrOpts === 'string'
-    ? (ARCHETYPE_PRESETS[presetOrOpts] || ARCHETYPE_PRESETS.hero)
-    : presetOrOpts;
-  const cfg = { ...basePreset, ...overrides };
-  const wantsBackpack = Array.isArray(cfg.outfitExtra) && cfg.outfitExtra.includes('backpack');
-  const rigCfg = {
-    ...cfg,
-    hasEars: cfg.hasEars ?? (Boolean(cfg.hair && cfg.hair !== 'none')),
-    ...(wantsBackpack ? { hasBackpack: cfg.hasBackpack ?? true, hasStrap: cfg.hasStrap ?? true } : {}),
-  };
-  const rig = createToon3DCharacter(rigCfg);
-  const inkHex = cfg.inkColor || '#1a0e2e';
-  const headCenter = rig.headPivot?.children?.[0] || rig.headPivot;
-  const torsoMount = rig.chest || rig.torsoGrp;
-  attachHair(headCenter, cfg.hair, inkHex);
-  attachHat(headCenter, cfg.hat, inkHex);
-  attachFaceExtras(headCenter, cfg.faceExtra, inkHex);
-  attachOutfitExtras(torsoMount, cfg.outfitExtra, inkHex);
-  attachHandProp(rig.armR?.elbow || torsoMount, cfg.handProp, inkHex, torsoMount);
-  rig.archetype = cfg.archetype || 'custom';
+export function createArchetypeCharacter(presetOrSpec = 'hero', overrides = {}) {
+  let baseCfg;
+  if (typeof presetOrSpec === 'string') {
+    baseCfg = ARCHETYPE_PRESETS[presetOrSpec]
+      ? { ...ARCHETYPE_PRESETS[presetOrSpec] }
+      : resolveStoryCharacterSpec(presetOrSpec);
+  } else {
+    baseCfg = { ...(presetOrSpec || {}) };
+  }
+  const cfg = { ...baseCfg, ...overrides };
+  const rig = createToon3DCharacter(cfg);
+  rig.archetype = cfg.archetype || rig.profile?.bodyType || 'custom';
   rig.root.name = `char_archetype_${rig.archetype}`;
   return rig;
 }
@@ -360,7 +272,7 @@ export function createArchetypeCharacter(presetOrOpts = 'hero', overrides = {}) 
 /**
  * Arrange a lineup of archetypes neatly side-by-side (useful for showcase & visual QA!).
  */
-export function createCastLineup(presets = ['hero', 'mom', 'baby', 'granny', 'general', 'scientist'], spacing = 1.15) {
+export function createCastLineup(presets = SHOWCASE_10_IDS, spacing = 1.25) {
   const group = new THREE.Group();
   group.name = 'cast_lineup';
   const actors = [];
@@ -373,3 +285,5 @@ export function createCastLineup(presets = ['hero', 'mom', 'baby', 'granny', 'ge
   });
   return { group, actors };
 }
+
+export { resolveStoryCharacterSpec, compareCharacterSimilarity, computeCharacterSignature };
