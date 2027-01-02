@@ -1,6 +1,6 @@
 import * as THREE from './three.module.js';
 import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './char3d_anim.js';
-import { createFaceAnimator3D } from './char3d_face_pack.js';
+import { createToiFaceController } from './face_pack_v2.js';
 import { evaluateOrganicMicroLayer } from './natural_motion_v2.js';
 import { createSkinSSSMaterial, createRealisticSilkMaterial } from './realistic_materials.js';
 import { buildArticulatedHand, applyHandState, HAND_PRESETS } from './hand_rig.js';
@@ -942,20 +942,17 @@ export function createToon3DCharacter(config = {}) {
   headGeo.scale(1.02, 0.97, 0.96);
   addWithInk(headCenter, headGeo, matHead, inkColor, 0.016);
 
-  // Single reusable 512x512 animated CanvasTexture (VRAM-safe on Android WebView / ToonForge)
-  const faceAnim = createFaceAnimator3D(THREE, {
+  // Single reusable 512x512 TOI v9.0 animated CanvasTexture (VRAM-safe on Android WebView / ToonForge)
+  const faceAnim = createToiFaceController(THREE, {
     initialExpr: expression,
-    inkHex: inkColor,
-    size: 512,
+    faceStyle: config.faceStyle || 'lucas_chill',
+    inkHex: config.faceInkColor || '#23104f',
     seed: config.faceSeed ?? config.seed ?? 1,
-    transitionDur: config.faceTransitionDur ?? 0.22,
-    overshoot: config.faceOvershoot ?? 0.28,
-    blinkPeriod: config.blinkPeriod ?? 3.25,
   });
   // phi = PI/2 faces +Z straight forward in Three.js SphereGeometry (NO rotateY!)
-  const fpGeo = new THREE.SphereGeometry(0.341, 28, 22, Math.PI * 0.24, Math.PI * 0.52, Math.PI * 0.28, Math.PI * 0.46);
+  const fpGeo = new THREE.SphereGeometry(0.342, 34, 28, Math.PI * 0.19, Math.PI * 0.62, Math.PI * 0.22, Math.PI * 0.56);
   fpGeo.scale(1.02, 0.97, 0.96);
-  const faceMat = new THREE.MeshBasicMaterial({ map: faceAnim.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, toneMapped: false });
+  const faceMat = new THREE.MeshBasicMaterial({ map: faceAnim.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, toneMapped: false });
   headCenter.add(new THREE.Mesh(fpGeo, faceMat));
 
   if (hasEars) buildRoundedEars(headCenter, matHead, inkColor);

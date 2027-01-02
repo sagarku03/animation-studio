@@ -3518,6 +3518,207 @@ console.log('V800_MASTER_REALISM_OK crossHit=' + exCross.firstContact.hurtPart +
         assert res_v80.returncode == 0 and "V800_MASTER_REALISM_OK" in res_v80.stdout, f"v8.0.0 master test failed: {res_v80.stderr}\n{res_v80.stdout}"
         print(res_v80.stdout.strip())
 
+        # --- v8.1.0 EXPRESSIVE CARTOON FACE & EMOTION-DRIVEN BODY LANGUAGE ---
+        v81_bad = os.path.join(tmp, "bad_v81_face")
+        os.makedirs(v81_bad, exist_ok=True)
+        with open(os.path.join(v81_bad, "index.html"), "w") as f:
+            f.write('<meta name="duration" content="8.0"/>')
+        with open(os.path.join(v81_bad, "app.js"), "w") as f:
+            f.write(
+                "import { upgradeActorFace } from './vendor/face_pack_v2.js';\n"
+                "actor.faceV16.applyState(t, { expr: 'excited', pupilScale: 1.0 });\n"
+            )
+        aud_81 = json.loads(rpc(proc, "tools/call", {"name": "studio_audit_scene", "arguments": {"project_dir": v81_bad, "strict_director": False}}, req_id=143)["result"]["content"][0]["text"])
+        m81 = " | ".join(aud_81["warnings"] + aud_81["issues"])
+        assert m81.count("[RULE-089]") >= 2, f"Expected both [RULE-089] warnings: {m81}"
+
+        v81_node = r"""
+import assert from 'node:assert/strict';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import { createCharacterBrain } from './vendor/character_brain.js';
+import {
+  EXPRESSION_PRESETS, EXPRESSION_NAMES, resolveExpression,
+  FACS_AU_DEFINITIONS, applyFACSUnits, scaleFaceIntensity, blendFaceV2States,
+  evaluateFaceTimeline, upgradeActorFace, drawFaceStateToCanvas,
+} from './vendor/face_pack_v2.js';
+import { drawExpressionMouth, drawVisemeMouth } from './vendor/mouth_pack.js';
+import {
+  EMOTION_BODY_PROFILES, EMOTION_BODY_NAMES,
+  evaluateEmotionBodyPose, evaluateEmotionSequence,
+} from './vendor/situation_director.js';
+
+const _noop = () => {}; const _grad = { addColorStop: _noop };
+globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => ({ save: _noop, restore: _noop, beginPath: _noop, closePath: _noop, clip: _noop, clearRect: _noop, fillRect: _noop, roundRect: _noop, fill: _noop, stroke: _noop, translate: _noop, rotate: _noop, scale: _noop, moveTo: _noop, lineTo: _noop, quadraticCurveTo: _noop, bezierCurveTo: _noop, arc: _noop, ellipse: _noop, fillText: _noop, strokeRect: _noop, drawImage: _noop, createRadialGradient: () => _grad, createLinearGradient: () => _grad }) }) };
+
+// 1. All 72 base expressions preserved + all 20 required QA aliases resolve cleanly!
+assert.equal(EXPRESSION_NAMES.length, 72, 'Expected 72 base expressions preserved!');
+const qa20 = ['neutral','happy','excited','laughing','sad','crying','angry','furious','surprise','shock','confused','thinking','scared','nervous','embarrassed','suspicious','disgusted','smirk','talking','shouting'];
+for (const q of qa20) {
+  const res = resolveExpression(q);
+  assert.ok(EXPRESSION_PRESETS[res], `Unresolved QA expression alias: ${q} -> ${res}`);
+}
+
+// 2. All 14 required emotion-body profiles exist + produce distinct body silhouettes!
+const req14 = ['happy','excited','sad','crying','angry','surprised','shocked','confused','scared','embarrassed','thinking','suspicious','disgusted','laughing'];
+for (const em of req14) {
+  assert.ok(EMOTION_BODY_PROFILES[em], `Missing emotion body profile: ${em}`);
+  const st = evaluateEmotionBodyPose(em, 0.4, { intensity: 1.0 });
+  assert.ok(Number.isFinite(st.pelvisY) && Number.isFinite(st.headPitch) && Number.isFinite(st.armR.shoulderX));
+}
+assert.ok(evaluateEmotionBodyPose('angry', 0.2).torsoPitch > evaluateEmotionBodyPose('surprised', 0.2).torsoPitch, 'Angry must lean forward vs surprised recoil!');
+assert.equal(evaluateEmotionBodyPose('angry', 0.2).handPresetR, 'fist');
+assert.equal(evaluateEmotionBodyPose('happy', 0.2).handPresetR, 'open_palm');
+
+// 3. Intensity scaling (0.25 / 0.50 / 0.75 / 1.00) strictly monotonic on brows, mouth, blush & body!
+const a25 = scaleFaceIntensity(EXPRESSION_PRESETS.happy, 0.25);
+const a50 = scaleFaceIntensity(EXPRESSION_PRESETS.happy, 0.50);
+const a75 = scaleFaceIntensity(EXPRESSION_PRESETS.happy, 0.75);
+const a100 = scaleFaceIntensity(EXPRESSION_PRESETS.happy, 1.00);
+assert.ok(a25.browYL < a50.browYL && a50.browYL < a75.browYL && a75.browYL < a100.browYL, 'Intensity scaling broken!');
+const b25 = evaluateEmotionBodyPose('sad', 0.0, { intensity: 0.25 });
+const b100 = evaluateEmotionBodyPose('sad', 0.0, { intensity: 1.00 });
+assert.ok(b100.headPitch > b25.headPitch && b100.torsoPitch > b25.torsoPitch, 'Body intensity scaling broken!');
+
+// 4. FACS Action Units + Inertialized Transition + Deterministic Face Timeline!
+const auSt = applyFACSUnits(EXPRESSION_PRESETS.neutral, { AU1: 0.8, AU4: 0.5, AU6: 0.7, AU12: 0.9 });
+assert.ok(auSt.browInnerL > 0 && auSt.browCompress > 0 && auSt.cheekRaiseL >= 0.7 && auSt.mouthType === 'drop_wedge');
+const bl = blendFaceV2States(EXPRESSION_PRESETS.happy, EXPRESSION_PRESETS.laugh, 0.5);
+assert.ok(bl._swapBlink > 0.5, 'Missing auto blink-dip across eye-style swap!');
+const tl = [
+  { t: 0.0, expr: 'happy', intensity: 1.0 },
+  { t: 1.0, expr: 'sad', intensity: 0.85, transitionDur: 0.4 },
+];
+const fMid = evaluateFaceTimeline(tl, 1.2);
+assert.ok(fMid.browTiltL < 0.0 && fMid.browTiltL > EXPRESSION_PRESETS.sad.browTiltL, 'Face timeline mid-blend failed!');
+
+// 5. Core TOI v9.0 mouths + full Hindi viseme fusion draw cleanly without throwing!
+const mCtx = globalThis.document.createElement().getContext('2d');
+for (const mt of ['drop_wedge','laugh_bowl','strain_dome','shout_arch','wail_dome','pout_bump','taut_press','disgust_sneer','tremble_wave']) {
+  drawExpressionMouth(mCtx, 256, 356, 66, { mouthType: mt, mouthW: 1.0, mouthH: 0.8, mouthSkew: -0.5 }, { tSec: 0.5 });
+}
+for (const emo of ['happy','angry','sad','cry','laugh','shout','disgust','smug','scared']) {
+  drawVisemeMouth(mCtx, 256, 356, 66, 'AA', 0.9, emo, { tSec: 0.4, emotionIntensity: 0.85, baseMouthState: EXPRESSION_PRESETS.happy });
+  drawVisemeMouth(mCtx, 256, 356, 66, 'REST', 0.0, emo, { tSec: 0.4, emotionIntensity: 0.85, baseMouthState: EXPRESSION_PRESETS.smirk_right });
+}
+
+// 6. Live character_brain.js + default TOI v9.0 controller on bare createToon3DCharacter() + 4-finger strict!
+const hero = createToon3DCharacter({ scale: 1.0 });
+assert.ok(typeof hero.face.setFaceStyle === 'function', 'Bare createToon3DCharacter() must mount TOI v9.0 controller by default!');
+upgradeActorFace(THREE, hero, { seed: 5 });
+const brain = createCharacterBrain(THREE, hero, { groundYFn: () => 0.0 });
+const shockOut = hero.faceV16.applyState(1.0, { expr: 'shock_jaw', pupilMul: 1.05, duration: 0, autoBlink: false });
+assert.equal(shockOut.eyeStyleL, 'tall_pill', 'shock_jaw must use solid TOI tall_pill (ZERO white sclera rings!)');
+const rEmo = brain.step(0.5, { mode: 'emotion', emotion: 'confused', intensity: 0.85, viseme: 'OH', visemeOpen: 0.8, talking: true });
+assert.equal(rEmo.telemetry.digitCount, 4);
+assert.equal(rEmo.telemetry.hasRing, false);
+assert.ok(rEmo.state.headRoll > 0.12 && rEmo.state.armR.elbowX < -1.2, 'Confused head tilt / chin hand missing!');
+const rSeq = brain.step(1.2, { emotionSequence: [{ t: 0, emotion: 'happy' }, { t: 1.0, emotion: 'angry', transitionDur: 0.4 }] });
+assert.ok(Number.isFinite(rSeq.state.torsoPitch) && rSeq.telemetry.digitCount === 4);
+
+console.log('V810_EXPRESSIVE_FACE_EMOTION_OK exprs=' + EXPRESSION_NAMES.length + ' emoProfiles=' + EMOTION_BODY_NAMES.length + ' aus=' + Object.keys(FACS_AU_DEFINITIONS).length + ' shockStyle=' + shockOut.eyeStyleL + ' digits=4');
+"""
+        res_v81 = subprocess.run(["node", "--input-type=module", "-e", v81_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v81.returncode == 0 and "V810_EXPRESSIVE_FACE_EMOTION_OK" in res_v81.stdout, f"v8.1.0 face/emotion test failed: {res_v81.stderr}\n{res_v81.stdout}"
+        print(res_v81.stdout.strip())
+
+        # --- v9.0.0 COMPLETE OLD FACIAL STYLE REMOVAL & FULL TOI REBUILD ---
+        v90_node = r"""
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import * as THREE from './vendor/three.module.js';
+import { createToon3DCharacter } from './vendor/char3d_rig.js';
+import {
+  TOI_INK, TOI_CAVITY, TOI_TONGUE, TOI_MOUTHS, MOUTH_LIST,
+  VISEME_SHAPES, VISEME_LIST, drawToiMouth, drawToiViseme,
+} from './vendor/mouth_pack.js';
+import {
+  FACE_STYLE_PROFILES, FACE_LAYOUT, EXPRESSION_PRESETS, EXPRESSION_NAMES,
+  measureFeatureCoverageRatio, blendFaceV2States, drawFaceStateToCanvas,
+} from './vendor/face_pack_v2.js';
+
+// 1. Audit ZERO legacy drawing code survives inside mouth_pack.js, face_pack_v2.js, char3d_face_pack.js or hero_npc.js!
+for (const fp of ['./character_face/mouth_pack.js', './character_face/face_pack_v2.js', './character_face/char3d_face_pack.js', './characters/hero_npc.js']) {
+  const src = fs.readFileSync(fp, 'utf8');
+  for (const banned of ['drawCornerDimples', 'drawBoldCavity', '#09090b', '#ff3049', 'pinpoint_panic', 'oval_big', 'cat_almond']) {
+    assert.ok(!src.includes(banned), `Legacy token ${banned} survived inside ${fp}!`);
+  }
+}
+const legacyPackLen = fs.readFileSync('./character_face/char3d_face_pack.js', 'utf8').split('\n').length;
+assert.ok(legacyPackLen < 40, `Old char3d_face_pack.js renderer was not removed (${legacyPackLen} lines)!`);
+
+// 2. Verify ALL 3 TOI v9.0 profiles, solid royal-indigo ink & chunky capsule brows!
+assert.equal(TOI_INK, '#23104f');
+assert.equal(EXPRESSION_NAMES.length, 72);
+assert.ok(MOUTH_LIST.length >= 25, `Expected >=25 unique TOI mouths, got ${MOUTH_LIST.length}`);
+assert.equal(VISEME_LIST.length, 14);
+assert.ok(FACE_LAYOUT.dPillW >= 90 && FACE_LAYOUT.browThick >= 24, `TOI v9 proportions wrong: ${JSON.stringify(FACE_LAYOUT)}`);
+const cov = measureFeatureCoverageRatio();
+assert.ok(cov >= 0.14 && cov <= 0.28, `Unexpected TOI v9 R_cov=${cov}`);
+
+// 3. ZERO white sclera ring emotions in ANY of the 72 presets!
+const bannedEyes = new Set(['pinpoint_panic', 'oval_big', 'blank_white', 'cat_almond', 'normal', 'squeeze', 'arc_wink', 'arc_happy', 'arc_calm']);
+for (const [k, v] of Object.entries(EXPRESSION_PRESETS)) {
+  assert.ok(!bannedEyes.has(v.eyeStyleL) && !bannedEyes.has(v.eyeStyleR), `Preset ${k} still uses old eyeStyle ${v.eyeStyleL}/${v.eyeStyleR}`);
+  assert.ok(TOI_MOUTHS[v.mouthType], `Preset ${k} references unknown TOI v9 mouthType=${v.mouthType}`);
+}
+
+// 4. Every single TOI mouth silhouette stays inside safe mouth Y-band & produces distinct draw ops!
+let minY = 9999, maxY = -9999;
+const _rec = (y) => { if (Number.isFinite(y)) { minY = Math.min(minY, y); maxY = Math.max(maxY, y); } };
+const _noop = () => {}; const _grad = { addColorStop: _noop };
+let _stack = [], _ty = 0, _sy = 1, _ops = [];
+const _ctx = {
+  save: () => _stack.push([_ty, _sy]),
+  restore: () => { const s = _stack.pop() || [0, 1]; _ty = s[0]; _sy = s[1]; },
+  translate: (_x, y) => { _ty += y * _sy; },
+  scale: (_x, sy) => { _sy *= sy; },
+  rotate: _noop, beginPath: _noop, closePath: _noop, clip: _noop, clearRect: _noop,
+  fillRect: _noop, fill: () => _ops.push('F'), stroke: () => _ops.push('S'), fillText: _noop, drawImage: _noop,
+  roundRect: (_x, y, _w, h) => { _rec(_ty + y * _sy); _rec(_ty + (y + h) * _sy); _ops.push(`R${Math.round(h)}`); },
+  moveTo: (x, y) => { _rec(_ty + y * _sy); _ops.push(`M${Math.round(x)},${Math.round(y)}`); },
+  lineTo: (x, y) => { _rec(_ty + y * _sy); _ops.push(`L${Math.round(x)},${Math.round(y)}`); },
+  quadraticCurveTo: (_cx, cy, _x, y) => { _rec(_ty + cy * _sy); _rec(_ty + y * _sy); _ops.push(`Q${Math.round(cy)},${Math.round(y)}`); },
+  bezierCurveTo: (_a, b, _c, d, _e, f) => { _rec(_ty + b * _sy); _rec(_ty + d * _sy); _rec(_ty + f * _sy); _ops.push(`B${Math.round(b)},${Math.round(f)}`); },
+  arc: (_x, y, r) => { _rec(_ty + (y - r) * _sy); _rec(_ty + (y + r) * _sy); _ops.push(`A${Math.round(r)}`); },
+  ellipse: (_x, y, rx, ry) => { _rec(_ty + (y - ry) * _sy); _rec(_ty + (y + ry) * _sy); _ops.push(`E${Math.round(y)},${Math.round(rx)},${Math.round(ry)}`); },
+  createRadialGradient: () => _grad, createLinearGradient: () => _grad,
+};
+const sigs = new Set();
+for (const mn of MOUTH_LIST) {
+  minY = 9999; maxY = -9999; _ty = 0; _sy = 1; _ops = [];
+  const me = TOI_MOUTHS[mn];
+  drawToiMouth(_ctx, 256, 356, 66, { mouthType: mn, mouthW: me.w, mouthH: me.h, mouthCurve: me.curve, mouthSkew: me.skew || 0 }, { tSec: 0.5 });
+  assert.ok(minY >= 260 && maxY <= 480, `Mouth ${mn} escaped safe mouth Y band: [${minY.toFixed(1)}, ${maxY.toFixed(1)}]`);
+  const sig = _ops.join('|');
+  assert.ok(!sigs.has(sig), `Mouth ${mn} drew an identical silhouette to another mouth!`);
+  sigs.add(sig);
+}
+for (const vn of VISEME_LIST) {
+  minY = 9999; maxY = -9999; _ty = 0; _sy = 1;
+  drawToiViseme(_ctx, 256, 356, 66, vn, 0.85, 'happy', { tSec: 0.5 });
+  assert.ok(minY >= 250 && maxY <= 485, `Viseme ${vn} escaped safe Y band: [${minY.toFixed(1)}, ${maxY.toFixed(1)}]`);
+}
+
+// 5. Bare char3d_rig.js mounts TOI v9.0 directly, supports all 3 profiles, keeps 4 fingers strict!
+globalThis.document = { createElement: () => ({ width: 512, height: 512, getContext: () => _ctx }) };
+const hero = createToon3DCharacter({ scale: 1.0 });
+assert.equal(hero.face.profile.id, 'lucas_chill');
+assert.equal(hero.face.setFaceStyle('zoe_sparkle'), true);
+assert.equal(hero.face.setFaceStyle('sacha_rival'), true);
+assert.equal(hero.face.setFaceStyle('lucas_chill'), true);
+assert.equal(hero.hands.L.digitCount, 4);
+assert.equal(hero.hands.R.ring, undefined);
+const ant = blendFaceV2States(EXPRESSION_PRESETS.neutral, EXPRESSION_PRESETS.happy, 0.25);
+const pop = blendFaceV2States(EXPRESSION_PRESETS.neutral, EXPRESSION_PRESETS.happy, 0.65);
+assert.ok(ant._mouthPopY < 1.0 && pop._mouthPopY > 1.0);
+
+console.log('V900_FULL_TOI_REBUILD_OK mouths=' + MOUTH_LIST.length + ' uniqueSigs=' + sigs.size + ' visemes=' + VISEME_LIST.length + ' ink=' + TOI_INK + ' dPill=' + FACE_LAYOUT.dPillW + 'x' + FACE_LAYOUT.dPillH + ' browThick=' + FACE_LAYOUT.browThick + ' R_cov=' + cov + ' digits=4');
+"""
+        res_v90 = subprocess.run(["node", "--input-type=module", "-e", v90_node], cwd=REPO, capture_output=True, text=True)
+        assert res_v90.returncode == 0 and "V900_FULL_TOI_REBUILD_OK" in res_v90.stdout, f"v9.0.0 full TOI rebuild test failed: {res_v90.stderr}\n{res_v90.stdout}"
+        print(res_v90.stdout.strip())
+
         print("ALL_MCP_AND_AUDIT_TESTS_PASSED")
     finally:
         proc.terminate()

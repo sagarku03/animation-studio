@@ -21,6 +21,7 @@ import { planContactAwareGrasp4, resolveHandObjectCollision } from './hand_kinem
 import { evaluateObjectInteractionLifecycle, evaluatePickupLift, evaluateTwoHandHold } from './char3d_interact.js';
 import { createCombatBodyVolumes, sweptSegmentSphereHit, planCombatStrikePose, computeCombatImpulse, evaluateCombatExchange, computeRigEffectors } from './char3d_events.js';
 import { sampleActionSequence, createActionSequencer } from './action_sequencer.js';
+import { evaluateEmotionBodyPose, evaluateEmotionSequence } from './situation_director.js';
 
 export function createCharacterBrain(THREE, actor, opts = {}) {
   const worldObjects = new Map();
@@ -41,7 +42,7 @@ export function createCharacterBrain(THREE, actor, opts = {}) {
       contact: { applyTwoPassFootLock, createCombatBodyVolumes, sweptSegmentSphereHit },
       combat: { evaluateCombatExchange, planCombatStrikePose, computeCombatImpulse },
       physics: { evaluateActiveRagdollBlend, evaluateRigidBodyTrajectory, resolveBodyCollisionImpulse },
-      acting: { applyCharacterMotion },
+      acting: { applyCharacterMotion, evaluateEmotionBodyPose, evaluateEmotionSequence },
     },
 
     registerObject(spec = {}) {
@@ -79,6 +80,26 @@ export function createCharacterBrain(THREE, actor, opts = {}) {
           inertialize: intent.inertialize !== false,
           jointBreak: Boolean(intent.jointBreak),
         });
+      } else if (intent.mode === 'emotion' || intent.emotionSequence) {
+        st = Array.isArray(intent.emotionSequence)
+          ? evaluateEmotionSequence(intent.emotionSequence, tSec, {
+              intensity: intent.intensity,
+              viseme: intent.viseme,
+              visemeOpen: intent.visemeOpen,
+              talking: intent.talking,
+            })
+          : evaluateEmotionBodyPose(intent.emotion || intent.expr || 'neutral', tSec, {
+              intensity: intent.intensity ?? 1.0,
+              prevEmotion: intent.prevEmotion,
+              prevIntensity: intent.prevIntensity,
+              transitionU: intent.transitionU,
+              viseme: intent.viseme,
+              visemeOpen: intent.visemeOpen,
+              talking: intent.talking,
+              gazeX: intent.gazeX,
+              gazeY: intent.gazeY,
+            });
+        if (intent.au) st.au = intent.au;
       } else if (intent.mode === 'locomotion') {
         const g = evaluateGait(tSec, {
           dist: intent.dist,

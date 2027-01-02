@@ -1,4 +1,4 @@
-"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-088]) and ToonForge ZIP packager."""
+"""Recursive multi-file static + syntax audit (enforcing [RULE-001]..[RULE-089]) and ToonForge ZIP packager."""
 
 import json
 import os
@@ -1095,6 +1095,20 @@ def tool_audit_scene(args: dict) -> dict:
                 "[RULE-088] Object interaction missing contact-aware grasp/collision check! "
                 "Use `evaluateObjectInteractionLifecycle()` or `planContactAwareGrasp4()` + `resolveHandObjectCollision()`."
             )
+
+    # [RULE-089] Expressive Cartoon Face & Emotion-Body Coordination Guard (`v8.1.0`)
+    if "faceV16" in js_nocomments or "upgradeActorFace" in js_nocomments:
+        if re.search(r"faceV16\.applyState\s*\([^)]*pupilScale\s*:", js_nocomments) and "pupilMul" not in js_nocomments:
+            warnings.append(
+                "[RULE-089] Destructive `pupilScale` override on `faceV16.applyState()`! "
+                "Use `pupilMul` so shock_jaw (0.38) / angry (0.70) / awe (1.24) cartoon pupils stay intact."
+            )
+        if re.search(r"expr\s*:\s*['\"](?:excited|laughing|crying|surprised|shocked|embarrassed|disgusted|suspicious)['\"]", js_nocomments):
+            if not any(k in js_nocomments for k in ("evaluateEmotionBodyPose", "evaluateEmotionSequence", "emotionSequence", "character_brain", "situation_director")):
+                warnings.append(
+                    "[RULE-089] Emotion expression applied without synchronized body language! "
+                    "Route via `character_brain.js` (`mode: 'emotion'`) or `situation_director.js` (`evaluateEmotionBodyPose`)."
+                )
 
     if strict_vram:
         for w in list(warnings):

@@ -11,7 +11,7 @@
 //   - Full `update(tSec, opts)` driving `evaluateGait()` + `applyCharacterMotion()` + auto-blink!
 
 import { createToon3ZoneMaterial, createSmoothOutlineGeo, getSharedInkMaterial } from './char3d_rig.js';
-import { drawFaceStateToCanvas, EXPRESSION_PRESETS, resolveExpression, FACE_LAYOUT } from './face_pack_v2.js';
+import { drawFaceStateToCanvas, EXPRESSION_PRESETS, resolveExpression, FACE_LAYOUT, FACE_STYLE_PROFILES } from './face_pack_v2.js';
 import { buildArticulatedHand, applyHandState, HAND_PRESETS } from './hand_rig.js';
 import { evaluateGait, POSE_LIBRARY, applyCharacterMotion } from './char3d_anim.js';
 import { evaluateOrganicMicroLayer } from './natural_motion_v2.js';
@@ -185,13 +185,13 @@ const _EXPR_MAP = {
 };
 
 /**
- * Shared cached 256×256 `face_pack_v2.js` textures!
- * Identical bold `#09090b` eyes, tapered bean brows, white catchlights & coral tongues
+ * Shared cached 256×256 `face_pack_v2.js` textures (`TOI v9.0`!)
+ * Identical solid royal-indigo `#23104f` D-pill eyes, chunky capsule brows & redesigned mouths
  * to Purple Hero v2 — while consuming only ~12 small textures for an ENTIRE 30-person crowd!
  */
-function getSharedFaceTex(THREE, expr = 'neutral', skinHex = '#f5f2f7', inkHex = '#1a0e2e') {
+function getSharedFaceTex(THREE, expr = 'neutral', skinHex = '#f5f2f7', inkHex = '#23104f', faceStyle = 'lucas_chill') {
   const mapped = expr === 'blink' ? 'blink' : (_EXPR_MAP[expr] || resolveExpression(expr));
-  const key = `${mapped}_${skinHex}_${inkHex}`;
+  const key = `toi9_${faceStyle}_${mapped}_${skinHex}_${inkHex}`;
   if (_faceTexCache.has(key)) return _faceTexCache.get(key);
 
   const tmp = document.createElement('canvas');
@@ -202,7 +202,8 @@ function getSharedFaceTex(THREE, expr = 'neutral', skinHex = '#f5f2f7', inkHex =
   const stBase = mapped === 'blink'
     ? { ...EXPRESSION_PRESETS.neutral, _blinkL: 1.0, _blinkR: 1.0, _viseme: 'REST', _visemeOpen: 0.0 }
     : { ...preset, _blinkL: 0.0, _blinkR: 0.0, _viseme: 'REST', _visemeOpen: 0.0 };
-  drawFaceStateToCanvas(tctx, stBase, { inkHex: '#09090b', skinHex, browThick: 18.0 }, 0.5);
+  const baseProf = FACE_STYLE_PROFILES[faceStyle] || FACE_STYLE_PROFILES.lucas_chill;
+  drawFaceStateToCanvas(tctx, stBase, { ...baseProf, inkHex: baseProf.inkHex || inkHex }, 0.5);
 
   const c = document.createElement('canvas');
   c.width = 256;

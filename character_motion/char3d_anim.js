@@ -654,8 +654,14 @@ export function applyCharacterMotion(char, st) {
   if (char.scarfRearTail) char.scarfRearTail.rotation.x = -(st.tailX ?? 0.05);
 
   const isSpeakingVis = Boolean(st.viseme && st.viseme !== 'X' && st.viseme !== 'REST') || (Array.isArray(st.visemeTrack) && st.visemeTrack.length > 0);
+  // Non-destructive pupil multiplier (preserves shock_jaw 0.38 / angry 0.70 / awe 1.24!)
+  const livePupilMul = st.pupilMul !== undefined
+    ? st.pupilMul
+    : (fm.pupilScale !== undefined ? clamp(fm.pupilScale / 1.05, 0.85, 1.18) : undefined);
   const liveFaceOpts = {
     expr: st.expr,
+    intensity: st.emotionIntensity ?? st.intensity,
+    au: st.au,
     viseme: st.viseme,
     visemeWeight: st.visemeWeight,
     visemeOpen: st.visemeOpen ?? st.visemeWeight,
@@ -667,7 +673,17 @@ export function applyCharacterMotion(char, st) {
     blink: st.blinking ? 1.0 : (st.blink ?? (cBlink?.coupled ? cBlink.blink : undefined)),
     blinkRate: fm.blinkRate,
     autoBlink: st.autoBlink,
-    pupilScale: st.pupilScale ?? fm.pupilScale,
+    pupilScale: st.pupilScale,
+    pupilMul: livePupilMul,
+    cheekRaise: st.cheekRaise,
+    mouthTremble: st.mouthTremble,
+    browInnerL: st.browInnerL,
+    browInnerR: st.browInnerR,
+    browOuterL: st.browOuterL,
+    browOuterR: st.browOuterR,
+    browCompress: st.browCompress,
+    eyeSquintL: st.eyeSquintL,
+    eyeSquintR: st.eyeSquintR,
     jawAction: st.jawAction ?? (isSpeakingVis && jali ? jali.jawAction : undefined),
     lipPucker: st.lipPucker ?? (isSpeakingVis && jali ? jali.lipPucker : undefined),
     browAsymL: st.browAsymL ?? (asym ? asym.browL - 1.0 : 0),
@@ -675,12 +691,14 @@ export function applyCharacterMotion(char, st) {
     smileAsymL: st.smileAsymL ?? (asym ? asym.smileL - 1.0 : 0),
     smileAsymR: st.smileAsymR ?? (asym ? asym.smileR - 1.0 : 0),
     fx: st.faceFx ?? st.fx,
-    duration: st.faceDuration,
+    duration: st.faceDuration ?? st.duration,
     overshoot: st.faceOvershoot,
   };
 
   if (char.faceV16 && typeof char.faceV16.applyState === 'function') {
     char.faceV16.applyState(tCur, liveFaceOpts);
+  } else if (char.face && typeof char.face.applyState === 'function') {
+    char.face.applyState(tCur, liveFaceOpts);
   } else if (char.face && typeof char.face.update === 'function') {
     char.face.update(tCur, liveFaceOpts);
   } else if (st.expr && typeof char.setExpression === 'function') {
