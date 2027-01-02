@@ -1,13 +1,14 @@
-// Animation Studio v10.0 — Parametric Character Body, Age, Gender & Identity Engine
+// Animation Studio v11.0 — Universal Parametric Character Identity, Body, Age, Gender & Style Engine
 // Pure zero-dependency ES module (`characters/char3d_profiles.js`).
 // Single Source of Truth for:
-//   - 11 mathematically consistent Body Type profiles (NOT uniform scale!)
-//   - 7 Age Group profiles (toddler -> elderly, genuine head-to-body ratio & stoop!)
-//   - 3 Gender Presentation modifiers (independent of wardrobe choice!)
-//   - 16 independent body proportion dimensions (height, head, neck, shoulder, chestW/D,
-//     torsoLen, waistW, hipW, bellyAmt, armThick, foreArmThick, handSize, legLen, thighThick, calfThick, footSize)
-//   - Deterministic 13-dimension Character Identity Signature & Near-Duplicate / Color-Only-Clone Validator
-//   - Story-to-Character Resolver (Hindi/Hinglish/English descriptions -> CHAR-xxx-001 spec!)
+//   - 14 mathematically consistent Body Type profiles (incl. athletic, obese, fat, very_fat, pear_shaped, etc.)
+//   - 7 Age Group profiles (toddler -> elderly, genuine head-to-body ratio, neck, posture & skin detail!)
+//   - 3 Gender Presentation modifiers (strictly decoupled from clothing choice!)
+//   - 17 independent body proportion dimensions (incl. neck_thickness!)
+//   - Complete Parametric Face Identity (faceShape, eyeShape, browShape, browAngle, mouthShape, lipDetail, earShape, distinctiveFeatures)
+//   - Hairline / HairLength / HairVolume + Profession + PostureStyle + Explicit Validation Warnings (ZERO silent drops!)
+//   - Art-Style Compatibility Validator against Purple Hero v2 universe
+//   - Deterministic structural Identity Signature & Near-Duplicate / Color-Only-Clone Validator
 //
 // Preserves Purple Hero v2 EXACT rest metrics (`pelvisRestY = 0.72, thighLen = 0.34, shinLen = 0.38`)!
 
@@ -86,6 +87,24 @@ export const BODY_TYPE_PROFILES = Object.freeze({
     armThick: 1.36, foreArmThick: 1.22, handSize: 1.12,
     legLen: 1.03, thighThick: 1.28, calfThick: 1.20, footSize: 1.08,
     stoopPitch: -0.02,
+  },
+  athletic: {
+    id: 'athletic', label: 'Athletic / Fit',
+    heightMul: 1.04, headScale: 0.94, neckLen: 1.02,
+    shoulderW: 1.18, chestW: 1.14, chestD: 1.08, waistW: 0.84, hipW: 0.94,
+    bellyAmt: 0.00, bellyLow: 0.0, torsoLen: 1.03,
+    armThick: 1.14, foreArmThick: 1.06, handSize: 1.04,
+    legLen: 1.05, thighThick: 1.12, calfThick: 1.08, footSize: 1.04,
+    stoopPitch: -0.01,
+  },
+  obese: {
+    id: 'obese', label: 'Obese / Large Build',
+    heightMul: 0.94, headScale: 1.02, neckLen: 0.78,
+    shoulderW: 1.22, chestW: 1.34, chestD: 1.42, waistW: 1.52, hipW: 1.36,
+    bellyAmt: 0.74, bellyLow: 0.16, torsoLen: 1.05,
+    armThick: 1.34, foreArmThick: 1.24, handSize: 1.10,
+    legLen: 0.85, thighThick: 1.36, calfThick: 1.26, footSize: 1.10,
+    stoopPitch: 0.03,
   },
   short_stocky: {
     id: 'short_stocky', label: 'Short & Stocky',
@@ -259,12 +278,61 @@ export const BASE_HERO_METRICS = Object.freeze({
 });
 
 const _BODY_ALIASES = {
-  obese: 'heavy', fat: 'heavy', chubby: 'slightly_heavy', plump: 'slightly_heavy',
-  mota: 'heavy', thin: 'slim', skinny: 'very_slim', patla: 'slim',
-  athletic: 'muscular', strong: 'muscular', buff: 'muscular', gym: 'muscular',
+  obese: 'obese', fat: 'fat', very_fat: 'very_fat', chubby: 'slightly_heavy', plump: 'slightly_heavy',
+  mota: 'fat', moti: 'fat', thin: 'slim', skinny: 'very_slim', patla: 'slim', patli: 'slim',
+  athletic: 'athletic', fit: 'athletic', strong: 'muscular', buff: 'muscular', gym: 'muscular',
   stocky: 'short_stocky', lanky: 'tall_lean', tall: 'tall_lean',
   broad: 'broad_shouldered', pear: 'pear_shaped', round: 'round_bodied',
 };
+
+export const FACE_SHAPES = Object.freeze({
+  round:   { headWidth: 1.05, headHeight: 0.96, jawWidth: 1.06, cheekVolume: 0.10, chinTaper: -0.04 },
+  oval:    { headWidth: 0.97, headHeight: 1.03, jawWidth: 0.94, cheekVolume: 0.03, chinTaper: 0.06 },
+  square:  { headWidth: 1.04, headHeight: 0.98, jawWidth: 1.12, cheekVolume: 0.04, chinTaper: -0.08 },
+  long:    { headWidth: 0.92, headHeight: 1.08, jawWidth: 0.92, cheekVolume: 0.01, chinTaper: 0.05 },
+  broad:   { headWidth: 1.10, headHeight: 0.95, jawWidth: 1.10, cheekVolume: 0.11, chinTaper: -0.05 },
+  narrow:  { headWidth: 0.90, headHeight: 1.02, jawWidth: 0.87, cheekVolume: 0.01, chinTaper: 0.09 },
+  soft:    { headWidth: 1.02, headHeight: 0.99, jawWidth: 0.98, cheekVolume: 0.09, chinTaper: 0.02 },
+  angular: { headWidth: 0.96, headHeight: 1.02, jawWidth: 0.94, cheekVolume: 0.00, chinTaper: 0.13 },
+});
+export const EYE_SHAPES = Object.freeze(['round', 'oval', 'almond', 'hooded', 'sharp', 'wide', 'droopy']);
+export const BROW_SHAPES = Object.freeze(['straight', 'arched', 'thick', 'thin', 'angled', 'soft']);
+export const MOUTH_SHAPES = Object.freeze(['neutral', 'wide', 'compact', 'upturned', 'downturned', 'full_lip', 'thin_lip']);
+export const EAR_SHAPES = Object.freeze(['round', 'pointed', 'prominent', 'small']);
+export const HAIRLINE_TYPES = Object.freeze(['low', 'normal', 'high', 'receding', 'widows_peak']);
+const _KNOWN_UPPER = new Set([
+  'hoodie', 'zip_hoodie', 'tshirt', 'oversized_tee', 'polo', 'shirt_full', 'shirt_half',
+  'formal_shirt', 'casual_shirt', 'sweatshirt', 'sweater', 'cardigan', 'varsity_jacket',
+  'denim_jacket', 'leather_jacket', 'winter_coat', 'suit_coat', 'blazer', 'kurta',
+  'long_kurta', 'short_kurta', 'nehru_jacket', 'waistcoat', 'sleeveless_top', 'sleeveless_jacket',
+  'tunic', 'dress_bodice', 'saree_blouse', 'school_uniform_top', 'police_uniform', 'police_shirt',
+  'security_uniform', 'sports_jersey', 'raincoat',
+]);
+const _KNOWN_LOWER = new Set([
+  'slim_jeans', 'regular_jeans', 'loose_jeans', 'straight_trousers', 'formal_pants',
+  'chinos', 'cargo_pants', 'joggers', 'shorts', 'knee_shorts', 'school_shorts', 'wide_leg_pants',
+  'dhoti', 'pajamas', 'pajama', 'salwar', 'skirt_short', 'skirt_midi', 'skirt_long', 'skirt',
+  'pleated_skirt', 'lehenga_skirt', 'saree_drape',
+]);
+const _KNOWN_SHOES = new Set([
+  'skate_sneaker', 'sneakers', 'sports_shoes', 'running_shoes', 'formal_shoes', 'leather_shoes',
+  'school_shoes', 'sandals', 'slippers', 'boots', 'ankle_boots', 'traditional_jutti', 'heels', 'loafers',
+]);
+const _KNOWN_HAIR = new Set([
+  'none', 'bald', 'partially_bald', 'buzz', 'crew_cut', 'undercut', 'quiff',
+  'short', 'short_straight', 'straight_short', 'short_fluffy', 'medium', 'straight_medium',
+  'long', 'long_straight', 'long_layered', 'layered_hair', 'very_long', 'curly', 'curls',
+  'wavy', 'afro', 'straight', 'messy', 'spiky', 'side_part', 'parted_short', 'middle_part',
+  'slick_back', 'ponytail', 'low_ponytail', 'high_ponytail', 'bun', 'low_bun', 'top_knot',
+  'braided', 'single_braid', 'double_braid', 'bob', 'fringe', 'receding', 'elderly_grey',
+  'elderly_thin', 'pigtails', 'balding',
+]);
+const _KNOWN_ACC = new Set([
+  'glasses', 'round_glasses', 'square_glasses', 'sunglasses', 'watch', 'belt',
+  'cap', 'officer_cap', 'police_cap', 'guard_cap', 'straw_hat', 'hat', 'beanie', 'turban',
+  'bindi', 'earrings', 'necklace', 'pearls', 'scarf', 'backpack', 'bag', 'floral_crown',
+  'headset', 'whistle_lanyard', 'badge', 'tie', 'bracelets', 'ring',
+]);
 const _AGE_ALIASES = {
   baby: 'toddler', infant: 'toddler', kid: 'young_child', child: 'young_child',
   bachcha: 'young_child', bachchi: 'young_child', school_kid: 'older_child',
@@ -361,8 +429,14 @@ export function resolveCharacterProfile(cfgIn = {}) {
   return profile;
   }
 
+  const validationWarnings = [];
   const ageGroup = normalizeAgeGroup(src.ageGroup ?? src.age_group ?? (src.ageYears ?? src.age_years ? _ageGroupFromYears(src.ageYears ?? src.age_years) : 'young_adult'));
-  const bodyType = normalizeBodyType(src.bodyType ?? src.body_type ?? 'average');
+  const rawBody = src.bodyType ?? src.body_type ?? 'average';
+  const rawBodyNorm = String(rawBody).toLowerCase().trim().replace(/[\s-]+/g, '_');
+  if (rawBody && !BODY_TYPE_PROFILES[rawBodyNorm] && !_BODY_ALIASES[rawBodyNorm]) {
+    validationWarnings.push(`UNSUPPORTED_BODY_TYPE:${rawBody} -> fallback 'average'`);
+  }
+  const bodyType = normalizeBodyType(rawBody);
   const gender = normalizeGender(src.genderPresentation ?? src.gender_presentation ?? src.gender ?? 'neutral');
   const heightKey = String(src.heightProfile ?? src.height_profile ?? 'average').toLowerCase().trim();
   const hProfMul = HEIGHT_PROFILES[heightKey] ?? (typeof src.heightMul === 'number' ? src.heightMul : 1.0);
@@ -376,12 +450,13 @@ export function resolveCharacterProfile(cfgIn = {}) {
   const P = src.bodyProportions || src.body_proportions || {};
   const pv = (k, k2, d = 1.0) => Number.isFinite(Number(P[k] ?? P[k2])) ? Number(P[k] ?? P[k2]) : d;
 
-  // Independent final normalized ratios (16 dimensions!)
+  // Independent final normalized ratios (17 dimensions incl. neck_thickness!)
   const overallH = clamp(A.heightMul * (0.72 + 0.28 * B.heightMul) * hProfMul * pv('overall_height', 'overallHeight', 1.0), 0.48, 1.32);
   const legLenMul = clamp(A.legLen * B.legLen * hProfMul * pv('leg_length', 'legLength', 1.0), 0.40, 1.40);
   const torsoLenMul = clamp(A.torsoLen * B.torsoLen * (0.85 + 0.15 * hProfMul) * pv('torso_length', 'torsoLength', 1.0), 0.58, 1.28);
   const headScale = clamp(A.headScale * (0.55 + 0.45 * B.headScale) * gLerp(G.headScale) * pv('head_size', 'headSize', 1.0), 0.78, 1.52);
-  const neckLenMul = clamp(A.neckLen * B.neckLen * gLerp(G.neckLen) * pv('neck_length', 'neckLength', 1.0), 0.50, 1.45);
+  const neckLenMul = clamp(A.neckLen * B.neckLen * gLerp(G.neckLen) * pv('neck_length', 'neckLength', 1.0), 0.66, 1.45);
+  const neckThickMul = clamp(pv('neck_thickness', 'neckThickness', 1.0) * (bodyType === 'muscular' ? 1.18 : (bodyType === 'very_fat' || bodyType === 'obese' ? 1.22 : (bodyType === 'very_slim' || bodyType === 'slim' ? 0.86 : 1.0))), 0.72, 1.42);
   const shoulderW = clamp(A.shoulderW * B.shoulderW * gLerp(G.shoulderW) * pv('shoulder_width', 'shoulderWidth', 1.0), 0.72, 1.50);
   const chestW = clamp(A.chestW * B.chestW * gLerp(G.chestW) * pv('chest_width', 'chestWidth', 1.0), 0.70, 1.55);
   const chestD = clamp(A.chestD * B.chestD * gLerp(G.chestD) * pv('chest_depth', 'chestDepth', 1.0), 0.70, 1.55);
@@ -397,15 +472,10 @@ export function resolveCharacterProfile(cfgIn = {}) {
   const footSize = clamp(A.footSize * B.footSize * gLerp(G.footSize) * pv('foot_size', 'footSize', 1.0), 0.74, 1.28);
   const stoopPitch = clamp(src.stoopPitch ?? src.stoop_pitch ?? (A.stoopPitch + B.stoopPitch), -0.04, 0.22);
 
-  // v10.3 Age-Consistent Stylized Chibi/Toon Root Scale (matches actual rendered Box3 height!)
+  // v11.0 Age-Consistent Stylized Chibi/Toon Root Scale
   const AGE_SCALE_MAP = {
-    toddler: 0.62,
-    young_child: 0.74,
-    older_child: 0.82,
-    teenager: 0.88,
-    young_adult: 0.96,
-    middle_aged: 0.96,
-    elderly: 0.92,
+    toddler: 0.62, young_child: 0.74, older_child: 0.82, teenager: 0.88,
+    young_adult: 0.96, middle_aged: 0.96, elderly: 0.92,
   };
   const charRootScale = +(clamp((AGE_SCALE_MAP[ageGroup] ?? BASE_HERO_METRICS.scale) * (src.ageScaleMul ?? 1.0), 0.56, 1.06)).toFixed(4);
   const legScale = clamp(legLenMul * 0.86, 0.42, 1.24);
@@ -416,98 +486,141 @@ export function resolveCharacterProfile(cfgIn = {}) {
   const torsoH = +(BASE_HERO_METRICS.torsoH * torsoScale).toFixed(4);
   const upperArmLen = +(BASE_HERO_METRICS.upperArmLen * (0.65 * torsoScale + 0.35 * legScale)).toFixed(4);
   const foreArmLen = +(BASE_HERO_METRICS.foreArmLen * (0.60 * torsoScale + 0.40 * legScale)).toFixed(4);
-  const neckLen = +(BASE_HERO_METRICS.neckLen * neckLenMul * 0.90).toFixed(4);
+  // Guarantee a clean visible neck gap even on heavy/elderly rigs (zero snowman head-on-chest!)
+  const neckLen = +(Math.max(0.068, BASE_HERO_METRICS.neckLen * neckLenMul * 0.96)).toFixed(4);
   const hipHalfW = +(BASE_HERO_METRICS.hipHalfW * clamp(0.45 + 0.55 * hipW, 0.80, 1.40)).toFixed(4);
   const shoulderHalfW = +(BASE_HERO_METRICS.shoulderHalfW * clamp(0.32 + 0.68 * shoulderW, 0.76, 1.38)).toFixed(4);
   const hwBot = +(BASE_HERO_METRICS.hwBot * waistW).toFixed(4);
   const hwTop = +(BASE_HERO_METRICS.hwTop * chestW).toFixed(4);
   const hdBot = +(BASE_HERO_METRICS.hdBot * (0.55 * waistW + 0.45 * chestD)).toFixed(4);
   const hdTop = +(BASE_HERO_METRICS.hdTop * chestD).toFixed(4);
-  // v10.4 Clear dual-height contract (skeletal bare-skull height vs rendered total height incl. hair crown!):
-  const hairStylePre = String((typeof src.hair === 'string' ? src.hair : null) ?? (src.hair?.style) ?? src.hairStyle ?? (A.greyHair ? 'elderly_grey' : 'short')).toLowerCase();
+  // v11.0 Clear dual-height contract (skeletal bare-skull height vs rendered total height incl. hair crown!)
+  const hairIn0 = (src.hair && typeof src.hair === 'object') ? src.hair : {};
+  const hairStylePre = String((typeof src.hair === 'string' ? src.hair : null) ?? hairIn0.style ?? src.hairStyle ?? (A.greyHair ? 'elderly_grey' : 'short')).toLowerCase();
+  const hairVolume = clamp(Number(hairIn0.volume ?? src.hairVolume ?? 1.0), 0.70, 1.40);
   const HAIR_CROWN_ALLOWANCE_M = {
-    none: 0.0, bald: 0.0, receding: 0.012, balding: 0.012, elderly_grey: 0.012, buzz: 0.016,
-    short: 0.032, short_straight: 0.032, side_part: 0.044, parted_short: 0.034, middle_part: 0.032,
-    fringe: 0.022, medium: 0.036, bob: 0.036, messy: 0.042, curls: 0.038, curly: 0.038,
-    wavy: 0.038, long: 0.038, long_layered: 0.038, very_long: 0.038, straight: 0.038,
-    braided: 0.038, pigtails: 0.038, ponytail: 0.034, bun: 0.056, slick_back: 0.042,
-    short_fluffy: 0.068, undercut: 0.098, spiky: 0.118,
+    none: 0.0, bald: 0.0, partially_bald: 0.008, receding: 0.006, balding: 0.006, elderly_grey: 0.006, elderly_thin: 0.010,
+    buzz: 0.016, crew_cut: 0.024,
+    short: 0.032, short_straight: 0.032, straight_short: 0.032, side_part: 0.034, parted_short: 0.034, middle_part: 0.032,
+    fringe: 0.022, medium: 0.036, straight_medium: 0.036, bob: 0.036, messy: 0.040, curls: 0.036, curly: 0.068,
+    afro: 0.112, quiff: 0.088,
+    wavy: 0.038, long: 0.038, long_straight: 0.038, long_layered: 0.038, layered_hair: 0.038, very_long: 0.038, straight: 0.038,
+    braided: 0.036, single_braid: 0.036, double_braid: 0.036, pigtails: 0.038, ponytail: 0.032, low_ponytail: 0.032, high_ponytail: 0.056,
+    bun: 0.032, low_bun: 0.028, top_knot: 0.098, slick_back: 0.036, short_fluffy: 0.064, undercut: 0.094, spiky: 0.112,
   };
   const skeletonHeightM = +((pelvisRestY + torsoH * 0.98 + neckLen + (0.255 + 0.335 * 0.97) * headScale) * charRootScale).toFixed(3);
-  const hairCrownAllowanceM = +((HAIR_CROWN_ALLOWANCE_M[hairStylePre] ?? 0.035) * headScale * charRootScale).toFixed(3);
+  const hairCrownAllowanceM = +((HAIR_CROWN_ALLOWANCE_M[hairStylePre] ?? 0.034) * hairVolume * headScale * charRootScale).toFixed(3);
   const totalHeightM = +(skeletonHeightM + hairCrownAllowanceM).toFixed(3);
 
   const wardrobeIn = src.wardrobe || {};
-  const hairIn = (src.hair && typeof src.hair === 'object') ? src.hair : {};
-  const top = src.top ?? wardrobeIn.top ?? (src.outfit || 'tshirt');
-  const bottom = src.bottom ?? wardrobeIn.bottom ?? 'straight_trousers';
+  const hairIn = hairIn0;
+  const top = String(src.top ?? wardrobeIn.top ?? (src.outfit || 'tshirt')).toLowerCase().trim();
+  const bottom = String(src.bottom ?? wardrobeIn.bottom ?? 'straight_trousers').toLowerCase().trim();
   const fullOutfit = src.fullOutfit ?? src.full_outfit ?? wardrobeIn.fullOutfit ?? wardrobeIn.full_outfit ?? null;
-  const footwear = src.footwear ?? wardrobeIn.footwear ?? 'sneakers';
-  const hairStyle = (typeof src.hair === 'string' ? src.hair : null) ?? hairIn.style ?? src.hairStyle ?? (A.greyHair ? 'elderly_grey' : 'short');
-  const hairColor = hairIn.color ?? src.hairColor ?? src.hairLit ?? (A.greyHair ? '#c9ccd4' : '#3a261f');
-  const facialHair = A.childSafe ? 'clean_shaven' : (hairIn.facialHair ?? hairIn.facial_hair ?? src.facialHair ?? src.facial_hair ?? 'clean_shaven');
-  const accessories = Array.isArray(src.accessories) ? src.accessories.slice() : [];
+  const footwear = String(src.footwear ?? wardrobeIn.footwear ?? 'sneakers').toLowerCase().trim();
+  const hairStyle = hairStylePre;
+  const hairColor = hairIn.color ?? src.hairColor ?? src.hairLit ?? (A.greyHair ? '#cfd4de' : '#3a261f');
+  const hairLength = clamp(Number(hairIn.length ?? src.hairLength ?? 1.0), 0.65, 1.45);
+  const hairline = HAIRLINE_TYPES.includes(String(hairIn.hairline ?? src.hairline ?? '').toLowerCase())
+    ? String(hairIn.hairline ?? src.hairline).toLowerCase()
+    : (['receding', 'balding', 'partially_bald', 'elderly_grey', 'elderly_thin'].includes(hairStyle) ? 'receding' : (ageGroup === 'elderly' ? 'high' : 'normal'));
+  const facialHair = A.childSafe ? 'clean_shaven' : String(hairIn.facialHair ?? hairIn.facial_hair ?? src.facialHair ?? src.facial_hair ?? 'clean_shaven').toLowerCase().trim();
+  const accessories = Array.isArray(src.accessories) ? src.accessories.map((a) => String(a).toLowerCase().trim()).filter(Boolean) : [];
   if (src.glasses && !accessories.includes('round_glasses') && !accessories.includes('square_glasses')) accessories.push('round_glasses');
+
+  // Explicit validation warnings — ZERO silent parameter drops!
+  if (!_KNOWN_UPPER.has(top) && !fullOutfit) validationWarnings.push(`UNSUPPORTED_UPPER:${top}`);
+  if (!_KNOWN_LOWER.has(bottom) && !fullOutfit) validationWarnings.push(`UNSUPPORTED_LOWER:${bottom}`);
+  if (!_KNOWN_SHOES.has(footwear)) validationWarnings.push(`UNSUPPORTED_FOOTWEAR:${footwear}`);
+  if (!_KNOWN_HAIR.has(hairStyle)) validationWarnings.push(`UNSUPPORTED_HAIR:${hairStyle}`);
+  for (const acc of accessories) {
+    if (!_KNOWN_ACC.has(acc)) validationWarnings.push(`UNSUPPORTED_ACCESSORY:${acc}`);
+  }
   const faceStyle = src.faceStyle ?? src.face_style ?? (A.childSafe ? A.defaultFaceStyle : (gender === 'female' ? 'zoe_sparkle' : G.defaultFaceStyle));
   const ageYears = Number(src.ageYears ?? src.age_years ?? Math.round((A.ageRange[0] + A.ageRange[1]) * 0.5));
   const ageLines = src.ageLines ?? src.age_lines ?? A.ageLines;
   const charId = src.characterId ?? src.id ?? _makeCharId(src.name || `${ageGroup}_${bodyType}`, src.seed ?? 1);
 
-  // v10.1: Exact body-aware & garment-aware arm clearance envelope (prevents arm-in-belly & hidden hands inside skirts!)
+  // Sleeker body-aware arm clearance (stops penguin-wing splaying on heavy builds!)
   const upperArmR = +(BASE_HERO_METRICS.upperArmR * armThick).toFixed(4);
   const foreArmR = +(BASE_HERO_METRICS.foreArmR * foreArmThick).toFixed(4);
   const handScaleVal = +(BASE_HERO_METRICS.handScale * handSize).toFixed(4);
-  const handHalfThick = 0.052 * handScaleVal;
+  const handHalfThick = 0.044 * handScaleVal;
   const _botEff = String(fullOutfit === 'saree' ? 'saree_drape' : (fullOutfit === 'lehenga' ? 'lehenga_skirt' : bottom)).toLowerCase();
   const _topEff = String(top).toLowerCase();
-  const bellyLatW = +(hwBot + bellyAmt * 0.052 * (torsoH / 0.58) + (_topEff === 'oversized_tee' || _topEff === 'winter_coat' ? 0.022 : 0)).toFixed(4);
-  const bellyFrontZ = +(hdBot + bellyAmt * 0.165 * (torsoH / 0.58)).toFixed(4);
+  const bellyLatW = +(hwBot + bellyAmt * 0.048 * (torsoH / 0.58) + (_topEff === 'oversized_tee' || _topEff === 'winter_coat' || _topEff === 'raincoat' ? 0.020 : 0)).toFixed(4);
+  const bellyFrontZ = +(hdBot + bellyAmt * 0.160 * (torsoH / 0.58)).toFixed(4);
   let skirtFlareMul = 1.0;
   if (_botEff === 'lehenga_skirt') skirtFlareMul = 1.18;
   else if (_botEff === 'saree_drape' || _botEff === 'dhoti') skirtFlareMul = 1.08;
-  else if (_botEff.includes('skirt')) skirtFlareMul = 1.14;
-  else if (_topEff === 'long_kurta' || _topEff === 'winter_coat') skirtFlareMul = 1.06;
+  else if (_botEff.includes('skirt')) skirtFlareMul = 1.16;
+  else if (_topEff === 'long_kurta' || _topEff === 'winter_coat' || _topEff === 'raincoat') skirtFlareMul = 1.06;
   else if (_topEff === 'kurta' || _topEff === 'tunic') skirtFlareMul = 1.05;
   const skirtFlareHalfW = +(Math.max(hwBot * 0.94, hipHalfW + BASE_HERO_METRICS.thighRTop * thighThick * 0.72) * skirtFlareMul).toFixed(4);
   const widestLowerHalfW = Math.max(bellyLatW, skirtFlareHalfW, hwTop);
-  // v10.3 Fat-body-aware shoulder placement: tuck slightly deeper onto upper yoke slope for seamless torso flow!
-  const isHeavyTorso = bodyType === 'fat' || bodyType === 'very_fat' || bodyType === 'heavy' || bodyType === 'round_bodied';
-  const effectiveShoulderHalfW = +(clamp(hwTop * (isHeavyTorso ? 0.82 : 0.86) + (bodyType === 'muscular' || bodyType === 'broad_shouldered' ? 0.022 : 0.0), 0.17, hwTop * 0.96)).toFixed(4);
-  const elbowClearX = +(Math.max(0.048 * shoulderW, Math.min(0.112, (widestLowerHalfW - effectiveShoulderHalfW) * 0.54 + 0.042))).toFixed(4);
+  const isHeavyTorso = bodyType === 'fat' || bodyType === 'very_fat' || bodyType === 'obese' || bodyType === 'heavy' || bodyType === 'round_bodied';
+  const effectiveShoulderHalfW = +(clamp(hwTop * (isHeavyTorso ? 0.88 : 0.88) + (bodyType === 'muscular' || bodyType === 'broad_shouldered' || bodyType === 'athletic' ? 0.020 : 0.0), 0.17, hwTop * 1.00)).toFixed(4);
+  const elbowClearX = +(Math.max(0.042 * shoulderW, Math.min(0.145, (widestLowerHalfW - effectiveShoulderHalfW) * (isHeavyTorso ? 0.68 : 0.48) + (isHeavyTorso ? 0.056 : 0.036)))).toFixed(4);
   const armTotalLen = Math.max(0.32, upperArmLen + foreArmLen * 0.92);
-  const targetWristX = widestLowerHalfW + Math.max(foreArmR * 0.88, handHalfThick) + 0.036;
-  const neededOut = Math.max(0.018, targetWristX - (effectiveShoulderHalfW + elbowClearX));
+  const targetWristX = widestLowerHalfW + Math.max(foreArmR * 0.78, handHalfThick) + (isHeavyTorso ? 0.044 : 0.024);
+  const neededOut = Math.max(0.014, targetWristX - (effectiveShoulderHalfW + elbowClearX));
   const armClearanceX = +(Math.max(0.0, targetWristX - effectiveShoulderHalfW)).toFixed(4);
-  const minShoulderZAbs = +(clamp(Math.asin(clamp(neededOut / armTotalLen, 0.0, 0.52)), 0.06, 0.36)).toFixed(4);
-  const slopeDropY = +(isHeavyTorso ? 0.040 : (ageGroup === 'elderly' ? 0.028 : 0.016)).toFixed(4);
+  const minShoulderZAbs = +(clamp(Math.asin(clamp(neededOut / armTotalLen, 0.0, 0.56)), 0.04, isHeavyTorso ? 0.36 : 0.28)).toFixed(4);
+  const slopeDropY = +(isHeavyTorso ? 0.036 : (ageGroup === 'elderly' ? 0.026 : 0.015)).toFixed(4);
 
-  // Independent Facial Identity profile (keeps TOI v9.0 art universe while giving every character distinct silhouette!)
+  // v11.0 Complete Parametric Face Identity (distinct across same skin/age/clothes!)
   const fiIn = src.faceIdentity || src.face_identity || {};
   const _defaultFaceId = {
-    toddler:      { headWidth: 1.07, headHeight: 0.93, jawWidth: 1.06, cheekVolume: 0.16, chinTaper: -0.04, foreheadHeight: 0.04, eyeScale: 1.12, eyeSpacing: 1.04, browThickMul: 0.82, mouthYOffset: 4, noseStyle: 'button', earScale: 0.92 },
-    young_child:  { headWidth: 1.05, headHeight: 0.95, jawWidth: 1.02, cheekVolume: 0.11, chinTaper: -0.02, foreheadHeight: 0.02, eyeScale: 1.10, eyeSpacing: 1.03, browThickMul: 0.86, mouthYOffset: 2, noseStyle: 'button', earScale: 0.96 },
-    older_child:  { headWidth: 1.03, headHeight: 0.96, jawWidth: 1.00, cheekVolume: 0.08, chinTaper: 0.00, foreheadHeight: 0.01, eyeScale: 1.06, eyeSpacing: 1.02, browThickMul: 0.92, mouthYOffset: 0, noseStyle: 'petite', earScale: 0.98 },
-    teenager:     { headWidth: 0.98, headHeight: 1.01, jawWidth: 0.92, cheekVolume: 0.04, chinTaper: 0.08, foreheadHeight: 0.00, eyeScale: 1.04, eyeSpacing: 0.98, browThickMul: 0.94, mouthYOffset: 0, noseStyle: 'petite', earScale: 0.98 },
-    young_adult:  { headWidth: 1.00, headHeight: 1.00, jawWidth: 0.98, cheekVolume: 0.02, chinTaper: 0.04, foreheadHeight: 0.00, eyeScale: 1.00, eyeSpacing: 1.00, browThickMul: 1.00, mouthYOffset: 0, noseStyle: 'round', earScale: 1.00 },
-    middle_aged:  { headWidth: 1.04, headHeight: 0.98, jawWidth: 1.08, cheekVolume: 0.08, chinTaper: -0.03, foreheadHeight: 0.02, eyeScale: 0.94, eyeSpacing: 1.04, browThickMul: 1.08, mouthYOffset: 2, noseStyle: 'wide', earScale: 1.05 },
-    elderly:      { headWidth: 0.98, headHeight: 1.00, jawWidth: 1.04, cheekVolume: 0.12, chinTaper: -0.06, foreheadHeight: 0.04, eyeScale: 0.90, eyeSpacing: 1.02, browThickMul: 0.92, mouthYOffset: 4, noseStyle: 'round', earScale: 1.12 },
+    toddler:      { faceShape: 'round', headWidth: 1.07, headHeight: 0.93, jawWidth: 1.06, cheekVolume: 0.16, chinTaper: -0.04, foreheadHeight: 0.04, eyeShape: 'round', eyeScale: 1.12, eyeSpacing: 1.04, browShape: 'soft', browThickMul: 0.82, mouthShape: 'compact', mouthYOffset: 4, noseStyle: 'button', earShape: 'small', earScale: 0.92 },
+    young_child:  { faceShape: 'round', headWidth: 1.05, headHeight: 0.95, jawWidth: 1.02, cheekVolume: 0.11, chinTaper: -0.02, foreheadHeight: 0.02, eyeShape: 'wide', eyeScale: 1.10, eyeSpacing: 1.03, browShape: 'soft', browThickMul: 0.86, mouthShape: 'compact', mouthYOffset: 2, noseStyle: 'button', earShape: 'small', earScale: 0.96 },
+    older_child:  { faceShape: 'soft', headWidth: 1.03, headHeight: 0.96, jawWidth: 1.00, cheekVolume: 0.08, chinTaper: 0.00, foreheadHeight: 0.01, eyeShape: 'round', eyeScale: 1.06, eyeSpacing: 1.02, browShape: 'straight', browThickMul: 0.92, mouthShape: 'neutral', mouthYOffset: 0, noseStyle: 'petite', earShape: 'round', earScale: 0.98 },
+    teenager:     { faceShape: 'oval', headWidth: 0.98, headHeight: 1.01, jawWidth: 0.92, cheekVolume: 0.04, chinTaper: 0.08, foreheadHeight: 0.00, eyeShape: 'oval', eyeScale: 1.04, eyeSpacing: 0.98, browShape: 'straight', browThickMul: 0.94, mouthShape: 'neutral', mouthYOffset: 0, noseStyle: 'petite', earShape: 'round', earScale: 0.98 },
+    young_adult:  { faceShape: gender === 'female' ? 'oval' : 'soft', headWidth: 1.00, headHeight: 1.00, jawWidth: 0.98, cheekVolume: 0.02, chinTaper: 0.04, foreheadHeight: 0.00, eyeShape: gender === 'female' ? 'almond' : 'oval', eyeScale: 1.00, eyeSpacing: 1.00, browShape: gender === 'female' ? 'arched' : 'straight', browThickMul: 1.00, mouthShape: 'neutral', mouthYOffset: 0, noseStyle: 'round', earShape: 'round', earScale: 1.00 },
+    middle_aged:  { faceShape: isHeavyTorso ? 'broad' : 'square', headWidth: 1.04, headHeight: 0.98, jawWidth: 1.08, cheekVolume: 0.08, chinTaper: -0.03, foreheadHeight: 0.02, eyeShape: gender === 'female' ? 'almond' : 'hooded', eyeScale: 0.94, eyeSpacing: 1.04, browShape: 'thick', browThickMul: 1.08, mouthShape: 'wide', mouthYOffset: 2, noseStyle: 'wide', earShape: 'round', earScale: 1.05 },
+    elderly:      { faceShape: 'soft', headWidth: 0.98, headHeight: 1.00, jawWidth: 1.04, cheekVolume: 0.12, chinTaper: -0.06, foreheadHeight: 0.04, eyeShape: 'droopy', eyeScale: 0.90, eyeSpacing: 1.02, browShape: 'soft', browThickMul: 0.92, mouthShape: 'compact', mouthYOffset: 4, noseStyle: 'round', earShape: 'prominent', earScale: 1.12 },
   }[ageGroup] || {};
+  const faceShapeKey = String(fiIn.faceShape ?? src.faceShape ?? _defaultFaceId.faceShape ?? 'oval').toLowerCase();
+  const FS = FACE_SHAPES[faceShapeKey] || FACE_SHAPES.oval;
+  const eyeShape = EYE_SHAPES.includes(String(fiIn.eyeShape ?? src.eyeShape ?? '').toLowerCase())
+    ? String(fiIn.eyeShape ?? src.eyeShape).toLowerCase()
+    : (_defaultFaceId.eyeShape || 'oval');
+  const browShape = BROW_SHAPES.includes(String(fiIn.browShape ?? src.browShape ?? '').toLowerCase())
+    ? String(fiIn.browShape ?? src.browShape).toLowerCase()
+    : (_defaultFaceId.browShape || 'straight');
+  const mouthShape = MOUTH_SHAPES.includes(String(fiIn.mouthShape ?? src.mouthShape ?? '').toLowerCase())
+    ? String(fiIn.mouthShape ?? src.mouthShape).toLowerCase()
+    : (_defaultFaceId.mouthShape || 'neutral');
+  const earShape = EAR_SHAPES.includes(String(fiIn.earShape ?? src.earShape ?? '').toLowerCase())
+    ? String(fiIn.earShape ?? src.earShape).toLowerCase()
+    : (_defaultFaceId.earShape || 'round');
+  const distinctiveFeatures = Array.isArray(fiIn.distinctiveFeatures ?? src.distinctiveFeatures)
+    ? (fiIn.distinctiveFeatures ?? src.distinctiveFeatures).map((x) => String(x).toLowerCase().trim()).filter(Boolean)
+    : [];
+
   const faceIdentity = {
-    headWidth: clamp(Number(fiIn.headWidth ?? _defaultFaceId.headWidth ?? 1.0), 0.88, 1.16),
-    headHeight: clamp(Number(fiIn.headHeight ?? _defaultFaceId.headHeight ?? 1.0), 0.88, 1.16),
-    jawWidth: clamp(Number(fiIn.jawWidth ?? (bodyType === 'fat' || bodyType === 'very_fat' || bodyType === 'heavy' ? 1.12 : (bodyType === 'slim' || bodyType === 'tall_lean' ? 0.90 : _defaultFaceId.jawWidth ?? 1.0))), 0.84, 1.18),
-    cheekVolume: clamp(Number(fiIn.cheekVolume ?? (bodyType === 'fat' || bodyType === 'very_fat' || bodyType === 'heavy' || bodyType === 'round_bodied' ? 0.14 : _defaultFaceId.cheekVolume ?? 0.02)), 0.0, 0.22),
+    faceShape: FACE_SHAPES[faceShapeKey] ? faceShapeKey : 'oval',
+    headWidth: clamp(Number(fiIn.headWidth ?? FS.headWidth ?? _defaultFaceId.headWidth ?? 1.0), 0.88, 1.16),
+    headHeight: clamp(Number(fiIn.headHeight ?? FS.headHeight ?? _defaultFaceId.headHeight ?? 1.0), 0.88, 1.16),
+    jawWidth: clamp(Number(fiIn.jawWidth ?? (isHeavyTorso ? Math.max(FS.jawWidth, 1.10) : (bodyType === 'slim' || bodyType === 'tall_lean' ? Math.min(FS.jawWidth, 0.91) : FS.jawWidth ?? 1.0))), 0.84, 1.18),
+    cheekVolume: clamp(Number(fiIn.cheekVolume ?? (isHeavyTorso ? Math.max(FS.cheekVolume, 0.14) : FS.cheekVolume ?? 0.02)), 0.0, 0.22),
     foreheadHeight: clamp(Number(fiIn.foreheadHeight ?? _defaultFaceId.foreheadHeight ?? 0.0), -0.05, 0.08),
-    chinTaper: clamp(Number(fiIn.chinTaper ?? (bodyType === 'muscular' ? 0.09 : _defaultFaceId.chinTaper ?? 0.0)), -0.10, 0.16),
-    earScale: clamp(Number(fiIn.earScale ?? _defaultFaceId.earScale ?? 1.0), 0.80, 1.25),
+    chinTaper: clamp(Number(fiIn.chinTaper ?? (bodyType === 'muscular' ? 0.09 : FS.chinTaper ?? 0.0)), -0.10, 0.16),
+    earShape,
+    earScale: clamp(Number(fiIn.earScale ?? _defaultFaceId.earScale ?? 1.0), 0.78, 1.28),
+    eyeShape,
     eyeScale: clamp(Number(fiIn.eyeScale ?? _defaultFaceId.eyeScale ?? 1.0), 0.78, 1.22),
     eyeSpacing: clamp(Number(fiIn.eyeSpacing ?? _defaultFaceId.eyeSpacing ?? 1.0), 0.86, 1.14),
-    browThickMul: clamp(Number(fiIn.browThickMul ?? _defaultFaceId.browThickMul ?? 1.0), 0.72, 1.30),
+    browShape,
+    browAngle: clamp(Number(fiIn.browAngle ?? 0.0), -0.45, 0.45),
+    browThickMul: clamp(Number(fiIn.browThickMul ?? _defaultFaceId.browThickMul ?? 1.0), 0.72, 1.32),
     browGapMul: clamp(Number(fiIn.browGapMul ?? (ageGroup === 'elderly' ? 1.12 : 1.0)), 0.80, 1.35),
+    mouthShape,
+    lipDetail: Boolean(fiIn.lipDetail ?? (gender === 'female' && !A.childSafe)),
     mouthYOffset: clamp(Number(fiIn.mouthYOffset ?? _defaultFaceId.mouthYOffset ?? 0), -10, 12),
     noseStyle: String(fiIn.noseStyle ?? _defaultFaceId.noseStyle ?? 'none'),
     skinTone: src.skinTone ?? src.headLit ?? (ageGroup === 'elderly' ? '#f6efe9' : '#faf8fc'),
     elderlyDetail: Boolean(fiIn.elderlyDetail ?? ageGroup === 'elderly'),
+    distinctiveFeatures,
   };
 
   const fabricsIn = src.fabrics || {};
@@ -551,9 +664,12 @@ export function resolveCharacterProfile(cfgIn = {}) {
     genderPresentation: gender,
     bodyType,
     heightProfile: heightKey,
+    profession: src.profession || src.role || null,
+    postureStyle: src.postureStyle || (ageGroup === 'elderly' ? 'stooped' : (bodyType === 'muscular' || bodyType === 'athletic' ? 'confident' : (bodyType === 'short_stocky' ? 'grounded' : 'neutral'))),
+    validationWarnings,
     faceStyle,
     faceIdentity,
-    hair: { style: hairStyle, color: hairColor, facialHair },
+    hair: { style: hairStyle, color: hairColor, length: hairLength, volume: hairVolume, hairline, facialHair },
     wardrobe: { top, bottom, fullOutfit, footwear },
     fabrics,
     colors: {
@@ -582,6 +698,7 @@ export function resolveCharacterProfile(cfgIn = {}) {
       headR: BASE_HERO_METRICS.headR,
       headScale: +headScale.toFixed(4),
       neckLen,
+      neckThick: +neckThickMul.toFixed(3),
       torsoH,
       shoulderHalfW: effectiveShoulderHalfW,
       clavicleSpan: +(effectiveShoulderHalfW * 0.40).toFixed(4),
@@ -629,6 +746,7 @@ export function resolveCharacterProfile(cfgIn = {}) {
       overall_height: +overallH.toFixed(3),
       head_size: +headScale.toFixed(3),
       neck_length: +neckLenMul.toFixed(3),
+      neck_thickness: +neckThickMul.toFixed(3),
       shoulder_width: +shoulderW.toFixed(3),
       chest_width: +chestW.toFixed(3),
       chest_depth: +chestD.toFixed(3),
@@ -644,8 +762,27 @@ export function resolveCharacterProfile(cfgIn = {}) {
       foot_size: +footSize.toFixed(3),
     },
   };
+  profile.styleCheck = validateArtStyleCompatibility(profile);
   profile.signature = computeCharacterSignature(profile);
   return profile;
+}
+
+/**
+ * Validate whether a character profile stays cleanly inside the Purple Hero v2 stylized art universe!
+ */
+export function validateArtStyleCompatibility(profile) {
+  const issues = [];
+  const warnings = [];
+  if (!profile || !profile.metrics) return { ok: false, issues: ['MISSING_METRICS'], warnings };
+  const m = profile.metrics;
+  const fi = profile.faceIdentity || {};
+  if (m.headScale < 0.72 || m.headScale > 1.56) issues.push(`HEAD_RATIO_OUT_OF_UNIVERSE(${m.headScale})`);
+  if (!['lucas_chill', 'zoe_sparkle', 'sacha_rival'].includes(profile.faceStyle)) warnings.push(`NON_STANDARD_FACE_STYLE(${profile.faceStyle})`);
+  if ((fi.eyeScale ?? 1.0) < 0.72 || (fi.eyeScale ?? 1.0) > 1.28) warnings.push(`EYE_SCALE_EXTREME(${fi.eyeScale})`);
+  if (Array.isArray(profile.validationWarnings) && profile.validationWarnings.length) {
+    warnings.push(...profile.validationWarnings);
+  }
+  return { ok: issues.length === 0, styleUniverse: 'purple_hero_v2_toi_v9', issues, warnings };
 }
 
 function _ageGroupFromYears(y) {
@@ -685,6 +822,9 @@ export function computeCharacterSignature(specIn = {}) {
     `sh=${_bucket(pr.shoulder_width ?? 1.0, 0.12)}`,
     `ws=${_bucket(pr.waist_width ?? 1.0, 0.14)}`,
     `hp=${_bucket(pr.hip_width ?? 1.0, 0.12)}`,
+    `fs=${p.faceIdentity?.faceShape || 'oval'}`,
+    `es=${p.faceIdentity?.eyeShape || 'oval'}`,
+    `bs=${p.faceIdentity?.browShape || 'straight'}`,
     `hair=${String(h.style || 'none').toLowerCase()}`,
     `fh=${String(h.facialHair || 'clean_shaven').toLowerCase()}`,
     `face=${String(p.faceStyle || 'lucas_chill').toLowerCase()}`,
@@ -752,18 +892,22 @@ export function resolveStoryCharacterSpec(desc = '', opts = {}) {
   if (/\b(toddler|baby|infant|shishu|chhota baby)\b/.test(s)) ageGroup = 'toddler';
   else if (/\b(young child|bachchi|bachcha|kid|child|school ?boy|school ?girl|student kid)\b/.test(s)) ageGroup = 'young_child';
   else if (/\b(older child|tween|10 year|11 year|12 year)\b/.test(s)) ageGroup = 'older_child';
-  else if (/\b(teen|teenager|kishor|college boy|college girl)\b/.test(s)) ageGroup = 'teenager';
-  else if (/\b(elderly|old|senior|grandma|grandpa|granny|dada|dadi|nana|nani|buddha|buddhi|buzurg)\b/.test(s)) ageGroup = 'elderly';
-  else if (/\b(middle[- ]aged|uncle|aunty|dukandaar|shopkeeper|father|pita|mother|maa|teacher|boss|officer|doctor|mayor)\b/.test(s)) ageGroup = 'middle_aged';
+  else if (/\b(teen|teenager|kishor|high school|14 year|15 year|16 year|17 year)\b/.test(s)) ageGroup = 'teenager';
+  else if (/\b(college girl|college boy|college student|university)\b/.test(s)) ageGroup = 'young_adult';
+  else if (/\b(elderly|old|senior|grandma|grandpa|granny|dada|dadi|nana|nani|buddha|buddhi|buzurg|6[0-9]|7[0-9]|8[0-9])\b/.test(s)) ageGroup = 'elderly';
+  else if (/\b(middle[- ]aged|uncle|aunty|dukandaar|shopkeeper|father|pita|mother|maa|teacher|boss|officer|inspector|police|doctor|mayor|neighbor|neighbour|secretary|businessman|homemaker|housewife|guard|watchman|kaka)\b/.test(s)) ageGroup = 'middle_aged';
 
   let gender = 'neutral';
-  if (/\b(woman|lady|female|girl|bachchi|mahila|aurat|dadi|nani|aunty|mother|maa|mom|granny|bride|sister|behen)\b/.test(s)) gender = 'female';
-  else if (/\b(man|male|boy|ladka|aadmi|dada|nana|uncle|father|pita|dukandaar|shopkeeper|general|monk|soldier|fisherman)\b/.test(s)) gender = 'male';
+  if (/\b(woman|lady|female|girl|bachchi|mahila|aurat|dadi|nani|aunty|mother|maa|mom|granny|bride|sister|behen|homemaker|housewife|wife)\b/.test(s)) gender = 'female';
+  else if (/\b(man|male|boy|ladka|aadmi|dada|nana|uncle|father|pita|dukandaar|shopkeeper|general|monk|soldier|fisherman|guard|watchman|kaka|businessman|husband)\b/.test(s)) gender = 'male';
 
   let bodyType = 'average';
-  if (/\b(obese|fat|mota|moti|very heavy|gol matol)\b/.test(s)) bodyType = 'heavy';
+  if (/\b(very fat|very heavy|obese)\b/.test(s)) bodyType = 'obese';
+  else if (/\b(fat|mota|moti|gol matol)\b/.test(s)) bodyType = 'fat';
+  else if (/\b(heavy)\b/.test(s)) bodyType = 'heavy';
   else if (/\b(slightly heavy|chubby|plump|healthy)\b/.test(s)) bodyType = 'slightly_heavy';
-  else if (/\b(muscular|bodybuilder|gym|strong|pehlwan|athletic)\b/.test(s)) bodyType = 'muscular';
+  else if (/\b(muscular|bodybuilder|gym|strong|pehlwan)\b/.test(s)) bodyType = 'muscular';
+  else if (/\b(athletic|fit|runner|sprinter|sporty)\b/.test(s)) bodyType = 'athletic';
   else if (/\b(stocky|short.*heavy|heavy.*short)\b/.test(s)) bodyType = 'short_stocky';
   else if (/\b(tall.*slim|lanky|lamba.*patla)\b/.test(s)) bodyType = 'tall_lean';
   else if (/\b(very slim|skinny|sukha)\b/.test(s)) bodyType = 'very_slim';
@@ -774,36 +918,105 @@ export function resolveStoryCharacterSpec(desc = '', opts = {}) {
 
   const heightProfile = /\b(tall|lamba|lambi)\b/.test(s) ? 'tall' : (/\b(short|chhota|chhoti|naata)\b/.test(s) ? 'short' : 'average');
 
-  // Role-aware non-hoodie-clone wardrobe defaults!
+  // Universal profession / role / explicit garment defaults (zero generic hoodie clones!)
   let top = 'tshirt', bottom = 'regular_jeans', fullOutfit = null, footwear = 'sneakers', hair = 'short', facialHair = 'clean_shaven';
+  let profession = null, postureStyle = null, skinTone = null;
+  let faceShape = null, eyeShape = null, browShape = null, mouthShape = null, earShape = null;
+  const distinctiveFeatures = [];
   const accessories = [];
-  if (/\b(dukandaar|shopkeeper|merchant|halwai)\b/.test(s)) {
-    top = 'shirt_half'; bottom = 'loose_trousers'; footwear = 'sandals'; hair = 'messy'; facialHair = 'moustache'; accessories.push('watch');
-  } else if (/\b(school|student|uniform)\b/.test(s)) {
-    top = 'shirt_half'; bottom = 'knee_shorts'; footwear = 'formal_shoes'; hair = gender === 'female' ? 'pigtails' : 'side_part'; accessories.push('backpack');
+  if (/\b(police|cop|inspector|constable)\b/.test(s)) {
+    profession = 'police_officer'; postureStyle = 'authoritative';
+    top = 'police_uniform'; bottom = 'formal_pants'; footwear = 'boots';
+    hair = gender === 'female' ? 'bun' : 'crew_cut';
+    facialHair = gender === 'male' ? 'moustache' : 'clean_shaven';
+    accessories.push('police_cap', 'belt', 'watch', 'badge');
+    if (gender === 'female') accessories.push('earrings', 'headset');
+    faceShape = 'square'; browShape = 'angled'; eyeShape = 'sharp';
+  } else if (/\b(security|guard|watchman|chowkidar)\b/.test(s)) {
+    profession = 'security_guard'; postureStyle = 'grounded';
+    top = 'security_uniform'; bottom = 'formal_pants'; footwear = 'leather_shoes';
+    hair = 'elderly_grey'; facialHair = 'moustache';
+    accessories.push('guard_cap', 'belt', 'watch', 'whistle_lanyard');
+    faceShape = 'broad'; browShape = 'thick'; eyeShape = 'hooded';
+  } else if (/\b(delivery|mechanic|worker|courier|handyman|plumber|electrician)\b/.test(s)) {
+    profession = 'delivery_worker'; postureStyle = 'grounded';
+    top = 'zip_hoodie'; bottom = 'cargo_pants'; footwear = 'boots';
+    hair = 'buzz'; facialHair = 'short_beard';
+    accessories.push('beanie', 'belt');
+    faceShape = 'square'; browShape = 'thick';
+  } else if (/\b(businessman|executive|secretary|manager|corporate|boss|broker)\b/.test(s)) {
+    profession = 'businessman'; postureStyle = 'confident';
+    top = 'nehru_jacket'; bottom = 'chinos'; footwear = 'loafers';
+    hair = 'side_part'; facialHair = 'stubble';
+    accessories.push('round_glasses', 'watch', 'belt');
+    faceShape = 'broad'; browShape = 'thick'; mouthShape = 'wide';
+  } else if (/\b(neighbor|neighbour|padosi|resident)\b/.test(s)) {
+    profession = 'neighbor'; postureStyle = 'relaxed';
+    top = 'short_kurta'; bottom = 'pajamas'; footwear = 'slippers';
+    hair = 'receding'; facialHair = 'handlebar_moustache';
+    faceShape = 'round'; eyeShape = 'hooded'; earShape = 'prominent';
+  } else if (/\b(dukandaar|shopkeeper|merchant|halwai)\b/.test(s)) {
+    profession = 'shopkeeper'; postureStyle = 'relaxed';
+    top = 'shirt_half'; bottom = 'straight_trousers'; footwear = 'sandals'; hair = 'messy'; facialHair = 'moustache'; accessories.push('watch', 'belt');
+    faceShape = 'broad';
+  } else if (/\b(school|student|uniform)\b/.test(s) && ageGroup !== 'young_adult') {
+    profession = 'student';
+    top = 'school_uniform_top'; bottom = gender === 'female' ? 'pleated_skirt' : 'school_shorts'; footwear = 'school_shoes';
+    hair = gender === 'female' ? 'double_braid' : 'side_part'; accessories.push('backpack');
+  } else if (/\b(college girl|college boy|college student)\b/.test(s)) {
+    profession = 'college_student';
+    top = gender === 'female' ? 'hoodie' : 'varsity_jacket';
+    bottom = gender === 'female' ? 'regular_jeans' : 'joggers';
+    footwear = gender === 'female' ? 'sneakers' : 'running_shoes';
+    hair = gender === 'female' ? 'ponytail' : 'curly';
+    if (gender === 'female') accessories.push('square_glasses');
+    faceShape = 'oval'; eyeShape = gender === 'female' ? 'almond' : 'round';
   } else if (/\b(saree|sari)\b/.test(s)) {
-    fullOutfit = 'saree'; top = 'dress_bodice'; bottom = 'saree_drape'; footwear = 'slippers'; hair = 'bun'; accessories.push('bindi', 'earrings');
-  } else if (/\b(kurta|traditional|indian)\b/.test(s)) {
-    top = 'kurta'; bottom = gender === 'female' ? 'salwar' : 'pajamas'; footwear = 'traditional_jutti'; hair = gender === 'female' ? 'braided' : 'side_part';
+    fullOutfit = 'saree'; top = 'saree_blouse'; bottom = 'saree_drape'; footwear = 'slippers'; hair = 'bun'; accessories.push('bindi', 'earrings', 'necklace');
+  } else if (/\b(kurta|traditional|indian|homemaker|housewife)\b/.test(s)) {
+    top = 'kurta'; bottom = gender === 'female' ? 'salwar' : 'pajamas'; footwear = 'traditional_jutti';
+    hair = gender === 'female' ? 'braided' : 'side_part';
+    if (gender === 'female') accessories.push('bindi', 'earrings', 'necklace');
   } else if (/\b(doctor|scientist|lab)\b/.test(s)) {
+    profession = 'doctor';
     top = 'winter_coat'; bottom = 'formal_pants'; footwear = 'leather_shoes'; hair = 'bob'; accessories.push('square_glasses');
-  } else if (/\b(police|general|officer|army|soldier)\b/.test(s)) {
-    top = 'formal_shirt'; bottom = 'cargo_pants'; footwear = 'boots'; hair = 'slick_back'; facialHair = 'moustache'; accessories.push('officer_cap', 'belt');
+    faceShape = 'long'; eyeShape = 'almond';
+  } else if (/\b(chef|cook)\b/.test(s)) {
+    profession = 'chef';
+    top = 'shirt_full'; bottom = 'straight_trousers'; footwear = 'loafers'; hair = 'crew_cut'; facialHair = 'handlebar_moustache';
+  } else if (/\b(farmer|kisan)\b/.test(s)) {
+    profession = 'farmer';
+    top = 'shirt_half'; bottom = 'dhoti'; footwear = 'sandals'; hair = 'receding'; facialHair = 'walrus_moustache'; accessories.push('turban');
+  } else if (/\b(driver|pilot)\b/.test(s)) {
+    profession = 'driver';
+    top = 'formal_shirt'; bottom = 'formal_pants'; footwear = 'leather_shoes'; hair = 'crew_cut'; accessories.push('cap', 'watch');
+  } else if (/\b(general|army|soldier)\b/.test(s)) {
+    profession = 'soldier';
+    top = 'formal_shirt'; bottom = 'cargo_pants'; footwear = 'boots'; hair = 'crew_cut'; facialHair = 'moustache'; accessories.push('officer_cap', 'belt');
   } else if (ageGroup === 'elderly') {
-    hair = gender === 'female' ? 'bun' : 'receding';
+    hair = gender === 'female' ? 'curls' : 'receding';
     top = gender === 'female' ? 'cardigan' : 'kurta';
     bottom = gender === 'female' ? 'skirt_long' : 'pajamas';
     footwear = gender === 'female' ? 'loafers' : 'traditional_jutti';
-    facialHair = gender === 'male' ? 'moustache' : 'clean_shaven';
+    facialHair = gender === 'male' ? 'walrus_moustache' : 'clean_shaven';
     accessories.push('round_glasses');
     if (gender === 'female') accessories.push('pearls');
   } else if (gender === 'female') {
     top = 'tunic'; bottom = 'pleated_skirt'; footwear = 'sandals'; hair = 'ponytail'; accessories.push('earrings');
-  } else if (bodyType === 'muscular') {
-    top = 'sleeveless_top'; bottom = 'cargo_pants'; footwear = 'ankle_boots'; hair = 'spiky';
+  } else if (bodyType === 'muscular' || bodyType === 'athletic') {
+    top = 'sports_jersey'; bottom = 'joggers'; footwear = 'sports_shoes'; hair = 'quiff';
   } else if (ageGroup === 'teenager') {
-    top = 'denim_jacket'; bottom = 'joggers'; footwear = 'running_shoes'; hair = 'messy'; accessories.push('backpack');
+    top = 'varsity_jacket'; bottom = 'joggers'; footwear = 'running_shoes'; hair = 'curly'; accessories.push('backpack');
   }
+
+  // Explicit garment keyword overrides inside natural prompts!
+  if (/\bnehru jacket\b/.test(s)) top = 'nehru_jacket';
+  else if (/\bwaistcoat\b/.test(s)) top = 'waistcoat';
+  else if (/\bvarsity jacket\b/.test(s)) top = 'varsity_jacket';
+  else if (/\bzip hoodie\b/.test(s)) top = 'zip_hoodie';
+  else if (/\bhoodie\b/.test(s)) top = 'hoodie';
+  else if (/\braincoat\b/.test(s)) top = 'raincoat';
+  else if (/\bsports jersey\b/.test(s)) top = 'sports_jersey';
 
   return resolveCharacterProfile({
     id,
@@ -812,6 +1025,15 @@ export function resolveStoryCharacterSpec(desc = '', opts = {}) {
     genderPresentation: gender,
     bodyType,
     heightProfile,
+    profession,
+    postureStyle,
+    skinTone,
+    faceShape,
+    eyeShape,
+    browShape,
+    mouthShape,
+    earShape,
+    distinctiveFeatures,
     hair: { style: hair, color: ageGroup === 'elderly' ? '#cfd3db' : '#3a261f', facialHair },
     wardrobe: { top, bottom, fullOutfit, footwear },
     accessories,

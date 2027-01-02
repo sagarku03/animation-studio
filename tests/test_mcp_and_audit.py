@@ -3735,7 +3735,7 @@ console.log('V900_FULL_TOI_REBUILD_OK mouths=' + MOUTH_LIST.length + ' uniqueSig
         assert cast_hi["ok"] is True and cast_hi["used_default_hero"] is False and cast_hi["uniqueness"]["ok"] is True, f"Hindi/Hinglish cast failed: {cast_hi}"
         assert cast_hi["uniqueness"]["unique_signatures"] == len(cast_hi["cast"]) >= 3, f"Expected >=3 unique cast members: {cast_hi}"
         assert any(c["ageGroup"] in ("toddler", "young_child", "older_child") and c["childSafe"] is True for c in cast_hi["cast"]), f"Child safety/age missing: {cast_hi}"
-        assert any(c["bodyType"] in ("heavy", "slightly_heavy", "round_bodied") for c in cast_hi["cast"]), f"Heavy shopkeeper bodyType missing: {cast_hi}"
+        assert any(c["bodyType"] in ("fat", "obese", "heavy", "slightly_heavy", "round_bodied") for c in cast_hi["cast"]), f"Heavy shopkeeper bodyType missing: {cast_hi}"
         assert any(c["ageGroup"] == "elderly" for c in cast_hi["cast"]), f"Elderly dadaji missing: {cast_hi}"
 
         # Color-only clone check via studio_plan_film_storyboard [RULE-024]
@@ -3752,24 +3752,27 @@ import fs from 'node:fs';
 import * as THREE from './vendor/three.module.js';
 import {
   BODY_TYPE_NAMES, AGE_GROUP_NAMES, GENDER_NAMES, HEIGHT_PROFILES,
-  resolveCharacterProfile, computeCharacterSignature, compareCharacterSimilarity,
+  resolveCharacterProfile, resolveStoryCharacterSpec, computeCharacterSignature, compareCharacterSimilarity,
+  validateArtStyleCompatibility,
 } from './vendor/char3d_profiles.js';
 import {
   UPPER_GARMENT_IDS, LOWER_GARMENT_IDS, FOOTWEAR_IDS, HAIRSTYLE_IDS, FACIAL_HAIR_IDS, FABRIC_TYPES,
+  getSleeveSpec, buildLowerGarment, buildHairstyle,
 } from './vendor/char3d_wardrobe.js';
 import { createToon3DCharacter, auditCharacterGeometry } from './vendor/char3d_rig.js';
 import { ARCHETYPE_PRESETS, SHOWCASE_10_IDS, createArchetypeCharacter } from './vendor/char3d_archetypes.js';
 import { applyCharacterMotion, evaluateGait } from './vendor/char3d_anim.js';
+import { createToiFaceController, upgradeActorFace } from './vendor/face_pack_v2.js';
 
-// 1. Exact catalog counts
-assert.equal(BODY_TYPE_NAMES.length, 13);
+// 1. Exact v11.0 catalog counts
+assert.equal(BODY_TYPE_NAMES.length, 15);
 assert.equal(AGE_GROUP_NAMES.length, 7);
 assert.equal(GENDER_NAMES.length, 3);
 assert.equal(Object.keys(HEIGHT_PROFILES).length, 5);
-assert.equal(UPPER_GARMENT_IDS.length, 27);
-assert.equal(LOWER_GARMENT_IDS.length, 20);
-assert.equal(FOOTWEAR_IDS.length, 12);
-assert.equal(HAIRSTYLE_IDS.length, 30);
+assert.equal(UPPER_GARMENT_IDS.length, 34);
+assert.equal(LOWER_GARMENT_IDS.length, 23);
+assert.equal(FOOTWEAR_IDS.length, 14);
+assert.equal(HAIRSTYLE_IDS.length, 45);
 assert.equal(FACIAL_HAIR_IDS.length, 8);
 assert.equal(FABRIC_TYPES.length, 9);
 
@@ -3831,7 +3834,88 @@ assert.ok(Array.isArray(pony.hairTailBones) && pony.hairTailBones.length >= 1, '
 const npcSrc = fs.readFileSync('./characters/hero_npc.js', 'utf8');
 assert.ok(npcSrc.includes('faceStyle') && npcSrc.includes('getSharedFaceTex(THREE, expr, skin, inkHex, faceStyle)'), 'hero_npc.js must forward faceStyle to getSharedFaceTex');
 
-console.log('V1000_CHARACTER_DIVERSITY_OK bodies=' + BODY_TYPE_NAMES.length + ' ages=' + AGE_GROUP_NAMES.length + ' tops=' + UPPER_GARMENT_IDS.length + ' bottoms=' + LOWER_GARMENT_IDS.length + ' shoes=' + FOOTWEAR_IDS.length + ' hairs=' + HAIRSTYLE_IDS.length + ' facialHair=' + FACIAL_HAIR_IDS.length + ' showcaseUnique=' + sigs.size + '/10 digits=4');
+// 6. v11.0 Universal Character Generation Regression Tests
+assert.equal(getSleeveSpec('nehru_jacket').kind, 'long_inner');
+assert.equal(getSleeveSpec('waistcoat').kind, 'long_inner');
+assert.equal(getSleeveSpec('varsity_jacket').kind, 'raglan');
+assert.equal(getSleeveSpec('police_uniform').kind, 'short');
+assert.equal(getSleeveSpec('security_uniform').kind, 'short');
+const salInfo = buildLowerGarment({
+  bottomId: 'salwar', pelvis: new THREE.Group(), m: hero.metrics, inkColor: '#1a0e2e',
+  mats: { bottom: new THREE.MeshBasicMaterial(), accent: new THREE.MeshBasicMaterial() },
+  addInk: (p, g, m) => p.add(new THREE.Mesh(g, m)),
+});
+assert.equal(salInfo.isSalwar, true, 'salwar must set isSalwar=true for draped LatheGeometry');
+
+// curly vs curls strictly split (no granny bun on youthful curly!) & bald has zero hair mesh & braided has non-sphere chevron!
+const hCurly = new THREE.Group();
+buildHairstyle({ headCenter: hCurly, style: 'curly', matHair: new THREE.MeshBasicMaterial(), inkColor: '#1a0e2e', addInk: (p, g, m) => p.add(new THREE.Mesh(g, m)) });
+const hCurls = new THREE.Group();
+buildHairstyle({ headCenter: hCurls, style: 'curls', matHair: new THREE.MeshBasicMaterial(), inkColor: '#1a0e2e', addInk: (p, g, m) => p.add(new THREE.Mesh(g, m)) });
+assert.notEqual(hCurly.children[0].children.length, hCurls.children[0].children.length, 'curly must differ geometrically from elder curls!');
+const hBald = createToon3DCharacter({ hair: { style: 'bald' }, wardrobe: { top: 'tshirt', bottom: 'regular_jeans' } });
+assert.equal(hBald.headCenter.children.find(c => String(c.name || '').startsWith('hair_')), undefined, 'bald must produce zero hair mesh');
+const hBraid = new THREE.Group();
+buildHairstyle({ headCenter: hBraid, style: 'braided', matHair: new THREE.MeshBasicMaterial(), inkColor: '#1a0e2e', addInk: (p, g, m) => p.add(new THREE.Mesh(g, m)) });
+const braidMeshes = []; hBraid.traverse(o => { if (o.isMesh) braidMeshes.push(o.geometry.type); });
+assert.ok(braidMeshes.includes('BufferGeometry'), 'braided plait must use woven BufferGeometry chevron locks!');
+
+// Unsupported feature warnings (zero silent drops!)
+const badSpec = resolveCharacterProfile({ wardrobe: { top: 'space_armor_9000', bottom: 'moon_kilt', footwear: 'jet_skates' }, hair: { style: 'plasma_mohawk' }, accessories: ['laser_monocle'] });
+assert.ok(badSpec.validationWarnings.some(w => w.includes('UNSUPPORTED_UPPER:space_armor_9000')));
+assert.ok(badSpec.validationWarnings.some(w => w.includes('UNSUPPORTED_LOWER:moon_kilt')));
+assert.ok(badSpec.validationWarnings.some(w => w.includes('UNSUPPORTED_FOOTWEAR:jet_skates')));
+assert.ok(badSpec.validationWarnings.some(w => w.includes('UNSUPPORTED_HAIR:plasma_mohawk')));
+assert.ok(badSpec.validationWarnings.some(w => w.includes('UNSUPPORTED_ACCESSORY:laser_monocle')));
+
+// headPivot.scale preserved during animation on toddler/teen/elderly!
+const kid = createArchetypeCharacter('young_child');
+const expectedKidHead = kid.metrics.headScale;
+applyCharacterMotion(kid, evaluateGait(0.35, { speed: 0.7 }));
+assert.ok(Math.abs(kid.headPivot.scale.x - expectedKidHead) < 1e-4, `headScale overwritten during anim: got ${kid.headPivot.scale.x} expected ${expectedKidHead}`);
+
+// face_pack_v2 preserves faceIdentity across setFaceStyle() & upgradeActorFace()
+const fc = createToiFaceController(THREE, { faceStyle: 'lucas_chill', faceIdentity: { eyeShape: 'almond', browShape: 'angled', mouthShape: 'wide', lipDetail: true } });
+fc.setFaceStyle('zoe_sparkle');
+assert.equal(fc.profile.eyeShape, 'almond', 'setFaceStyle wiped faceIdentity.eyeShape!');
+assert.equal(fc.profile.browShape, 'angled', 'setFaceStyle wiped faceIdentity.browShape!');
+const _fakeHp = new THREE.Group(); _fakeHp.add(new THREE.Group());
+const fakeActor = { headPivot: _fakeHp, headCenter: _fakeHp.children[0], profile: { faceStyle: 'lucas_chill', faceIdentity: { eyeShape: 'sharp', browShape: 'thick', mouthShape: 'compact' } }, face: fc };
+upgradeActorFace(THREE, fakeActor, { faceStyle: 'sacha_rival' });
+assert.equal(fakeActor.face.profile.eyeShape, 'sharp', 'upgradeActorFace wiped faceIdentity.eyeShape!');
+assert.equal(fakeActor.face.profile.browShape, 'thick', 'upgradeActorFace wiped faceIdentity.browShape!');
+
+// Universal story role resolver handles all 8 LIFT-14 roles distinctly & inside style universe!
+const liftDescs = [
+  '19 year old slim college girl wearing hoodie and square glasses',
+  '14 year old slim teenager boy wearing varsity jacket and joggers',
+  '59 year old slightly heavy security guard uncle wearing uniform and cap',
+  '38 year old female police officer with bun and uniform',
+  '46 year old heavy businessman wearing nehru jacket and chinos',
+  '24 year old short stocky delivery worker wearing zip hoodie and cargo pants',
+  '42 year old pear shaped homemaker woman wearing kurta and salwar',
+  '50 year old round bodied neighbor man with receding hair and handlebar moustache',
+];
+const liftSigs = new Set();
+for (const desc of liftDescs) {
+  const sp = resolveStoryCharacterSpec(desc);
+  assert.equal(validateArtStyleCompatibility(sp).ok, true, `Art-style check failed on ${desc}`);
+  assert.equal(sp.validationWarnings.length, 0, `Unexpected warning on '${desc}': ${JSON.stringify(sp.validationWarnings)}`);
+  assert.ok(!liftSigs.has(sp.signature), `Duplicate signature on story role: ${desc}`);
+  liftSigs.add(sp.signature);
+}
+const pol = resolveStoryCharacterSpec(liftDescs[3]);
+assert.equal(pol.wardrobe.top, 'police_uniform');
+const grd = resolveStoryCharacterSpec(liftDescs[2]);
+assert.equal(grd.wardrobe.top, 'security_uniform');
+const biz = resolveStoryCharacterSpec(liftDescs[4]);
+assert.equal(biz.wardrobe.top, 'nehru_jacket');
+const qaV11 = auditCharacterGeometry(kid, { poseLabel: 'neutral' });
+assert.equal(qaV11.technical_status, 'TECHNICAL_PASS');
+assert.equal(qaV11.visual_status, 'VISUAL_REVIEW_REQUIRED', 'auditCharacterGeometry must NEVER auto-promote VISUAL_PASS!');
+assert.equal(hero.metrics.totalHeightM, 1.872);
+
+console.log('V1000_CHARACTER_DIVERSITY_OK bodies=' + BODY_TYPE_NAMES.length + ' ages=' + AGE_GROUP_NAMES.length + ' tops=' + UPPER_GARMENT_IDS.length + ' bottoms=' + LOWER_GARMENT_IDS.length + ' shoes=' + FOOTWEAR_IDS.length + ' hairs=' + HAIRSTYLE_IDS.length + ' facialHair=' + FACIAL_HAIR_IDS.length + ' showcaseUnique=' + sigs.size + '/10 liftUnique=' + liftSigs.size + '/8 digits=4');
 """
         res_v100 = subprocess.run(["node", "--input-type=module", "-e", v100_node], cwd=REPO, capture_output=True, text=True)
         assert res_v100.returncode == 0 and "V1000_CHARACTER_DIVERSITY_OK" in res_v100.stdout, f"v10.0.0 diversity test failed: {res_v100.stderr}\n{res_v100.stdout}"
@@ -3864,7 +3948,7 @@ console.log('V1000_CHARACTER_DIVERSITY_OK bodies=' + BODY_TYPE_NAMES.length + ' 
         # QA NEEDS_FIX blocks approval even if user tries APPROVE_CHARACTER
         rpc(proc, "tools/call", {
             "name": "studio_review_character_cast",
-            "arguments": {"project_dir": wf_dir, "action": "RECORD_QA_REPORT", "qa_results": {cid0: {"verdict": "NEEDS_FIX", "issues": ["ARM_IN_BELLY"]}, cid1: {"verdict": "PASS", "issues": []}}},
+            "arguments": {"project_dir": wf_dir, "action": "RECORD_QA_REPORT", "qa_results": {cid0: {"verdict": "NEEDS_FIX", "issues": ["ARM_IN_BELLY"]}, cid1: {"technical_status": "TECHNICAL_PASS", "visual_status": "VISUAL_PASS", "issues": []}}},
         }, req_id=1014)
         blk_app = json.loads(rpc(proc, "tools/call", {
             "name": "studio_review_character_cast",
@@ -3880,6 +3964,20 @@ console.log('V1000_CHARACTER_DIVERSITY_OK bodies=' + BODY_TYPE_NAMES.length + ' 
         assert rev["ok"] is True and rev["version"] == 2 and rev["character"]["topColor"] == "#3c88b5" and rev["character"]["wardrobe"]["top"] == "polo" and rev["character"]["bodyType"] == d101["cast"][0]["bodyType"], f"Revision failed: {rev}"
         assert len(rev["character"].get("revision_history") or []) == 1, f"Missing revision_history: {rev}"
         assert os.path.isfile(os.path.join(wf_dir, "character_registry.json")), "Missing persistent character_registry.json!"
+
+        # v11.0 5-state QA: VISUAL_REVIEW_REQUIRED MUST stay blocked (never READY_FOR_USER_REVIEW or APPROVED!)
+        qa_vr = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_review_character_cast",
+            "arguments": {"project_dir": wf_dir, "action": "RECORD_QA_REPORT", "qa_results": {cid0: {"technical_status": "TECHNICAL_PASS", "visual_status": "VISUAL_REVIEW_REQUIRED", "issues": []}}},
+        }, req_id=10170)["result"]["content"][0]["text"])
+        assert qa_vr["updated"][0]["qa_status"] == "PENDING_VISUAL_REVIEW" and qa_vr["updated"][0]["approval_status"] == "PENDING_REVIEW", f"VISUAL_REVIEW_REQUIRED bypassed gate: {qa_vr}"
+
+        # v11.0 LIFT-14 8-role cast design test via MCP tool
+        l14_d = json.loads(rpc(proc, "tools/call", {
+            "name": "studio_design_cast",
+            "arguments": {"topic": "college girl in hoodie, teenager boy in varsity jacket, security guard uncle, female police officer, businessman in nehru jacket, delivery worker in zip hoodie, homemaker woman in kurta, neighbor man with handlebar moustache"},
+        }, req_id=10171)["result"]["content"][0]["text"])
+        assert l14_d["ok"] is True and l14_d["uniqueness"]["ok"] is True and len(l14_d["cast"]) == 8, f"LIFT-14 MCP cast design failed: {l14_d}"
 
         # Re-record QA PASS -> TECHNICAL_PASS + VISUAL_PASS marks READY_FOR_USER_REVIEW, STILL keeps production BLOCKED!
         qa_r2 = json.loads(rpc(proc, "tools/call", {

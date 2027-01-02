@@ -1,11 +1,11 @@
-// Animation Studio v10.1 — Production Zero-Box Parametric 3D Wardrobe, Fabrics, Hair & Accessories
+// Animation Studio v11.0 — Universal Zero-Box Parametric 3D Wardrobe, Fabrics, Hair & Accessories
 // Pure zero-dependency ES module (`characters/char3d_wardrobe.js`).
 // Features:
 //   - Cached procedural Fabric Material Library (cotton, denim, wool, leather, silk, linen, polyester, knit, traditional)
-//   - Vertex-conformed chest patches, plackets, pockets & flat curved ties (ZERO floating spheres/sausages!)
+//   - Vertex-conformed chest patches, plackets, pockets, kangaroo pouches, epaulets, badges, pocket squares & ties
 //   - Real 3D sinusoidal pleated skirts/lehenga/saree + flat curved ribbon diagonal pallu + controlled flare
-//   - Complete sculpted multi-strand hairstyle rework (tapered CatmullRom locks, high forehead hairline, zero swim caps!)
-//   - Jawline-hugging tapered beards + feathered stubble texture + hairTailBones[] for spring-bone physics
+//   - Split youthful `curly` vs elder `curls`, woven chevron `braided`, front-swept `bun`, scalp-tapered `receding`
+//   - Contoured jawline-hugging beards, high-visibility moustaches, structured peaked caps & rounded-rect glasses
 //
 // ZERO BoxGeometry! ZERO floating pieces! ZERO hair-over-eyebrow clipping!
 
@@ -423,7 +423,7 @@ function _buildPleatedSkirtGeo(topRx, topRz, botRx, botRz, height, pleatCount = 
   for (let r = 0; r <= rings; r++) {
     const v = r / rings; // 0 = hem (bottom), 1 = waist (top)
     const y = (v - 1.0) * height;
-    const env = Math.pow(1.0 - v, 0.72); // subtle natural gravity flare from waist down!
+    const env = Math.pow(Math.max(0, 1.0 - v), 0.72); // subtle natural gravity flare from waist down!
     const rx = topRx * v + botRx * (1 - v);
     const rz = topRz * v + botRz * (1 - v);
     for (let s = 0; s <= segs; s++) {
@@ -630,27 +630,31 @@ export const UPPER_GARMENT_IDS = Object.freeze([
   'hoodie', 'zip_hoodie', 'tshirt', 'oversized_tee', 'polo', 'shirt_full', 'shirt_half',
   'formal_shirt', 'casual_shirt', 'sweatshirt', 'sweater', 'cardigan', 'varsity_jacket',
   'denim_jacket', 'leather_jacket', 'winter_coat', 'suit_coat', 'blazer', 'kurta',
-  'long_kurta', 'short_kurta', 'nehru_jacket', 'sleeveless_top', 'tunic', 'dress_bodice',
-  'saree_blouse', 'school_uniform_top',
+  'long_kurta', 'short_kurta', 'nehru_jacket', 'waistcoat', 'sleeveless_top', 'sleeveless_jacket',
+  'tunic', 'dress_bodice', 'saree_blouse', 'school_uniform_top', 'police_uniform', 'police_shirt',
+  'security_uniform', 'sports_jersey', 'raincoat',
 ]);
 
 export const LOWER_GARMENT_IDS = Object.freeze([
   'slim_jeans', 'regular_jeans', 'loose_jeans', 'straight_trousers', 'formal_pants',
-  'chinos', 'cargo_pants', 'joggers', 'shorts', 'knee_shorts', 'wide_leg_pants',
-  'dhoti', 'pajamas', 'salwar', 'skirt_short', 'skirt_midi', 'skirt_long', 'pleated_skirt',
-  'lehenga_skirt', 'saree_drape',
+  'chinos', 'cargo_pants', 'joggers', 'shorts', 'knee_shorts', 'school_shorts', 'wide_leg_pants',
+  'dhoti', 'pajamas', 'pajama', 'salwar', 'skirt_short', 'skirt_midi', 'skirt_long', 'skirt',
+  'pleated_skirt', 'lehenga_skirt', 'saree_drape',
 ]);
 
 export const FOOTWEAR_IDS = Object.freeze([
-  'skate_sneaker', 'sneakers', 'running_shoes', 'formal_shoes', 'leather_shoes',
-  'sandals', 'slippers', 'boots', 'ankle_boots', 'traditional_jutti', 'heels', 'loafers',
+  'skate_sneaker', 'sneakers', 'sports_shoes', 'running_shoes', 'formal_shoes', 'leather_shoes',
+  'school_shoes', 'sandals', 'slippers', 'boots', 'ankle_boots', 'traditional_jutti', 'heels', 'loafers',
 ]);
 
 export const HAIRSTYLE_IDS = Object.freeze([
-  'none', 'bald', 'buzz', 'undercut', 'short', 'short_straight', 'short_fluffy', 'medium',
-  'long', 'long_layered', 'very_long', 'curly', 'wavy', 'straight', 'messy', 'spiky',
-  'side_part', 'parted_short', 'middle_part', 'slick_back', 'ponytail', 'bun', 'braided',
-  'bob', 'fringe', 'receding', 'elderly_grey', 'pigtails', 'balding', 'curls',
+  'none', 'bald', 'partially_bald', 'buzz', 'crew_cut', 'undercut', 'quiff',
+  'short', 'short_straight', 'straight_short', 'short_fluffy', 'medium', 'straight_medium',
+  'long', 'long_straight', 'long_layered', 'layered_hair', 'very_long', 'curly', 'curls',
+  'wavy', 'afro', 'straight', 'messy', 'spiky', 'side_part', 'parted_short', 'middle_part',
+  'slick_back', 'ponytail', 'low_ponytail', 'high_ponytail', 'bun', 'low_bun', 'top_knot',
+  'braided', 'single_braid', 'double_braid', 'bob', 'fringe', 'receding', 'elderly_grey',
+  'elderly_thin', 'pigtails', 'balding',
 ]);
 
 export const FACIAL_HAIR_IDS = Object.freeze([
@@ -658,14 +662,42 @@ export const FACIAL_HAIR_IDS = Object.freeze([
   'moustache', 'handlebar_moustache', 'walrus_moustache',
 ]);
 
-/**
- * Determine sleeve profile (`full` | `half` | `none` | `mid`) from upper garment ID.
- */
+/** Crisp canvas-drawn badge/letter/number chest texture (varsity `14`, jersey `07`, crest!). */
+function _makeChestPatchTex(label = '14', bgHex = '#f5efe2', fgHex = '#7c2430', borderHex = '#2a1828') {
+  if (!_hasCanvas()) return null;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx || typeof ctx.fillRect !== 'function') return null;
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.fillStyle = bgHex;
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') ctx.roundRect(10, 10, 108, 108, 22);
+  else ctx.rect(10, 10, 108, 108);
+  ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = borderHex; ctx.stroke();
+  ctx.fillStyle = fgHex;
+  ctx.font = 'bold 64px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  // Mirror horizontally on canvas to match +Z torso patch UV direction (prevents backwards `14`!)
+  ctx.save();
+  ctx.translate(64, 68);
+  ctx.scale(-1, 1);
+  ctx.fillText(String(label || 'V').slice(0, 2), 0, 0);
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Determine sleeve profile (`long` | `long_inner` | `raglan` | `mid` | `short` | `bare`) from upper garment ID. */
 export function getSleeveSpec(topId) {
   const id = String(topId || 'hoodie').toLowerCase();
   if (id === 'sleeveless_top' || id === 'dress_bodice') return { len: 0.22, kind: 'bare' };
+  if (id === 'nehru_jacket' || id === 'waistcoat' || id === 'sleeveless_jacket') return { len: 1.0, kind: 'long_inner' };
+  if (id === 'varsity_jacket') return { len: 1.0, kind: 'raglan' };
   if (id === 'saree_blouse') return { len: 0.42, kind: 'short' };
-  if (id === 'tshirt' || id === 'oversized_tee' || id === 'polo' || id === 'shirt_half' || id === 'school_uniform_top') return { len: 0.56, kind: 'short' };
+  if (id === 'tshirt' || id === 'oversized_tee' || id === 'polo' || id === 'shirt_half' || id === 'school_uniform_top' || id === 'police_uniform' || id === 'police_shirt' || id === 'security_uniform' || id === 'sports_jersey') return { len: 0.56, kind: 'short' };
   if (id === 'tunic' || id === 'short_kurta') return { len: 0.80, kind: 'mid' };
   return { len: 1.0, kind: 'long' };
 }
@@ -689,8 +721,10 @@ export function buildUpperGarment({
   const matMetal = mats.metal;
   const matSkin = mats.skin;
 
-  const isOversized = id === 'oversized_tee' || id === 'winter_coat';
-  const extraR = isOversized ? 0.018 : (id === 'nehru_jacket' || id === 'denim_jacket' || id === 'leather_jacket' || id === 'blazer' || id === 'suit_coat' || id === 'cardigan' ? 0.010 : 0.0);
+  const isOversized = id === 'oversized_tee' || id === 'winter_coat' || id === 'raincoat';
+  const isSleevelessOuter = id === 'nehru_jacket' || id === 'waistcoat' || id === 'sleeveless_jacket';
+  const isUniform = id === 'police_uniform' || id === 'police_shirt' || id === 'security_uniform';
+  const extraR = isOversized ? 0.018 : (isSleevelessOuter || id === 'denim_jacket' || id === 'leather_jacket' || id === 'blazer' || id === 'suit_coat' || id === 'cardigan' || id === 'varsity_jacket' ? 0.010 : 0.0);
 
   // Core sculpted parametric torso mesh with real fabric weave/material!
   const torsoGeo = buildParametricTorsoGeo(m, 22, 34, extraR);
@@ -699,7 +733,7 @@ export function buildUpperGarment({
     : matTop;
   _addPart(lowerSpine, torsoGeo, ribTopMat, addInk, inkColor, 0.014, [0, torsoY, 0]);
   // Tailored Back Yoke / Center Box-Pleat Seam (ensures back views look genuinely constructed!)
-  if (id === 'shirt_half' || id === 'shirt_full' || id === 'formal_shirt' || id === 'casual_shirt' || id === 'kurta' || id === 'long_kurta' || id === 'denim_jacket' || id === 'blazer' || id === 'suit_coat') {
+  if (isUniform || id === 'shirt_half' || id === 'shirt_full' || id === 'formal_shirt' || id === 'casual_shirt' || id === 'kurta' || id === 'long_kurta' || id === 'denim_jacket' || id === 'blazer' || id === 'suit_coat' || isSleevelessOuter || id === 'varsity_jacket') {
     const bYoke = _buildConformedTorsoPatch(m, Math.PI * 1.18, Math.PI * 1.82, 0.72, 0.90, 0.005, extraR, 10, 3);
     _addPart(lowerSpine, bYoke, ribTopMat, addInk, inkColor, 0.004, [0, torsoY, 0]);
     if (id !== 'kurta' && id !== 'long_kurta') {
@@ -711,46 +745,168 @@ export function buildUpperGarment({
   const hemW = m.hwBot + extraR;
   const hemD = m.hdBot + extraR;
   // Crisp ribbed waistband / tailored lower hem / controlled flared kurta skirt!
-  if (id === 'hoodie' || id === 'zip_hoodie' || id === 'sweatshirt' || id === 'sweater') {
+  if (id === 'hoodie' || id === 'zip_hoodie' || id === 'sweatshirt' || id === 'sweater' || id === 'varsity_jacket') {
     const ribG = new THREE.TorusGeometry(hemW * 0.85, 0.036 * Math.max(0.75, m.torsoLen), 12, 34).rotateX(Math.PI * 0.5);
     ribG.scale(1.06, 1.0, (hemD / Math.max(0.08, hemW)) * 1.08);
     _addPart(torsoGrp, ribG, ribTopMat, addInk, inkColor, 0.011, [0, 0.022, m.bellyAmt * 0.02]);
-  } else if (id === 'kurta' || id === 'long_kurta' || id === 'tunic' || id === 'winter_coat' || id === 'cardigan') {
-    const skH = (id === 'long_kurta' || id === 'winter_coat')
+    if (id === 'varsity_jacket') {
+      // Striped varsity knit waist trim band!
+      const stG = new THREE.TorusGeometry(hemW * 0.86, 0.011, 8, 34).rotateX(Math.PI * 0.5);
+      stG.scale(1.07, 1.0, (hemD / Math.max(0.08, hemW)) * 1.09);
+      _addPart(torsoGrp, stG, matAccent, addInk, inkColor, 0.003, [0, 0.022, m.bellyAmt * 0.02]);
+    }
+  } else if (id === 'kurta' || id === 'long_kurta' || id === 'tunic' || id === 'winter_coat' || id === 'cardigan' || id === 'raincoat') {
+    const skH = (id === 'long_kurta' || id === 'winter_coat' || id === 'raincoat')
       ? 0.36 * m.legLen
-      : (id === 'kurta' ? 0.24 * m.legLen : (pairedWithSkirt ? 0.07 : 0.16 * m.legLen));
-    // Controlled realistic A-line flare with subtle front pleats (NEVER giant lampshade hiding arms!)
-    const flareR = pairedWithSkirt ? 1.02 : (id === 'kurta' || id === 'long_kurta' ? 1.06 : 1.04);
+      : (id === 'kurta' ? 0.26 * m.legLen : (pairedWithSkirt ? 0.07 : 0.16 * m.legLen));
+    const flareR = pairedWithSkirt ? 1.02 : (id === 'raincoat' ? 1.10 : (id === 'kurta' || id === 'long_kurta' ? 1.06 : 1.04));
     const skG = _buildPleatedSkirtGeo(
       hemW * 0.90, hemD * 0.92,
       hemW * flareR, hemD * (flareR + 0.03),
-      skH, (id === 'cardigan' || pairedWithSkirt) ? 0 : 6, 0.009, 6, 36
+      skH, (id === 'cardigan' || pairedWithSkirt || id === 'raincoat') ? 0 : 6, 0.008, 6, 36
     );
     _addPart(torsoGrp, skG, ribTopMat, addInk, inkColor, 0.011, [0, pairedWithSkirt ? 0.085 : skH * 0.14, m.bellyAmt * 0.028]);
-    // Decorative bottom hem border trim on kurta / tunic / winter coat
     if (!pairedWithSkirt) {
       const bHemG = new THREE.TorusGeometry(hemW * flareR, 0.013, 8, 34).rotateX(Math.PI * 0.5);
       bHemG.scale(1.0, 1.0, (hemD * (flareR + 0.03)) / Math.max(0.08, hemW * flareR));
-      _addPart(torsoGrp, bHemG, id === 'winter_coat' ? matDark : matAccent, addInk, inkColor, 0.005, [0, -skH * 0.84, m.bellyAmt * 0.028]);
+      _addPart(torsoGrp, bHemG, (id === 'winter_coat' || id === 'raincoat') ? matDark : matAccent, addInk, inkColor, 0.005, [0, -skH * 0.84, m.bellyAmt * 0.028]);
     }
-    if (id === 'winter_coat') {
+    if (id === 'winter_coat' || id === 'raincoat') {
       const beltG = new THREE.TorusGeometry(hemW * 0.96, 0.022, 10, 32).rotateX(Math.PI * 0.5);
       beltG.scale(1.02, 1.0, (hemD / Math.max(0.1, hemW)) * 1.08);
       _addPart(torsoGrp, beltG, matDark, addInk, inkColor, 0.008, [0, 0.04, 0.01]);
       _addPart(torsoGrp, new THREE.TorusGeometry(0.028, 0.008, 8, 14), matMetal, addInk, inkColor, 0.005, [0, 0.04, torsoFrontZ(m, 0.10) + 0.022]);
     }
-  } else if (id === 'short_kurta' || id === 'oversized_tee' || id === 'blazer' || id === 'suit_coat' || id === 'shirt_half' || id === 'shirt_full' || id === 'formal_shirt' || id === 'casual_shirt' || id === 'tshirt' || id === 'polo' || id === 'school_uniform_top') {
-    // Crisp tailored hem edge ring so shirt bottoms never look cut off abruptly!
-    const hemT = (id === 'blazer' || id === 'suit_coat') ? 0.026 : 0.016;
+  } else if (isSleevelessOuter || isUniform || id === 'short_kurta' || id === 'oversized_tee' || id === 'blazer' || id === 'suit_coat' || id === 'shirt_half' || id === 'shirt_full' || id === 'formal_shirt' || id === 'casual_shirt' || id === 'tshirt' || id === 'polo' || id === 'school_uniform_top' || id === 'sports_jersey') {
+    const hemT = (id === 'blazer' || id === 'suit_coat' || isSleevelessOuter) ? 0.024 : 0.016;
     const hG = new THREE.TorusGeometry(hemW * 0.88, hemT, 10, 32).rotateX(Math.PI * 0.5);
     hG.scale(1.03, 1.0, (hemD / Math.max(0.08, hemW)) * 1.04);
     _addPart(torsoGrp, hG, id === 'tshirt' ? matTop : ribTopMat, addInk, inkColor, 0.007, [0, 0.016, m.bellyAmt * 0.022]);
   }
 
-  // Neckline / Collar / Placket / Lapels / Pockets (ALL vertex-conformed — ZERO floating blobs!)
+  // Neckline / Collar / Placket / Lapels / Pockets / Epaulets / Badges (ALL vertex-conformed!)
   const neckR = 0.132 * Math.max(0.84, Math.min(1.18, m.chestW * 0.45 + 0.55));
-  if (id === 'kurta' || id === 'long_kurta' || id === 'short_kurta' || id === 'nehru_jacket') {
-    // Crisp upright Mandarin collar + conformed embroidered placket + metallic studs!
+  if (isSleevelessOuter) {
+    // DEDICATED Nehru Jacket / Waistcoat / Sleeveless Jacket layered over visible ivory inner shirt!
+    if (id === 'nehru_jacket') {
+      _addPart(chest, new THREE.CylinderGeometry(neckR * 0.94, neckR * 1.04, 0.068, 24, 1, true), matTop, addInk, inkColor, 0.009, [0, colY + 0.022, 0.006]);
+      _addPart(chest, new THREE.TorusGeometry(neckR * 0.93, 0.014, 8, 24).rotateX(Math.PI * 0.5), matInner, addInk, inkColor, 0.004, [0, colY + 0.056, 0.006]);
+    } else {
+      const vShirt = _buildConformedTorsoPatch(m, Math.PI * 0.36, Math.PI * 0.64, 0.56, 0.94, 0.009, extraR, 8, 8);
+      _addPart(lowerSpine, vShirt, matInner, addInk, inkColor, 0.005, [0, torsoY, 0]);
+      for (const sx of [-1, 1]) {
+        const pT = _torsoPoint(m, Math.PI * 0.5 - sx * 0.42, 0.92, extraR + 0.016);
+        const pB = _torsoPoint(m, Math.PI * 0.5, 0.56, extraR + 0.018);
+        _addPart(lowerSpine, _buildTaperedTubeGeo(new THREE.CatmullRomCurve3([
+          new THREE.Vector3(pT[0], pT[1] + torsoY, pT[2]),
+          new THREE.Vector3(pB[0], pB[1] + torsoY, pB[2]),
+        ]), 8, 0.020, 0.014, 6, 0.62), matTop, addInk, inkColor, 0.005);
+      }
+    }
+    const placket = _buildConformedTorsoPatch(m, Math.PI * 0.465, Math.PI * 0.535, id === 'nehru_jacket' ? 0.14 : 0.12, id === 'nehru_jacket' ? 0.93 : 0.58, 0.008, extraR, 4, 12);
+    _addPart(lowerSpine, placket, matTop, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    const btns = id === 'nehru_jacket' ? [0.84, 0.69, 0.54, 0.39, 0.24] : [0.52, 0.39, 0.26, 0.14];
+    for (const vp of btns) {
+      const bp = _torsoPoint(m, Math.PI * 0.5, vp, extraR + 0.016);
+      _addPart(lowerSpine, new THREE.SphereGeometry(0.012, 8, 6), matMetal, addInk, inkColor, 0.003, [bp[0], bp[1] + torsoY, bp[2]]);
+    }
+    // Contrasting chest welt pocket + FOLDED POCKET SQUARE!
+    const pkW = _buildConformedTorsoPatch(m, Math.PI * 0.23, Math.PI * 0.38, 0.66, 0.70, 0.012, extraR, 6, 2);
+    _addPart(lowerSpine, pkW, matDark, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    const sqP = _torsoPoint(m, Math.PI * 0.305, 0.72, extraR + 0.016);
+    _addPart(lowerSpine, new THREE.ConeGeometry(0.028, 0.044, 3).scale(1.1, 0.85, 0.42), matInner, addInk, inkColor, 0.003, [sqP[0], sqP[1] + torsoY, sqP[2]], [0, -0.35, 0.14]);
+    for (const [t0, t1] of [[Math.PI * 0.18, Math.PI * 0.34], [Math.PI * 0.66, Math.PI * 0.82]]) {
+      const hp = _buildConformedTorsoPatch(m, t0, t1, 0.22, 0.27, 0.010, extraR, 4, 2);
+      _addPart(lowerSpine, hp, matDark, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    }
+    const backStrap = _buildConformedTorsoPatch(m, Math.PI * 1.24, Math.PI * 1.76, 0.28, 0.33, 0.010, extraR, 10, 2);
+    _addPart(lowerSpine, backStrap, matDark, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    const bsP = _torsoPoint(m, Math.PI * 1.5, 0.305, extraR + 0.015);
+    _addPart(lowerSpine, new THREE.TorusGeometry(0.016, 0.005, 6, 12), matMetal, addInk, inkColor, 0.002, [bsP[0], bsP[1] + torsoY, bsP[2]]);
+    for (const sx of [-1, 1]) {
+      const ah = new THREE.TorusGeometry(m.upperArmR * 0.96, 0.013, 8, 20).rotateY(Math.PI * 0.5);
+      _addPart(chest, ah, matDark, addInk, inkColor, 0.004, [sx * (m.shoulderHalfW - 0.004), m.torsoH * 0.24 - (m.slopeDropY || 0.015), -0.004]);
+    }
+  } else if (id === 'varsity_jacket') {
+    // DEDICATED Varsity Jacket: striped collar, inner tee V-panel, snap placket, welt pockets & varsity patch!
+    const cowlG = new THREE.TorusGeometry(neckR, 0.022, 10, 28).rotateX(Math.PI * 0.5);
+    cowlG.scale(1.04, 1.0, 0.88);
+    _addPart(chest, cowlG, matAccent, addInk, inkColor, 0.008, [0, colY, 0.004]);
+    const vTee = _buildConformedTorsoPatch(m, Math.PI * 0.40, Math.PI * 0.60, 0.68, 0.94, 0.006, extraR, 6, 6);
+    _addPart(lowerSpine, vTee, matInner, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    const snapP = _buildConformedTorsoPatch(m, Math.PI * 0.468, Math.PI * 0.532, 0.10, 0.72, 0.009, extraR, 4, 12);
+    _addPart(lowerSpine, snapP, matTop, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    for (const vp of [0.68, 0.54, 0.40, 0.26, 0.14]) {
+      const bp = _torsoPoint(m, Math.PI * 0.5, vp, extraR + 0.016);
+      _addPart(lowerSpine, new THREE.SphereGeometry(0.012, 8, 6), matAccent, addInk, inkColor, 0.003, [bp[0], bp[1] + torsoY, bp[2]]);
+    }
+    for (const [t0, t1] of [[Math.PI * 0.18, Math.PI * 0.34], [Math.PI * 0.66, Math.PI * 0.82]]) {
+      const wp = _buildConformedTorsoPatch(m, t0, t1, 0.22, 0.31, 0.011, extraR, 4, 3);
+      _addPart(lowerSpine, wp, matAccent, addInk, inkColor, 0.005, [0, torsoY, 0]);
+    }
+    const vTex = _makeChestPatchTex('14', '#f5efe2', mats.topHex || '#7c2430', '#1e1624');
+    if (vTex) {
+      const patchG = _buildConformedTorsoPatch(m, Math.PI * 0.25, Math.PI * 0.41, 0.56, 0.78, 0.012, extraR, 5, 5);
+      _addPart(lowerSpine, patchG, new THREE.MeshBasicMaterial({ map: vTex, transparent: true }), addInk, inkColor, 0.003, [0, torsoY, 0]);
+    }
+  } else if (isUniform) {
+    // DEDICATED Police / Security Uniform: spread collar, shoulder epaulets, twin pleated flap pockets, shield badge, nameplate!
+    const isPolice = id !== 'security_uniform';
+    for (const sx of [-1, 1]) {
+      const cCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 0.022, colY + 0.008, neckR * 0.86),
+        new THREE.Vector3(sx * neckR * 0.72, colY + 0.032, neckR * 0.56),
+        new THREE.Vector3(sx * neckR * 0.98, colY + 0.022, -neckR * 0.35),
+        new THREE.Vector3(0, colY + 0.018, -neckR * 0.82),
+      ]);
+      _addPart(chest, _buildTaperedTubeGeo(cCurve, 12, 0.024, 0.018, 8, 0.65), matTop, addInk, inkColor, 0.006);
+      const flapC = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 0.026, colY + 0.012, neckR * 0.86),
+        new THREE.Vector3(sx * 0.082, colY - 0.032, neckR * 0.92),
+      ]);
+      _addPart(chest, _buildTaperedTubeGeo(flapC, 6, 0.024, 0.010, 6, 0.55), matTop, addInk, inkColor, 0.005);
+      // Buttoned Shoulder Epaulets!
+      const epC = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * neckR * 1.05, colY + 0.006, 0.0),
+        new THREE.Vector3(sx * (m.hwTop * 0.96), colY - 0.028, 0.0),
+      ]);
+      _addPart(chest, _buildTaperedTubeGeo(epC, 6, 0.024, 0.028, 6, 0.38), isPolice ? matDark : matAccent, addInk, inkColor, 0.004);
+      _addPart(chest, new THREE.SphereGeometry(0.010, 8, 6), matMetal, addInk, inkColor, 0.002, [sx * neckR * 1.12, colY + 0.016, 0.0]);
+      // Twin pleated chest flap pockets + brass buttons!
+      const t0 = sx > 0 ? Math.PI * 0.20 : Math.PI * 0.64;
+      const t1 = sx > 0 ? Math.PI * 0.36 : Math.PI * 0.80;
+      const tMid = (t0 + t1) * 0.5;
+      _addPart(lowerSpine, _buildConformedTorsoPatch(m, t0, t1, 0.52, 0.72, 0.009, extraR, 5, 5), matTop, addInk, inkColor, 0.005, [0, torsoY, 0]);
+      _addPart(lowerSpine, _buildConformedTorsoPatch(m, t0 - 0.01, t1 + 0.01, 0.67, 0.73, 0.013, extraR, 5, 2), matTop, addInk, inkColor, 0.004, [0, torsoY, 0]);
+      const pbp = _torsoPoint(m, tMid, 0.68, extraR + 0.018);
+      _addPart(lowerSpine, new THREE.SphereGeometry(0.009, 8, 6), matMetal, addInk, inkColor, 0.002, [pbp[0], pbp[1] + torsoY, pbp[2]]);
+    }
+    const placket = _buildConformedTorsoPatch(m, Math.PI * 0.455, Math.PI * 0.545, 0.10, 0.94, 0.007, extraR, 4, 12);
+    _addPart(lowerSpine, placket, matTop, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    for (let i = 0; i < 5; i++) {
+      const bp = _torsoPoint(m, Math.PI * 0.5, 0.84 - i * 0.15, extraR + 0.014);
+      _addPart(lowerSpine, new THREE.SphereGeometry(0.010, 8, 6), matMetal, addInk, inkColor, 0.002, [bp[0], bp[1] + torsoY, bp[2]]);
+    }
+    const bPos = _torsoPoint(m, Math.PI * 0.28, 0.78, extraR + 0.016);
+    _addPart(lowerSpine, new THREE.CylinderGeometry(0.024, 0.018, 0.010, 6).rotateX(Math.PI * 0.5), matMetal, addInk, inkColor, 0.003, [bPos[0], bPos[1] + torsoY, bPos[2]]);
+    const npBar = _buildConformedTorsoPatch(m, Math.PI * 0.65, Math.PI * 0.79, 0.75, 0.795, 0.013, extraR, 4, 2);
+    _addPart(lowerSpine, npBar, isPolice ? matDark : matMetal, addInk, inkColor, 0.003, [0, torsoY, 0]);
+    if (isPolice) {
+      const kn = _torsoPoint(m, Math.PI * 0.5, 0.90, extraR + 0.016);
+      _addPart(lowerSpine, new THREE.SphereGeometry(0.020, 10, 8), matDark, addInk, inkColor, 0.004, [kn[0], kn[1] + torsoY, kn[2]], null, [1.05, 0.82, 0.55]);
+      const tieBlade = _buildConformedTorsoPatch(m, Math.PI * 0.47, Math.PI * 0.53, 0.36, 0.89, 0.013, extraR, 4, 10);
+      _addPart(lowerSpine, tieBlade, matDark, addInk, inkColor, 0.004, [0, torsoY, 0]);
+    }
+  } else if (id === 'sports_jersey') {
+    const cowlG = new THREE.TorusGeometry(neckR, 0.020, 10, 26).rotateX(Math.PI * 0.5);
+    cowlG.scale(1.04, 1.0, 0.88);
+    _addPart(chest, cowlG, matAccent, addInk, inkColor, 0.007, [0, colY, 0.004]);
+    const nTex = _makeChestPatchTex('07', mats.topHex || '#d9483c', '#ffffff', '#ffffff');
+    if (nTex) {
+      const fPatch = _buildConformedTorsoPatch(m, Math.PI * 0.38, Math.PI * 0.62, 0.42, 0.74, 0.009, extraR, 6, 6);
+      _addPart(lowerSpine, fPatch, new THREE.MeshBasicMaterial({ map: nTex, transparent: true }), addInk, '', 0, [0, torsoY, 0]);
+    }
+  } else if (id === 'kurta' || id === 'long_kurta' || id === 'short_kurta') {
     _addPart(chest, new THREE.CylinderGeometry(neckR * 0.94, neckR * 1.04, 0.068, 24, 1, true), matTop, addInk, inkColor, 0.009, [0, colY + 0.022, 0.006]);
     const pPatch = _buildConformedTorsoPatch(m, Math.PI * 0.44, Math.PI * 0.56, 0.46, 0.93, 0.009, extraR, 4, 10);
     _addPart(lowerSpine, pPatch, matAccent, addInk, inkColor, 0.005, [0, torsoY, 0]);
@@ -866,21 +1022,31 @@ export function buildUpperGarment({
     }
   }
 
-  // Zip hoodie center zipper / hoodie back hood + drawstrings
+  // Zip hoodie center zipper / hoodie back hood + kangaroo pouch + drawstrings
   const drawstrings = [];
   if (id === 'zip_hoodie') {
-    const zp = _buildConformedTorsoPatch(m, Math.PI * 0.49, Math.PI * 0.51, 0.08, 0.92, 0.010, extraR, 2, 12);
+    const zp = _buildConformedTorsoPatch(m, Math.PI * 0.488, Math.PI * 0.512, 0.06, 0.93, 0.011, extraR, 2, 12);
     _addPart(lowerSpine, zp, matMetal, addInk, inkColor, 0.003, [0, torsoY, 0]);
+    const pullP = _torsoPoint(m, Math.PI * 0.5, 0.86, extraR + 0.018);
+    _addPart(lowerSpine, new THREE.CapsuleGeometry(0.008, 0.022, 4, 6), matMetal, addInk, inkColor, 0.002, [pullP[0], pullP[1] + torsoY, pullP[2]]);
+    for (const [t0, t1] of [[Math.PI * 0.22, Math.PI * 0.42], [Math.PI * 0.58, Math.PI * 0.78]]) {
+      _addPart(lowerSpine, _buildConformedTorsoPatch(m, t0, t1, 0.14, 0.34, 0.010, extraR, 5, 4), matTop, addInk, inkColor, 0.005, [0, torsoY, 0]);
+    }
+  } else if (id === 'hoodie') {
+    _addPart(lowerSpine, _buildConformedTorsoPatch(m, Math.PI * 0.24, Math.PI * 0.76, 0.14, 0.38, 0.012, extraR, 10, 5), matTop, addInk, inkColor, 0.006, [0, torsoY, 0]);
   }
-  if (id === 'hoodie' || id === 'zip_hoodie') {
+  if (id === 'hoodie' || id === 'zip_hoodie' || id === 'raincoat') {
     _addPart(chest, new THREE.SphereGeometry(m.hwTop * 0.72, 18, 14), matTop, addInk, inkColor, 0.011, [0, colY - 0.05, -(m.hdTop + 0.025)], [0.22, 0, 0], [1.14, 0.62, 0.58]);
-    for (const sx of [-1, 1]) {
-      const dsPiv = new THREE.Group();
-      dsPiv.position.set(sx * 0.052, colY - 0.016, torsoFrontZ(m, 0.88) + 0.010);
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -0.095, 0.026), new THREE.Vector3(0, -0.175, 0.032)]);
-      _addPart(dsPiv, new THREE.TubeGeometry(curve, 10, 0.011, 8, false), matInner, addInk, inkColor, 0.004);
-      chest.add(dsPiv);
-      drawstrings.push(dsPiv);
+    if (id !== 'raincoat') {
+      for (const sx of [-1, 1]) {
+        const dsPiv = new THREE.Group();
+        dsPiv.position.set(sx * 0.052, colY - 0.016, torsoFrontZ(m, 0.88) + 0.010);
+        const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -0.095, 0.026), new THREE.Vector3(0, -0.175, 0.032)]);
+        _addPart(dsPiv, new THREE.TubeGeometry(curve, 10, 0.011, 8, false), matInner, addInk, inkColor, 0.004);
+        _addPart(dsPiv, new THREE.CapsuleGeometry(0.012, 0.018, 4, 6), matMetal, addInk, inkColor, 0.002, [0, -0.184, 0.032]);
+        chest.add(dsPiv);
+        drawstrings.push(dsPiv);
+      }
     }
   }
   if (id === 'saree_blouse') {
@@ -889,7 +1055,7 @@ export function buildUpperGarment({
     _addPart(torsoGrp, trimG, matAccent, addInk, inkColor, 0.006, [0, 0.018, m.bellyAmt * 0.02]);
   }
 
-  return { drawstrings, sleeveSpec: getSleeveSpec(id), chestLocalY: H * 0.52, torsoY, matSkin };
+  return { drawstrings, sleeveSpec: getSleeveSpec(id), chestLocalY: H * 0.52, torsoY, matSkin, hasBuiltInBadge: isUniform };
 }
 
 /**
@@ -898,11 +1064,13 @@ export function buildUpperGarment({
 export function buildLowerGarment({ bottomId, pelvis, m, inkColor, mats, addInk, fullOutfit, mkToon, lightDir }) {
   const id = String(fullOutfit === 'saree' ? 'saree_drape' : (fullOutfit === 'lehenga' ? 'lehenga_skirt' : (bottomId || 'straight_trousers'))).toLowerCase();
   const isSkirt = id.includes('skirt') || id === 'lehenga_skirt' || id === 'saree_drape' || id === 'dhoti';
-  const isShorts = id === 'shorts' || id === 'knee_shorts';
-  const isWide = id === 'wide_leg_pants' || id === 'loose_jeans' || id === 'salwar' || id === 'pajamas';
+  const isShorts = id === 'shorts' || id === 'knee_shorts' || id === 'school_shorts';
+  const isSalwar = id === 'salwar' || id === 'pajamas' || id === 'pajama';
+  const isWide = id === 'wide_leg_pants' || id === 'loose_jeans';
   const isSlim = id === 'slim_jeans' || id === 'joggers';
   const isCargo = id === 'cargo_pants';
-  const hasCuff = id === 'joggers' || id === 'chinos' || id === 'salwar';
+  const hasCuff = id === 'joggers' || id === 'chinos' || isSalwar;
+  const hasBeltLoops = id === 'regular_jeans' || id === 'slim_jeans' || id === 'formal_pants' || id === 'chinos' || id === 'cargo_pants' || id === 'straight_trousers';
 
   const waistR = m.hwBot * 0.92;
   const waistD = m.hdBot * 0.96;
@@ -954,8 +1122,8 @@ export function buildLowerGarment({ bottomId, pelvis, m, inkColor, mats, addInk,
     const borderG = new THREE.TorusGeometry(botR, 0.024, 10, 40).rotateX(Math.PI * 0.5);
     borderG.scale(1.0, 1.0, botD / Math.max(0.08, botR));
     _addPart(pelvis, borderG, mats.accent, addInk, inkColor, 0.007, [0, -skH + 0.02, 0]);
-  } else if (id === 'skirt_short' || id === 'pleated_skirt' || id === 'skirt_midi' || id === 'skirt_long') {
-    const lenFrac = id === 'skirt_short' ? 0.44 : (id === 'pleated_skirt' ? 0.58 : (id === 'skirt_midi' ? 0.68 : 0.88));
+  } else if (id === 'skirt' || id === 'skirt_short' || id === 'pleated_skirt' || id === 'skirt_midi' || id === 'skirt_long') {
+    const lenFrac = id === 'skirt_short' ? 0.44 : (id === 'pleated_skirt' ? 0.58 : (id === 'skirt_midi' || id === 'skirt' ? 0.68 : 0.88));
     const skH = legLen * lenFrac;
     const flare = id === 'pleated_skirt' ? 1.28 : (id === 'skirt_long' ? 1.24 : 1.20);
     const pleatN = id === 'pleated_skirt' ? 16 : (id === 'skirt_long' ? 12 : 8);
@@ -988,13 +1156,15 @@ export function buildLowerGarment({ bottomId, pelvis, m, inkColor, mats, addInk,
 
   return {
     isSkirtOrDrape: isSkirt,
+    isSalwar,
     isShorts,
     isCargo,
     hasCuff,
-    thighMul: isWide ? 1.16 : (isSlim ? 0.88 : 1.0),
-    shinMul: isWide ? 1.14 : (isSlim ? 0.85 : (id === 'joggers' ? 0.82 : 1.0)),
+    hasBeltLoops,
+    thighMul: isSalwar ? 1.0 : (isWide ? 1.14 : (isSlim ? 0.88 : 1.0)),
+    shinMul: isSalwar ? 0.96 : (isWide ? 1.12 : (isSlim ? 0.85 : (id === 'joggers' ? 0.82 : 1.0))),
     shortsExposeShin: isShorts,
-    skirtExposeShin: isSkirt && (id === 'skirt_short' || id === 'pleated_skirt' || id === 'skirt_midi'),
+    skirtExposeShin: isSkirt && (id === 'skirt_short' || id === 'pleated_skirt' || id === 'skirt_midi' || id === 'skirt'),
     legMat: mats.bottom,
   };
 }
@@ -1027,7 +1197,7 @@ export function buildFootwearById({ footwearId, footScale, matShoe, matAccent, m
     return { foot, ball, toe };
   }
 
-  if (id === 'formal_shoes' || id === 'leather_shoes' || id === 'loafers' || id === 'traditional_jutti' || id === 'heels') {
+  if (id === 'formal_shoes' || id === 'leather_shoes' || id === 'school_shoes' || id === 'loafers' || id === 'traditional_jutti' || id === 'heels') {
     const isJutti = id === 'traditional_jutti';
     const isHeel = id === 'heels';
     const heelH = isHeel ? 0.048 * s : 0.018 * s;
@@ -1074,8 +1244,8 @@ export function buildFootwearById({ footwearId, footScale, matShoe, matAccent, m
     return { foot, ball, toe };
   }
 
-  // `sneakers` | `running_shoes` | `skate_sneaker` (athletic welt + tongue + crisp lace bars!)
-  const isRunner = id === 'running_shoes';
+  // `sneakers` | `sports_shoes` | `running_shoes` | `skate_sneaker` (athletic welt + tongue + crisp lace bars!)
+  const isRunner = id === 'running_shoes' || id === 'sports_shoes';
   const heelG = _clampFlatSole(new THREE.SphereGeometry(0.088 * s, 16, 12).scale(1.0, isRunner ? 0.78 : 0.72, 0.98), 0.058 * s);
   const archG = _clampFlatSole(new THREE.CapsuleGeometry(0.074 * s, 0.114 * s, 8, 14).rotateX(Math.PI * 0.5).scale(1.02, isRunner ? 0.76 : 0.80, 1.0), 0.054 * s);
   _addPart(foot, heelG, matShoe, addInk, inkColor, 0.009, [0, 0.058 * s, -0.025 * s]);
@@ -1120,42 +1290,60 @@ function _addLock(parent, pts, r0, r1, matHair, inkColor, addInk, flattenZ = 0.6
 }
 
 /**
- * Build 28+ genuinely distinct sculpted 3D hairstyles (hairline lifted cleanly above TOI v9.0 brows!).
+ * Build 40+ genuinely distinct sculpted 3D hairstyles (v11.0):
+ * - Split youthful `curly` vs elder cohesive `curls`
+ * - Woven criss-cross chevron `braided` / `single_braid` / `double_braid` (ZERO 6 stacked spheres!)
+ * - Front-swept `bun` / `low_bun` / `top_knot` (never bald from front!)
+ * - Full-crown `side_part` + `quiff` + `crew_cut` + `afro` + scalp-tapered `receding` / `partially_bald` / `elderly_thin`
+ * - Honors `hairSpec.volume`, `hairSpec.length`, `hairSpec.hairline` & `fi.headWidth/headHeight/cheekVolume`!
  * Exposes `tailBones[]` for secondary spring-bone motion on long/tail/braid styles!
  */
-export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk }) {
+export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk, hairSpec = {}, fi = {}, matAccent = null }) {
   const id = String(style || 'none').toLowerCase();
   const tailBones = [];
   if (!id || id === 'none' || id === 'bald') return { tailBones };
 
   const hg = new THREE.Group();
   hg.name = `hair_${id}`;
+  // Conform hair group seamlessly to the character's skull proportions!
+  const hwS = Math.max(0.88, Math.min(1.18, Number(fi.headWidth ?? 1.0)));
+  const hhS = Math.max(0.88, Math.min(1.18, Number(fi.headHeight ?? 1.0)));
+  const hzS = 1.0 + Math.max(0, Number(fi.cheekVolume ?? 0.0)) * 0.05;
+  const volMul = Math.max(0.80, Math.min(1.28, Number(hairSpec.volume ?? 1.0)));
+  const lenMul = Math.max(0.70, Math.min(1.40, Number(hairSpec.length ?? 1.0)));
+  hg.scale.set(hwS, hhS, hzS);
   headCenter.add(hg);
+  const bandMat = matAccent || matHair;
 
   if (id === 'buzz') {
-    // Tight velvet close-cropped fade sitting snugly on upper skull!
-    const g = new THREE.SphereGeometry(0.351, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.42);
+    const g = new THREE.SphereGeometry(0.350, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.42);
     g.scale(1.02, 0.97, 0.97);
-    _addPart(hg, g, matHair, addInk, inkColor, 0.006, [0, 0.022, -0.024], [-0.24, 0, 0]);
-  } else if (id === 'undercut') {
-    // Clean close-cropped sides closing fully behind occiput + sculpted swept top quiff volume (ZERO back gap!)
-    const sideFade = new THREE.SphereGeometry(0.344, 24, 14, Math.PI * 0.80, Math.PI * 1.40, Math.PI * 0.14, Math.PI * 0.40);
+    _addPart(hg, g, matHair, addInk, inkColor, 0.005, [0, 0.022, -0.024], [-0.24, 0, 0]);
+  } else if (id === 'crew_cut') {
+    // Neat slightly fuller tapered crown + sharp short hairline!
+    const g = new THREE.SphereGeometry(0.353, 26, 18, 0, Math.PI * 2, 0, Math.PI * 0.46);
+    g.scale(1.02, 0.98 * (0.96 + volMul * 0.06), 0.98);
+    _addPart(hg, g, matHair, addInk, inkColor, 0.007, [0, 0.026, -0.020], [-0.28, 0, 0]);
+    _addSideburns(hg, matHair, inkColor, addInk, 0.08);
+    _addLock(hg, [[-0.18, 0.25, 0.16], [0.0, 0.295, 0.185], [0.18, 0.25, 0.16]], 0.044, 0.036, matHair, inkColor, addInk, 0.46);
+  } else if (id === 'undercut' || id === 'quiff') {
+    const sideFade = new THREE.SphereGeometry(0.345, 24, 14, Math.PI * 0.80, Math.PI * 1.40, Math.PI * 0.14, Math.PI * 0.40);
     sideFade.scale(1.02, 0.97, 0.96);
     _addPart(hg, sideFade, matHair, addInk, inkColor, 0.006, [0, 0.014, -0.020]);
-    _addLock(hg, [[-0.08, 0.26, 0.14], [-0.04, 0.355, 0.05], [0.02, 0.32, -0.14], [0.02, 0.16, -0.29]], 0.112, 0.064, matHair, inkColor, addInk, 0.72);
-    _addLock(hg, [[0.06, 0.25, 0.13], [0.10, 0.335, 0.03], [0.12, 0.29, -0.14], [0.08, 0.16, -0.27]], 0.092, 0.054, matHair, inkColor, addInk, 0.72);
-    _addLock(hg, [[-0.14, 0.24, 0.08], [-0.14, 0.305, -0.02], [-0.10, 0.22, -0.22]], 0.088, 0.050, matHair, inkColor, addInk, 0.72);
-  } else if (id === 'receding' || id === 'balding' || id === 'elderly_grey') {
-    // v10.4 Organic Receding Scalp Shell (ZERO headband tube, ZERO helmet cut edge, visibly exposed crown!)
-    _addPart(hg, _buildOrganicRecedingShellGeo(40, 14), matHair, addInk, inkColor, 0.006);
-    // Naturally tapered temple side tufts & soft lower nape feather wisps (double-tapered, zero boxy edges!)
+    const lift = id === 'quiff' ? 0.39 * volMul : 0.355 * volMul;
+    _addLock(hg, [[-0.08, 0.26, 0.16], [-0.02, lift, 0.08], [0.02, 0.33, -0.12], [0.02, 0.16, -0.29]], 0.115, 0.062, matHair, inkColor, addInk, 0.72);
+    _addLock(hg, [[0.06, 0.25, 0.15], [0.10, lift - 0.02, 0.05], [0.12, 0.29, -0.14], [0.08, 0.16, -0.27]], 0.094, 0.052, matHair, inkColor, addInk, 0.72);
+    _addLock(hg, [[-0.14, 0.24, 0.09], [-0.14, 0.305, -0.02], [-0.10, 0.22, -0.22]], 0.086, 0.048, matHair, inkColor, addInk, 0.72);
+  } else if (id === 'receding' || id === 'balding' || id === 'partially_bald' || id === 'elderly_grey' || id === 'elderly_thin') {
+    // v11.0 Organic Receding Scalp Shell: zero BackSide ink seam, skull-flush temple tufts visible from Front/3-4!
+    _addPart(hg, _buildOrganicRecedingShellGeo(40, 14), matHair, addInk, '', 0);
     for (const sx of [-1, 1]) {
-      const templeC = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sx * 0.306, 0.080, 0.085),
-        new THREE.Vector3(sx * 0.334, 0.015, 0.020),
-        new THREE.Vector3(sx * 0.310, -0.105, -0.055),
+      const templeFront = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 0.258, 0.145, 0.155),
+        new THREE.Vector3(sx * 0.312, 0.085, 0.105),
+        new THREE.Vector3(sx * 0.326, -0.045, 0.025),
       ]);
-      _addPart(hg, _buildLeafLockGeo(templeC, 12, 0.038, 0.34, 8), matHair, addInk, '', 0);
+      _addPart(hg, _buildLeafLockGeo(templeFront, 12, 0.042, 0.30, 8), matHair, addInk, '', 0);
       const backSideC = new THREE.CatmullRomCurve3([
         new THREE.Vector3(sx * 0.268, 0.090, -0.105),
         new THREE.Vector3(sx * 0.285, -0.025, -0.195),
@@ -1171,108 +1359,156 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
       ]);
       _addPart(hg, _buildLeafLockGeo(nC, 10, 0.048, 0.30, 8), matHair, addInk, '', 0);
     }
-  } else if (id === 'bun') {
-    // v10.4 Sculpted Low-Profile Chignon Bun (flush rear cushion + spiraling hair coils + temple flow sweeps + gold pin!)
-    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.95, 0.95);
-    _addSideburns(hg, matHair, inkColor, addInk, 0.09);
-    // Lateral parted hair sweeps flowing gracefully back toward the bun
+    if (id === 'elderly_thin') {
+      // Sparse soft wisps over upper crown
+      for (const sx of [-0.09, 0.0, 0.09]) {
+        const wC = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx, 0.265, 0.14),
+          new THREE.Vector3(sx * 0.8, 0.332, -0.02),
+          new THREE.Vector3(sx * 0.6, 0.255, -0.20),
+        ]);
+        _addPart(hg, _buildLeafLockGeo(wC, 10, 0.028, 0.28, 8), matHair, addInk, '', 0);
+      }
+    }
+  } else if (id === 'bun' || id === 'low_bun' || id === 'top_knot') {
+    // v11.0 Front-Swept Sculpted Bun (NEVER bald from front! Visibly frames forehead & temples!)
+    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.96, 0.96);
+    _addSideburns(hg, matHair, inkColor, addInk, 0.10);
+    // Bold visible front hairline sweep & face-framing temple locks!
+    _addLock(hg, [[-0.02, 0.308, 0.145], [-0.18, 0.255, 0.195], [-0.30, 0.135, 0.115]], 0.064, 0.028, matHair, inkColor, addInk, 0.48);
+    _addLock(hg, [[0.02, 0.308, 0.145], [0.18, 0.255, 0.195], [0.30, 0.135, 0.115]], 0.064, 0.028, matHair, inkColor, addInk, 0.48);
     for (const sx of [-1, 1]) {
       const flowC = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sx * 0.02, 0.30, 0.14),
-        new THREE.Vector3(sx * 0.18, 0.24, 0.16),
-        new THREE.Vector3(sx * 0.30, 0.14, 0.04),
-        new THREE.Vector3(sx * 0.16, 0.16, -0.27),
+        new THREE.Vector3(sx * 0.06, 0.295, 0.16),
+        new THREE.Vector3(sx * 0.22, 0.23, 0.14),
+        new THREE.Vector3(sx * 0.31, 0.13, 0.02),
+        new THREE.Vector3(sx * 0.15, id === 'low_bun' ? 0.08 : 0.16, -0.26),
       ]);
-      _addPart(hg, _buildLeafLockGeo(flowC, 14, 0.052, 0.42, 8), matHair, addInk, inkColor, 0.003);
+      _addPart(hg, _buildLeafLockGeo(flowC, 14, 0.056, 0.42, 8), matHair, addInk, inkColor, 0.003);
     }
-    // Low flush transition neck/cushion merging occiput seamlessly into sculpted ovoid bun (NO bowling-ball perch!)
-    _addPart(hg, new THREE.SphereGeometry(0.118, 16, 12), matHair, addInk, '', 0, [0, 0.165, -0.258], null, [1.22, 0.92, 0.65]);
-    _addPart(hg, new THREE.SphereGeometry(0.124, 18, 14), matHair, addInk, inkColor, 0.008, [0, 0.175, -0.305], null, [1.14, 0.86, 0.72]);
-    // 2 sculpted spiraling hair coils wrapping around bun perimeter for organic braid-twist flow!
+    const bunY = id === 'top_knot' ? 0.37 : (id === 'low_bun' ? 0.085 : 0.175);
+    const bunZ = id === 'top_knot' ? -0.10 : -0.305;
+    _addPart(hg, new THREE.SphereGeometry(0.118, 16, 12), matHair, addInk, '', 0, [0, bunY - 0.010, bunZ + 0.044], null, [1.22, 0.90, 0.65]);
+    _addPart(hg, new THREE.SphereGeometry(0.124 * volMul, 18, 14), matHair, addInk, inkColor, 0.008, [0, bunY, bunZ], null, [1.14, 0.86, 0.72]);
     const c1 = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.122, 0.16, -0.285),
-      new THREE.Vector3(-0.075, 0.268, -0.320),
-      new THREE.Vector3(0.088, 0.248, -0.332),
-      new THREE.Vector3(0.128, 0.142, -0.295),
+      new THREE.Vector3(-0.122, bunY - 0.015, bunZ + 0.020),
+      new THREE.Vector3(-0.075, bunY + 0.092, bunZ - 0.015),
+      new THREE.Vector3(0.088, bunY + 0.072, bunZ - 0.026),
+      new THREE.Vector3(0.128, bunY - 0.032, bunZ + 0.010),
     ]);
     _addPart(hg, _buildLeafLockGeo(c1, 14, 0.036, 0.56, 8), matHair, addInk, inkColor, 0.003);
-    const c2 = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.112, 0.185, -0.292),
-      new THREE.Vector3(0.045, 0.095, -0.340),
-      new THREE.Vector3(-0.082, 0.118, -0.335),
-      new THREE.Vector3(-0.115, 0.205, -0.298),
-    ]);
-    _addPart(hg, _buildLeafLockGeo(c2, 14, 0.032, 0.56, 8), matHair, addInk, inkColor, 0.003);
-    // Subtle traditional warm-gold hairpin ring framing base cleanly
     const pinMat = new THREE.MeshBasicMaterial({ color: '#e6be4c' });
-    const pinG = new THREE.TorusGeometry(0.094, 0.011, 8, 22).rotateX(Math.PI * 0.16);
-    _addPart(hg, pinG, pinMat, addInk, inkColor, 0.003, [0, 0.172, -0.278]);
-  } else if (id === 'ponytail') {
-    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.94, 0.94);
+    _addPart(hg, new THREE.TorusGeometry(0.094, 0.011, 8, 22).rotateX(id === 'top_knot' ? Math.PI * 0.48 : Math.PI * 0.16), pinMat, addInk, inkColor, 0.003, [0, bunY, bunZ + 0.026]);
+  } else if (id === 'ponytail' || id === 'low_ponytail' || id === 'high_ponytail') {
+    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.95, 0.95);
     _addSideburns(hg, matHair, inkColor, addInk, 0.10);
-    // Soft swept side-parted bangs framing forehead cleanly above eyebrows
-    _addLock(hg, [[-0.08, 0.30, 0.14], [0.06, 0.27, 0.21], [0.24, 0.18, 0.15]], 0.056, 0.024, matHair, inkColor, addInk, 0.48);
-    _addLock(hg, [[-0.06, 0.30, 0.12], [-0.20, 0.23, 0.16], [-0.30, 0.12, 0.10]], 0.052, 0.024, matHair, inkColor, addInk, 0.48);
-    // Elastic band + lush tapered S-curve ponytail with spring-bone pivot!
-    const piv = new THREE.Group(); piv.position.set(0, 0.19, -0.31);
-    _addPart(piv, new THREE.TorusGeometry(0.068, 0.018, 8, 16).rotateX(Math.PI * 0.22), matHair, addInk, inkColor, 0.006, [0, 0.0, 0.01]);
-    _addLock(piv, [[0, 0.02, 0.0], [0, -0.10, -0.14], [0.02, -0.30, -0.19], [0, -0.50, -0.12]], 0.095, 0.020, matHair, inkColor, addInk, 0.85);
-    _addLock(piv, [[0.04, 0.0, -0.02], [0.06, -0.14, -0.15], [0.07, -0.32, -0.17]], 0.052, 0.016, matHair, inkColor, addInk, 0.82);
+    _addLock(hg, [[-0.08, 0.305, 0.15], [0.06, 0.275, 0.22], [0.24, 0.18, 0.15]], 0.060, 0.026, matHair, inkColor, addInk, 0.48);
+    _addLock(hg, [[-0.06, 0.305, 0.13], [-0.20, 0.235, 0.17], [-0.30, 0.12, 0.10]], 0.056, 0.026, matHair, inkColor, addInk, 0.48);
+    const py = id === 'high_ponytail' ? 0.29 : (id === 'low_ponytail' ? 0.06 : 0.19);
+    const pz = id === 'high_ponytail' ? -0.25 : -0.31;
+    const tL = 0.50 * lenMul;
+    const piv = new THREE.Group(); piv.position.set(0, py, pz);
+    // Bright colored elastic scrunchie!
+    _addPart(piv, new THREE.TorusGeometry(0.072, 0.022, 8, 16).rotateX(Math.PI * 0.22), bandMat, addInk, inkColor, 0.005, [0, 0.0, 0.01]);
+    _addLock(piv, [[0, 0.02, 0.0], [0, -tL * 0.22, -0.14], [0.02, -tL * 0.62, -0.19], [0, -tL, -0.12]], 0.095, 0.020, matHair, inkColor, addInk, 0.85);
+    _addLock(piv, [[0.04, 0.0, -0.02], [0.06, -tL * 0.28, -0.15], [0.07, -tL * 0.66, -0.17]], 0.052, 0.016, matHair, inkColor, addInk, 0.82);
     hg.add(piv); tailBones.push(piv);
-  } else if (id === 'braided') {
-    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.94, 0.94);
+  } else if (id === 'braided' || id === 'single_braid' || id === 'double_braid') {
+    // v11.0 Woven Criss-Cross Chevron Braid Plait (ZERO 6 stacked spheres!)
+    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.96, 0.96);
     _addSideburns(hg, matHair, inkColor, addInk, 0.10);
-    _addLock(hg, [[-0.02, 0.30, 0.14], [-0.18, 0.23, 0.18], [-0.29, 0.12, 0.10]], 0.052, 0.022, matHair, inkColor, addInk, 0.50);
-    _addLock(hg, [[0.02, 0.30, 0.14], [0.18, 0.23, 0.18], [0.29, 0.12, 0.10]], 0.052, 0.022, matHair, inkColor, addInk, 0.50);
-    const piv = new THREE.Group(); piv.position.set(0, 0.04, -0.31);
-    for (let i = 0; i < 6; i++) {
-      const side = (i % 2 === 0 ? -1 : 1) * 0.024;
-      _addPart(piv, new THREE.SphereGeometry(0.062 - i * 0.004, 10, 8), matHair, addInk, inkColor, 0.006, [side, -i * 0.082, -0.025], [0, 0, side * 5.0], [0.95, 1.24, 0.82]);
+    _addLock(hg, [[-0.02, 0.308, 0.15], [-0.18, 0.238, 0.195], [-0.29, 0.12, 0.105]], 0.058, 0.024, matHair, inkColor, addInk, 0.50);
+    _addLock(hg, [[0.02, 0.308, 0.15], [0.18, 0.238, 0.195], [0.29, 0.12, 0.105]], 0.058, 0.024, matHair, inkColor, addInk, 0.50);
+    const buildChevronPlait = (ox, oy, oz) => {
+      const piv = new THREE.Group(); piv.position.set(ox, oy, oz);
+      const nLinks = 7;
+      const stepY = 0.068 * lenMul;
+      for (let i = 0; i < nLinks; i++) {
+        const t = i / (nLinks - 1);
+        const w = 0.056 * (1.0 - t * 0.42);
+        const y0 = -i * stepY;
+        const side = i % 2 === 0 ? -1 : 1;
+        // Overlapping angled chevron strand wrapping tightly over opposite half!
+        const lkC = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * w * 0.72, y0 + stepY * 0.55, -0.008),
+          new THREE.Vector3(0, y0 + stepY * 0.18, 0.018),
+          new THREE.Vector3(-side * w * 0.65, y0 - stepY * 0.26, -0.010),
+        ]);
+        _addPart(piv, _buildLeafLockGeo(lkC, 8, w * 0.68, 0.62, 8), matHair, addInk, inkColor, 0.004);
+      }
+      const endY = -nLinks * stepY;
+      _addPart(piv, new THREE.TorusGeometry(0.036, 0.012, 8, 14).rotateX(Math.PI * 0.5), bandMat, addInk, inkColor, 0.004, [0, endY + 0.02, -0.004]);
+      _addLock(piv, [[0, endY + 0.01, -0.004], [0, endY - 0.06, -0.010], [0, endY - 0.12, -0.006]], 0.038, 0.009, matHair, inkColor, addInk, 0.85);
+      hg.add(piv); tailBones.push(piv);
+    };
+    if (id === 'double_braid') {
+      buildChevronPlait(-0.26, 0.04, -0.14);
+      buildChevronPlait(0.26, 0.04, -0.14);
+    } else {
+      buildChevronPlait(0, 0.04, -0.31);
     }
-    hg.add(piv); tailBones.push(piv);
   } else if (id === 'pigtails') {
     _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.92, 0.92);
     _addLock(hg, [[-0.08, 0.29, 0.15], [0.06, 0.26, 0.22], [0.22, 0.19, 0.16]], 0.050, 0.022, matHair, inkColor, addInk, 0.50);
     for (const sx of [-1, 1]) {
       const piv = new THREE.Group(); piv.position.set(sx * 0.33, 0.12, -0.05);
-      _addPart(piv, new THREE.TorusGeometry(0.062, 0.018, 8, 16).rotateY(Math.PI * 0.5), matHair, addInk, inkColor, 0.006);
-      _addLock(piv, [[0, 0, 0], [sx * 0.08, -0.08, -0.02], [sx * 0.11, -0.26, -0.04]], 0.082, 0.022, matHair, inkColor, addInk, 0.88);
+      _addPart(piv, new THREE.TorusGeometry(0.062, 0.018, 8, 16).rotateY(Math.PI * 0.5), bandMat, addInk, inkColor, 0.006);
+      _addLock(piv, [[0, 0, 0], [sx * 0.08, -0.08, -0.02], [sx * 0.11, -0.26 * lenMul, -0.04]], 0.082, 0.022, matHair, inkColor, addInk, 0.88);
       hg.add(piv); tailBones.push(piv);
     }
   } else if (id === 'bob') {
-    // Chin-length contoured inverted bob with soft inward curved tips + swept side bangs!
     _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.98, 0.98);
-    // Side framing curtains curving cleanly around cheeks (zero box helmet!)
     for (const sx of [-1, 1]) {
       _addLock(hg, [[sx * 0.14, 0.30, 0.10], [sx * 0.33, 0.18, 0.08], [sx * 0.35, 0.00, 0.06], [sx * 0.29, -0.17, 0.10]], 0.095, 0.042, matHair, inkColor, addInk, 0.62);
       _addLock(hg, [[sx * 0.16, 0.28, -0.02], [sx * 0.34, 0.12, -0.07], [sx * 0.32, -0.12, -0.09], [sx * 0.22, -0.20, -0.10]], 0.104, 0.052, matHair, inkColor, addInk, 0.66);
     }
     _addLock(hg, [[-0.08, 0.30, 0.12], [0.06, 0.26, 0.22], [0.24, 0.18, 0.16]], 0.058, 0.026, matHair, inkColor, addInk, 0.45);
     _addLock(hg, [[-0.08, 0.29, 0.12], [-0.22, 0.22, 0.18], [-0.30, 0.10, 0.14]], 0.052, 0.024, matHair, inkColor, addInk, 0.45);
-  } else if (id === 'long' || id === 'long_layered' || id === 'very_long' || id === 'straight' || id === 'wavy') {
-    const len = id === 'very_long' ? 0.66 : (id === 'long' || id === 'long_layered' ? 0.48 : 0.38);
+  } else if (id === 'long' || id === 'long_straight' || id === 'long_layered' || id === 'layered_hair' || id === 'very_long' || id === 'straight' || id === 'straight_medium' || id === 'wavy') {
+    const len = (id === 'very_long' ? 0.66 : (id === 'long' || id === 'long_straight' || id === 'long_layered' || id === 'layered_hair' ? 0.48 : 0.38)) * lenMul;
     _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.96, 0.96);
     _addLock(hg, [[-0.02, 0.31, 0.13], [-0.18, 0.23, 0.19], [-0.30, 0.10, 0.12]], 0.060, 0.026, matHair, inkColor, addInk, 0.48);
     _addLock(hg, [[0.02, 0.31, 0.13], [0.18, 0.23, 0.19], [0.30, 0.10, 0.12]], 0.060, 0.026, matHair, inkColor, addInk, 0.48);
     const piv = new THREE.Group(); piv.position.set(0, 0.04, -0.26);
-    // Cascading multi-strand layered locks with spring-bone pivot!
     const strands = [-0.22, -0.11, 0, 0.11, 0.22];
     for (let i = 0; i < strands.length; i++) {
       const sx = strands[i];
       const wave = id === 'wavy' ? ((i % 2 === 0 ? 1 : -1) * 0.055) : 0.0;
-      const layerLen = id === 'long_layered' ? len * (0.76 + (1 - Math.abs(sx) * 2.5) * 0.28) : len;
+      const layerLen = (id === 'long_layered' || id === 'layered_hair') ? len * (0.76 + (1 - Math.abs(sx) * 2.5) * 0.28) : len;
       _addLock(piv, [[sx, 0.06, -0.02], [sx + wave, -layerLen * 0.35, -0.08], [sx - wave, -layerLen * 0.72, -0.06], [sx, -layerLen, -0.02]], 0.088, 0.026, matHair, inkColor, addInk, 0.56);
     }
     hg.add(piv); tailBones.push(piv);
     for (const sx of [-1, 1]) {
       _addLock(hg, [[sx * 0.26, 0.18, 0.02], [sx * 0.33, -0.04, 0.02], [sx * 0.29, -len * 0.58, 0.04]], 0.068, 0.024, matHair, inkColor, addInk, 0.58);
     }
-  } else if (id === 'curly' || id === 'curls') {
-    // v10.4 Soft Natural Cohesive Grandmother Coiffure:
-    // - Smooth matte crown flowing smoothly into an integrated low chignon bun (ZERO parallel grooves, ZERO horizontal band!)
+  } else if (id === 'curly') {
+    // v11.0 Modern Youthful Textured Curly Crown (e.g. teen boy Dev — ZERO granny chignon bun!)
+    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.96, 0.96);
+    _addSideburns(hg, matHair, inkColor, addInk, 0.10);
+    const curlPts = [
+      // Crown dome clusters
+      [0.00, 0.34, 0.06, 0.105], [-0.14, 0.31, 0.08, 0.092], [0.14, 0.31, 0.08, 0.092],
+      [-0.22, 0.25, 0.03, 0.088], [0.22, 0.25, 0.03, 0.088],
+      // Lively front forehead curl fringe (safely high above brows!)
+      [-0.18, 0.25, 0.19, 0.072], [-0.05, 0.29, 0.21, 0.078], [0.09, 0.28, 0.21, 0.076], [0.20, 0.23, 0.18, 0.068],
+      // Rear/upper-nape natural curl volume
+      [-0.16, 0.26, -0.14, 0.092], [0.02, 0.30, -0.16, 0.098], [0.18, 0.25, -0.13, 0.090],
+      [-0.22, 0.14, -0.22, 0.080], [0.22, 0.14, -0.22, 0.080], [0.0, 0.16, -0.26, 0.088],
+    ];
+    for (const [cx, cy, cz, cr] of curlPts) {
+      _addPart(hg, new THREE.SphereGeometry(cr * volMul, 12, 10), matHair, addInk, inkColor, 0.005, [cx, cy, cz], null, [1.08, 0.92, 1.0]);
+    }
+  } else if (id === 'afro') {
+    // Lush full rounded Afro silhouette with overlapping textured curl lobes!
+    _addPart(hg, new THREE.SphereGeometry(0.415 * volMul, 24, 18), matHair, addInk, inkColor, 0.010, [0, 0.125, -0.045], null, [1.06, 0.96, 1.02]);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      _addPart(hg, new THREE.SphereGeometry(0.115 * volMul, 10, 8), matHair, addInk, inkColor, 0.004, [Math.cos(a) * 0.30, 0.22 + (i % 2) * 0.05, Math.sin(a) * 0.27 - 0.05]);
+    }
+  } else if (id === 'curls') {
+    // Classic Dignified Cohesive Chignon Coiffure (preserves v10.4 Savitri elderly silhouette!)
     _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.98, 0.98);
     _addSideburns(hg, matHair, inkColor, addInk, 0.08);
-    // Gentle sweeping crown-to-bun flow waves converging softly at the nape bun base
     for (const sx of [-1, 1]) {
       const upperFlow = new THREE.CatmullRomCurve3([
         new THREE.Vector3(sx * 0.02, 0.312, 0.135),
@@ -1289,7 +1525,6 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
       ]);
       _addPart(hg, _buildLeafLockGeo(templeWave, 14, 0.048, 0.34, 8), matHair, addInk, '', 0);
     }
-    // Seamless merged nape cushion + soft ovoid chignon + delicate integrated twist wrap
     _addPart(hg, new THREE.SphereGeometry(0.118, 16, 12), matHair, addInk, '', 0, [0, 0.068, -0.268], null, [1.24, 0.90, 0.68]);
     _addPart(hg, new THREE.SphereGeometry(0.126, 18, 14), matHair, addInk, inkColor, 0.007, [0, 0.075, -0.304], null, [1.14, 0.92, 0.72]);
     const chWrap = new THREE.CatmullRomCurve3([
@@ -1300,7 +1535,6 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
     ]);
     _addPart(hg, _buildLeafLockGeo(chWrap, 12, 0.032, 0.46, 8), matHair, addInk, '', 0);
   } else if (id === 'spiky') {
-    // Stylized curved anime tapered flame locks (ZERO rigid triangle cones!)
     _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.92, 0.92);
     _addSideburns(hg, matHair, inkColor, addInk, 0.11);
     const locks = [
@@ -1314,16 +1548,13 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
     ];
     for (const pts of locks) _addLock(hg, pts, 0.072, 0.012, matHair, inkColor, addInk, 0.72);
   } else if (id === 'messy') {
-    // v10.4 Controlled Skull-Hugging Messy Hair: individual double-tapered locks lying flush along crown (ZERO spikes/bumps!)
     _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.96, 0.97);
     _addSideburns(hg, matHair, inkColor, addInk, 0.12);
-    // Asymmetric textured front-side fringe framing forehead cleanly above TOI eyebrows (no flat bar, no protruding crown arch!)
     const fLocks = [
       { pts: [[-0.22, 0.20, 0.16], [-0.11, 0.265, 0.21], [-0.02, 0.198, 0.235]], r: 0.052, ink: 0.004 },
       { pts: [[-0.08, 0.27, 0.17], [0.05, 0.258, 0.215], [0.16, 0.195, 0.195]], r: 0.050, ink: 0.004 },
       { pts: [[0.06, 0.27, 0.14], [0.20, 0.232, 0.165], [0.28, 0.155, 0.105]], r: 0.044, ink: 0.003 },
       { pts: [[-0.26, 0.19, 0.11], [-0.16, 0.278, 0.13], [-0.04, 0.295, 0.07]], r: 0.050, ink: 0.002 },
-      // Flush rear-sweeping layered locks hugging skull curvature strictly inside dome radius (ZERO bumps!)
       { pts: [[-0.14, 0.282, 0.04], [-0.16, 0.245, -0.14], [-0.11, 0.115, -0.295]], r: 0.054, ink: 0 },
       { pts: [[0.04, 0.290, 0.03], [0.09, 0.252, -0.14], [0.07, 0.115, -0.305]], r: 0.056, ink: 0 },
       { pts: [[-0.26, 0.145, -0.06], [-0.285, 0.025, -0.195], [-0.205, -0.105, -0.262]], r: 0.048, ink: 0 },
@@ -1340,7 +1571,6 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
       _addLock(hg, [[0, 0.31, 0.14], [-0.14, 0.27, 0.21], [-0.28, 0.15, 0.14]], 0.064, 0.024, matHair, inkColor, addInk, 0.48);
       _addLock(hg, [[0, 0.31, 0.14], [0.14, 0.27, 0.21], [0.28, 0.15, 0.14]], 0.064, 0.024, matHair, inkColor, addInk, 0.48);
     } else {
-      // Soft feathered arched bangs lifted safely above TOI brows!
       _addLock(hg, [[-0.22, 0.22, 0.16], [-0.10, 0.28, 0.22], [-0.02, 0.21, 0.24]], 0.056, 0.020, matHair, inkColor, addInk, 0.48);
       _addLock(hg, [[-0.02, 0.28, 0.20], [0.10, 0.28, 0.22], [0.22, 0.21, 0.17]], 0.056, 0.022, matHair, inkColor, addInk, 0.48);
     }
@@ -1351,12 +1581,29 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
       _addLock(hg, [[sx, 0.27, 0.11], [sx, 0.35, -0.02], [sx * 0.9, 0.26, -0.24], [sx * 0.8, 0.12, -0.32]], 0.072, 0.036, matHair, inkColor, addInk, 0.65);
     }
   } else {
-    // `short` | `short_straight` | `side_part` | `parted_short` | `short_fluffy`
-    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.92, 0.92);
+    // v11.0 Polished Full-Crown `side_part` | `parted_short` | `short` | `straight_short` | `short_fluffy`
+    _addSkullBackVolume(hg, matHair, inkColor, addInk, 0.97, 0.97);
     _addSideburns(hg, matHair, inkColor, addInk, 0.11);
-    // Defined diagonal side-part sweep framing forehead naturally!
-    _addLock(hg, [[-0.14, 0.28, 0.15], [0.02, 0.32, 0.20], [0.22, 0.24, 0.14]], 0.070, 0.028, matHair, inkColor, addInk, 0.56);
-    _addLock(hg, [[-0.16, 0.27, 0.12], [-0.26, 0.20, 0.14], [-0.31, 0.11, 0.08]], 0.052, 0.024, matHair, inkColor, addInk, 0.56);
+    // Broad sculpted diagonal wave sweeping smoothly across top + tucked neat temple lock (ZERO tiny floating lump!)
+    const mainSweep = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.18, 0.26, 0.16),
+      new THREE.Vector3(-0.02, 0.315, 0.185),
+      new THREE.Vector3(0.18, 0.272, 0.165),
+      new THREE.Vector3(0.30, 0.165, 0.075),
+    ]);
+    _addPart(hg, _buildLeafLockGeo(mainSweep, 14, 0.072 * volMul, 0.48, 8), matHair, addInk, inkColor, 0.005);
+    const smallSide = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.16, 0.27, 0.14),
+      new THREE.Vector3(-0.27, 0.20, 0.13),
+      new THREE.Vector3(-0.315, 0.10, 0.05),
+    ]);
+    _addPart(hg, _buildLeafLockGeo(smallSide, 10, 0.052, 0.42, 8), matHair, addInk, inkColor, 0.004);
+    const crownSweep = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.08, 0.305, 0.12),
+      new THREE.Vector3(0.06, 0.325, 0.02),
+      new THREE.Vector3(0.12, 0.245, -0.18),
+    ]);
+    _addPart(hg, _buildLeafLockGeo(crownSweep, 12, 0.068, 0.40, 8), matHair, addInk, '', 0);
     if (id === 'short_fluffy') {
       _addLock(hg, [[0.0, 0.31, 0.10], [0.06, 0.38, 0.04], [0.14, 0.32, -0.10]], 0.072, 0.034, matHair, inkColor, addInk, 0.72);
     }
@@ -1365,13 +1612,20 @@ export function buildHairstyle({ headCenter, style, matHair, inkColor, addInk })
 }
 
 /**
- * Build contoured jawline-hugging Facial Hair (mouth & lips 100% unobstructed — zero ninja mask!).
+ * Build contoured jawline-hugging Facial Hair (v11.0):
+ * - Thin flat-Z tapered jaw contour beard (ZERO thick plastic U-tube chin-strap!)
+ * - Crisp high-visibility moustache/handlebar/walrus proud of `cheekVolume` right under nose!
  */
-export function buildFacialHair({ headCenter, style, matHair, inkColor, addInk }) {
+export function buildFacialHair({ headCenter, style, matHair, inkColor, addInk, fi = {}, headHex = '#faf8fc' }) {
   const id = String(style || 'clean_shaven').toLowerCase();
   if (!id || id === 'clean_shaven' || id === 'none') return;
   const fg = new THREE.Group();
   fg.name = `facial_hair_${id}`;
+  const hwS = Math.max(0.90, Math.min(1.16, Number(fi.headWidth ?? 1.0)));
+  const hhS = Math.max(0.90, Math.min(1.14, Number(fi.headHeight ?? 1.0)));
+  const chV = Math.max(0, Number(fi.cheekVolume ?? 0.0));
+  const zProud = 0.328 * (1.0 + chV * 0.08);
+  fg.scale.set(hwS, hhS, 1.0);
   headCenter.add(fg);
 
   if (id === 'stubble') {
@@ -1379,52 +1633,70 @@ export function buildFacialHair({ headCenter, style, matHair, inkColor, addInk }
       const sc = document.createElement('canvas'); sc.width = 128; sc.height = 128;
       const sctx = sc.getContext('2d');
       const rng = _mulberry(99);
+      const hc = new THREE.Color(headHex || '#faf8fc');
+      const isWarm = (hc.r * 0.299 + hc.g * 0.587 + hc.b * 0.114) < 0.78;
       sctx.clearRect(0, 0, 128, 128);
-      for (let i = 0; i < 650; i++) {
-        const x = rng() * 128, y = 24 + rng() * 98;
-        sctx.fillStyle = `rgba(60,52,68,${0.12 + rng() * 0.18})`;
-        sctx.fillRect(x, y, 1.5, 2.2);
+      for (let i = 0; i < 720; i++) {
+        const x = 14 + rng() * 100, y = 26 + rng() * 94;
+        sctx.fillStyle = isWarm ? `rgba(38,24,18,${0.18 + rng() * 0.22})` : `rgba(54,48,66,${0.14 + rng() * 0.18})`;
+        sctx.fillRect(x, y, 1.4, 2.0);
       }
       const stTex = new THREE.CanvasTexture(sc);
       const stubM = new THREE.MeshBasicMaterial({ map: stTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
-      const g = new THREE.SphereGeometry(0.339, 18, 10, Math.PI * 0.24, Math.PI * 0.52, Math.PI * 0.62, Math.PI * 0.22);
-      g.scale(1.02, 0.97, 0.96);
+      const g = new THREE.SphereGeometry(0.340, 18, 10, Math.PI * 0.24, Math.PI * 0.52, Math.PI * 0.62, Math.PI * 0.22);
+      g.scale(1.02, 0.97, 0.96 + chV * 0.08);
       fg.add(new THREE.Mesh(g, stubM));
     }
   } else if (id === 'moustache' || id === 'handlebar_moustache' || id === 'walrus_moustache') {
     for (const sx of [-1, 1]) {
-      const r0 = id === 'walrus_moustache' ? 0.028 : 0.022;
-      const r1 = id === 'handlebar_moustache' ? 0.010 : 0.016;
-      const tipY = id === 'handlebar_moustache' ? -0.052 : -0.082;
-      const tipX = sx * (id === 'handlebar_moustache' ? 0.118 : 0.092);
-      _addLock(fg, [[sx * 0.006, -0.068, 0.318], [sx * 0.052, -0.068, 0.312], [tipX, tipY, 0.288]], r0, r1, matHair, inkColor, addInk, 0.72);
+      const r0 = id === 'walrus_moustache' ? 0.028 : 0.023;
+      const r1 = id === 'handlebar_moustache' ? 0.009 : 0.014;
+      if (id === 'handlebar_moustache') {
+        _addLock(fg, [
+          [sx * 0.006, -0.056, zProud + 0.006],
+          [sx * 0.062, -0.060, zProud - 0.006],
+          [sx * 0.118, -0.072, zProud - 0.032],
+          [sx * 0.132, -0.044, zProud - 0.036],
+        ], r0, r1, matHair, inkColor, addInk, 0.65);
+      } else {
+        _addLock(fg, [
+          [sx * 0.006, -0.056, zProud + 0.006],
+          [sx * 0.058, -0.062, zProud - 0.006],
+          [sx * 0.104, id === 'walrus_moustache' ? -0.092 : -0.078, zProud - 0.030],
+        ], r0, r1, matHair, inkColor, addInk, 0.65);
+      }
     }
   } else if (id === 'short_beard' || id === 'full_beard' || id === 'long_beard') {
-    const drop = id === 'long_beard' ? -0.36 : (id === 'full_beard' ? -0.27 : -0.215);
-    // Cleanly tailored chin + sideburn jawline band BELOW the mouth (mouth expression stays 100% readable!)
+    const drop = id === 'long_beard' ? -0.35 : (id === 'full_beard' ? -0.265 : -0.225);
+    const thick = id === 'short_beard' ? 0.046 : (id === 'full_beard' ? 0.056 : 0.062);
+    // Natural trimmed jaw-to-chin beard (dark matte shade without loud grey wire-strap rim!)
+    const beardMat = (matHair && matHair.clone) ? matHair.clone() : matHair;
+    if (beardMat?.uniforms?.uSheenAmt) beardMat.uniforms.uSheenAmt.value = 0.02;
+    if (beardMat?.uniforms?.uRimAmt) beardMat.uniforms.uRimAmt.value = 0.04;
     for (const sx of [-1, 1]) {
-      _addLock(fg, [
-        [sx * 0.295, 0.02, 0.10],
-        [sx * 0.265, -0.11, 0.18],
-        [sx * 0.165, -0.20, 0.245],
-        [0, drop * 0.96, 0.268],
-      ], id === 'short_beard' ? 0.044 : 0.056, id === 'long_beard' ? 0.068 : 0.052, matHair, inkColor, addInk, 0.72);
+      const bC = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(sx * 0.296, 0.020, 0.095),
+        new THREE.Vector3(sx * 0.268, -0.105, 0.184),
+        new THREE.Vector3(sx * 0.155, -0.192, zProud * 0.78),
+        new THREE.Vector3(0, drop * 0.94, zProud * 0.84),
+      ]);
+      _addPart(fg, _buildLeafLockGeo(bC, 14, thick, 0.48, 8), beardMat, addInk, '', 0);
     }
-    if (id !== 'short_beard') {
-      _addPart(fg, new THREE.SphereGeometry(0.115, 14, 10), matHair, addInk, inkColor, 0.007, [0, drop * 0.92, 0.215], null, [1.05, id === 'long_beard' ? 1.25 : 0.80, 0.65]);
-    }
-    // Trim sculpted upper-lip moustache sitting cleanly above mouth opening
+    // Chin pad connecting smoothly under lower lip so short_beard reads as real facial hair (not a strap!)
+    _addPart(fg, new THREE.SphereGeometry(id === 'short_beard' ? 0.088 : 0.112, 14, 10), beardMat, addInk, inkColor, 0.004, [0, id === 'short_beard' ? -0.225 : drop * 0.90, zProud * 0.65], null, [1.35, id === 'long_beard' ? 1.25 : 0.72, 0.50]);
     for (const sx of [-1, 1]) {
-      _addLock(fg, [[sx * 0.006, -0.068, 0.318], [sx * 0.050, -0.068, 0.312], [sx * 0.092, -0.084, 0.290]], 0.018, 0.014, matHair, inkColor, addInk, 0.70);
+      _addLock(fg, [[sx * 0.006, -0.056, zProud + 0.005], [sx * 0.054, -0.060, zProud - 0.005], [sx * 0.096, -0.078, zProud - 0.028]], 0.018, 0.011, beardMat, '', addInk, 0.62);
     }
   }
 }
 
 /**
- * Build anchored 3D Accessories (`glasses`, `sunglasses`, `watch`, `necklace`, `pearls`, `earrings`,
- * `cap`, `officer_cap`, `straw_hat`, `beanie`, `turban`, `bindi`, `scarf`, `backpack`, `belt`, `floral_crown`).
+ * Build anchored 3D Accessories (`glasses`, `round_glasses`, `square_glasses`, `sunglasses`,
+ * `watch`, `necklace`, `pearls`, `earrings`, `cap`, `officer_cap`, `police_cap`, `guard_cap`,
+ * `straw_hat`, `beanie`, `turban`, `bindi`, `scarf`, `backpack`, `bag`, `belt`, `floral_crown`,
+ * `headset`, `whistle_lanyard`, `badge`, `tie`, `bracelets`, `ring`).
  */
-export function buildAccessories({ accessories = [], headCenter, chest, armL, armR, pelvis, m, inkColor, mkToon, addInk, lightDir }) {
+export function buildAccessories({ accessories = [], headCenter, chest, armL, armR, pelvis, m, fi = {}, inkColor, mkToon, addInk, lightDir, hasBuiltInBadge = false }) {
   const list = Array.isArray(accessories) ? accessories : [];
   if (!list.length) return;
   const gMat = mkToon('#382844', '#22182b', '#140c1a', { sheenAmt: 0.22, lightDir });
@@ -1432,43 +1704,119 @@ export function buildAccessories({ accessories = [], headCenter, chest, armL, ar
   const goldMat = mkToon('#f2c84b', '#c79a26', '#7d5c0d', { sheenAmt: 0.14, lightDir });
   const pearlMat = mkToon('#fffdf7', '#e5dfec', '#bab2c4', { sheenAmt: 0.08, lightDir });
 
+  const hwS = Math.max(0.88, Math.min(1.16, Number(fi.headWidth ?? 1.0)));
+  const esS = Math.max(0.86, Math.min(1.14, Number(fi.eyeSpacing ?? 1.0)));
+  const chV = Math.max(0, Number(fi.cheekVolume ?? 0.0));
+  const lensX = 0.114 * esS * hwS;
+  const lensZ = 0.342 * (1.0 + chV * 0.08);
+
+  const _roundedRectFrame = (w = 0.165, h = 0.118, r = 0.026) => {
+    const hw = w * 0.5, hh = h * 0.5;
+    const pts = [
+      new THREE.Vector3(-hw + r, hh, 0), new THREE.Vector3(hw - r, hh, 0),
+      new THREE.Vector3(hw, hh - r, 0), new THREE.Vector3(hw, -hh + r, 0),
+      new THREE.Vector3(hw - r, -hh, 0), new THREE.Vector3(-hw + r, -hh, 0),
+      new THREE.Vector3(-hw, -hh + r, 0), new THREE.Vector3(-hw, hh - r, 0),
+    ];
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.25), 28, 0.010, 6, true);
+  };
+
   for (const raw of list) {
     const id = String(raw || '').toLowerCase();
     if (id === 'glasses' || id === 'round_glasses' || id === 'square_glasses' || id === 'sunglasses') {
-      const segs = id === 'square_glasses' ? 4 : 24;
-      const rotZ = id === 'square_glasses' ? Math.PI * 0.25 : 0;
+      const isSquare = id === 'square_glasses';
       for (const s of [-1, 1]) {
-        _addPart(headCenter, new THREE.TorusGeometry(0.088, 0.012, 8, segs), gMat, addInk, inkColor, 0.003, [s * 0.116, -0.002, 0.336], [0, s * 0.16, rotZ]);
+        const frameG = isSquare ? _roundedRectFrame(0.162, 0.114, 0.024) : new THREE.TorusGeometry(0.084, 0.0105, 8, 26);
+        _addPart(headCenter, frameG, gMat, addInk, inkColor, 0.002, [s * lensX, -0.002, lensZ], [0, s * 0.16, 0]);
         const tCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(s * 0.200, 0.002, 0.312),
-          new THREE.Vector3(s * 0.304, 0.004, 0.165),
-          new THREE.Vector3(s * 0.320, -0.006, 0.014),
+          new THREE.Vector3(s * (lensX + 0.078), 0.006, lensZ - 0.022),
+          new THREE.Vector3(s * 0.308 * hwS, 0.008, 0.165),
+          new THREE.Vector3(s * 0.326 * hwS, -0.006, 0.014),
         ]);
-        _addPart(headCenter, new THREE.TubeGeometry(tCurve, 8, 0.008, 6, false), gMat, addInk, inkColor, 0.002);
+        _addPart(headCenter, new THREE.TubeGeometry(tCurve, 8, 0.007, 6, false), gMat, addInk, inkColor, 0.002);
         if (id === 'sunglasses') {
-          _addPart(headCenter, new THREE.CircleGeometry(0.082, 16), darkShade, addInk, inkColor, 0, [s * 0.116, -0.002, 0.334], [0, s * 0.16, 0]);
+          _addPart(headCenter, new THREE.CircleGeometry(0.080, 16), darkShade, addInk, inkColor, 0, [s * lensX, -0.002, lensZ - 0.002], [0, s * 0.16, 0]);
         }
       }
-      _addPart(headCenter, new THREE.CapsuleGeometry(0.009, 0.056, 4, 6).rotateZ(Math.PI * 0.5), gMat, addInk, inkColor, 0.002, [0, 0.004, 0.348]);
+      _addPart(headCenter, new THREE.CapsuleGeometry(0.008, Math.max(0.036, (lensX - 0.080) * 1.9), 4, 6).rotateZ(Math.PI * 0.5), gMat, addInk, inkColor, 0.002, [0, 0.004, lensZ + 0.006]);
     } else if (id === 'bindi') {
-      _addPart(headCenter, new THREE.CircleGeometry(0.018, 12), mkToon('#d92638', '#a81c2a', '#690f18'), addInk, '', 0, [0, 0.12, 0.322]);
+      _addPart(headCenter, new THREE.CircleGeometry(0.018, 12), mkToon('#d92638', '#a81c2a', '#690f18'), addInk, '', 0, [0, 0.125, lensZ - 0.014]);
     } else if (id === 'earrings') {
       for (const s of [-1, 1]) {
-        _addPart(headCenter, new THREE.TorusGeometry(0.022, 0.007, 6, 14), goldMat, addInk, inkColor, 0.003, [s * 0.328, -0.068, 0.02]);
+        _addPart(headCenter, new THREE.TorusGeometry(0.022, 0.007, 6, 14), goldMat, addInk, inkColor, 0.003, [s * 0.332 * hwS, -0.068, 0.02]);
       }
     } else if (id === 'watch' && armL?.forearm) {
       const bandM = createFabricMaterial(mkToon, 'leather', '#4a382e', { lightDir });
       _addPart(armL.forearm, new THREE.TorusGeometry(m.foreArmR * 0.94, 0.013, 8, 18).rotateX(Math.PI * 0.5), bandM, addInk, inkColor, 0.004, [0, -0.025, 0.008]);
       _addPart(armL.forearm, new THREE.CylinderGeometry(0.022, 0.022, 0.014, 14).rotateX(Math.PI * 0.5), goldMat, addInk, inkColor, 0.003, [0, -0.025, m.foreArmR * 1.02 + 0.008]);
+    } else if (id === 'bracelets' && armR?.forearm) {
+      for (const oy of [-0.022, -0.044]) {
+        _addPart(armR.forearm, new THREE.TorusGeometry(m.foreArmR * 0.92, 0.010, 6, 18).rotateX(Math.PI * 0.5), goldMat, addInk, inkColor, 0.003, [0, oy, 0.008]);
+      }
+    } else if (id === 'ring' && armR?.wrist) {
+      _addPart(armR.wrist, new THREE.TorusGeometry(0.016, 0.005, 6, 12), goldMat, addInk, inkColor, 0.002, [0.024, -0.046, 0.014]);
     } else if ((id === 'necklace' || id === 'pearls') && chest) {
       for (let i = -4; i <= 4; i++) {
         const a = i * 0.22;
         _addPart(chest, new THREE.SphereGeometry(id === 'pearls' ? 0.019 : 0.014, 8, 8), id === 'pearls' ? pearlMat : goldMat, addInk, inkColor, 0.003, [Math.sin(a) * 0.155, m.torsoH * 0.40 - Math.cos(a) * 0.03, Math.cos(a) * (m.hdTop + 0.018)]);
       }
-    } else if (id === 'cap' || id === 'officer_cap') {
-      const cm = createFabricMaterial(mkToon, 'cotton', id === 'officer_cap' ? '#4c5c3a' : '#3b78b5', { lightDir });
-      _addPart(headCenter, new THREE.SphereGeometry(0.356, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.46), cm, addInk, inkColor, 0.011, [0, 0.078, -0.018], [-0.14, 0, 0]);
-      _addPart(headCenter, new THREE.CylinderGeometry(0.28, 0.30, 0.036, 18, 1, false, -Math.PI * 0.42, Math.PI * 0.84), cm, addInk, inkColor, 0.008, [0, 0.18, 0.20], [0.16, 0, 0]);
+    } else if (id === 'badge' && chest && !hasBuiltInBadge) {
+      _addPart(chest, new THREE.CylinderGeometry(0.028, 0.020, 0.012, 6).rotateX(Math.PI * 0.5), goldMat, addInk, inkColor, 0.003, [m.hwTop * 0.44, m.torsoH * 0.14, m.hdTop + 0.018]);
+    } else if (id === 'tie' && chest) {
+      _addPart(chest, new THREE.SphereGeometry(0.020, 10, 8), darkShade, addInk, inkColor, 0.004, [0, m.torsoH * 0.34, m.hdTop + 0.014], null, [1.05, 0.82, 0.55]);
+      _addPart(chest, new THREE.CapsuleGeometry(0.018, m.torsoH * 0.38, 6, 8), darkShade, addInk, inkColor, 0.004, [0, m.torsoH * 0.12, m.hdTop + 0.020], null, [1.0, 1.0, 0.34]);
+    } else if (id === 'whistle_lanyard' && chest) {
+      const lRed = mkToon('#b83434', '#872222', '#521111', { lightDir });
+      const lCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.088, m.torsoH * 0.39, -0.02),
+        new THREE.Vector3(-0.055, m.torsoH * 0.31, m.hdTop + 0.024),
+        new THREE.Vector3(0.0, m.torsoH * 0.08, m.hdTop + 0.028),
+        new THREE.Vector3(0.055, m.torsoH * 0.31, m.hdTop + 0.024),
+        new THREE.Vector3(0.088, m.torsoH * 0.39, -0.02),
+      ]);
+      _addPart(chest, new THREE.TubeGeometry(lCurve, 18, 0.0065, 6, false), lRed, addInk, inkColor, 0.002);
+      // Brass police/guard whistle resting on sternum!
+      _addPart(chest, new THREE.CylinderGeometry(0.018, 0.018, 0.028, 12).rotateZ(Math.PI * 0.5), goldMat, addInk, inkColor, 0.003, [0, m.torsoH * 0.055, m.hdTop + 0.032]);
+    } else if (id === 'headset') {
+      // Tactical police/support earcup + curved headband arc + boom mic!
+      const hArc = new THREE.TorusGeometry(0.352 * hwS, 0.012, 8, 28, Math.PI * 0.65).rotateZ(Math.PI * 0.175);
+      _addPart(headCenter, hArc, darkShade, addInk, inkColor, 0.004, [0, 0.03, 0.02]);
+      _addPart(headCenter, new THREE.CylinderGeometry(0.052, 0.052, 0.034, 14).rotateZ(Math.PI * 0.5), darkShade, addInk, inkColor, 0.005, [-0.342 * hwS, -0.015, 0.03]);
+      const boomC = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.342 * hwS, -0.032, 0.055),
+        new THREE.Vector3(-0.275 * hwS, -0.095, 0.255),
+        new THREE.Vector3(-0.108 * hwS, -0.112, lensZ - 0.008),
+      ]);
+      _addPart(headCenter, new THREE.TubeGeometry(boomC, 12, 0.007, 6, false), darkShade, addInk, inkColor, 0.002);
+      _addPart(headCenter, new THREE.SphereGeometry(0.014, 8, 6), darkShade, addInk, inkColor, 0.002, [-0.108 * hwS, -0.112, lensZ - 0.008]);
+    } else if (id === 'cap' || id === 'officer_cap' || id === 'police_cap' || id === 'guard_cap') {
+      // v11.0 Structured Peaked Visor Cap (ZERO mushroom blob!)
+      const isPolice = id === 'police_cap';
+      const isGuard = id === 'guard_cap' || id === 'officer_cap';
+      const capHex = isPolice ? '#6f6544' : (isGuard ? '#283c5c' : '#325f91');
+      const bandHex = isPolice ? '#2a3448' : '#1b2230';
+      const cm = createFabricMaterial(mkToon, 'cotton', capHex, { lightDir });
+      const bm = createFabricMaterial(mkToon, 'leather', bandHex, { lightDir });
+      const cGrp = new THREE.Group();
+      cGrp.position.set(0, 0.19, -0.015);
+      cGrp.rotation.x = -0.18;
+      cGrp.scale.set(hwS, 1.0, 1.0);
+      headCenter.add(cGrp);
+      // Tailored peaked crown ring (flat-topped officer cap vs rounded sporty baseball cap!)
+      if (isPolice || isGuard) {
+        _addPart(cGrp, new THREE.CylinderGeometry(0.358, 0.308, 0.115, 24), cm, addInk, inkColor, 0.009, [0, 0.095, -0.01]);
+        _addPart(cGrp, new THREE.CylinderGeometry(0.312, 0.312, 0.056, 24), bm, addInk, inkColor, 0.006, [0, 0.025, -0.005]);
+        _addPart(cGrp, new THREE.TorusGeometry(0.314, 0.010, 6, 28).rotateX(Math.PI * 0.5), goldMat, addInk, inkColor, 0.002, [0, 0.052, -0.005]);
+        // Metallic front crest badge!
+        _addPart(cGrp, new THREE.CylinderGeometry(0.036, 0.028, 0.014, 8).rotateX(Math.PI * 0.5), goldMat, addInk, inkColor, 0.003, [0, 0.095, 0.342]);
+      } else {
+        _addPart(cGrp, new THREE.SphereGeometry(0.342, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.44), cm, addInk, inkColor, 0.009, [0, -0.04, 0]);
+        _addPart(cGrp, new THREE.TorusGeometry(0.314, 0.018, 6, 24).rotateX(Math.PI * 0.5), bm, addInk, inkColor, 0.004, [0, 0.0, 0]);
+      }
+      // Glossy curved forward visor bill!
+      const visorGeo = new THREE.CylinderGeometry(0.29, 0.33, 0.022, 20, 1, false, -Math.PI * 0.42, Math.PI * 0.84);
+      visorGeo.scale(1.0, 1.0, 1.18);
+      _addPart(cGrp, visorGeo, bm, addInk, inkColor, 0.007, [0, 0.006, 0.165], [0.22, 0, 0]);
     } else if (id === 'straw_hat' || id === 'hat') {
       const sm = createFabricMaterial(mkToon, 'linen', '#ecd494', { lightDir });
       _addPart(headCenter, new THREE.CylinderGeometry(0.49, 0.51, 0.038, 24), sm, addInk, inkColor, 0.010, [0, 0.24, -0.02], [-0.12, 0, 0]);
@@ -1479,8 +1827,15 @@ export function buildAccessories({ accessories = [], headCenter, chest, armL, ar
       _addPart(headCenter, new THREE.SphereGeometry(0.285, 16, 12), tm, addInk, inkColor, 0.010, [0, 0.25, -0.02], null, [1.06, 0.62, 1.02]);
     } else if (id === 'beanie') {
       const bm = createFabricMaterial(mkToon, 'knit', '#4a6e78', { lightDir });
-      _addPart(headCenter, new THREE.SphereGeometry(0.356, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.50), bm, addInk, inkColor, 0.011, [0, 0.08, -0.02], [-0.16, 0, 0]);
-      _addPart(headCenter, new THREE.TorusGeometry(0.32, 0.052, 8, 22).rotateX(Math.PI * 0.5), bm, addInk, inkColor, 0.009, [0, 0.16, -0.01], [-0.16, 0, 0]);
+      const bGrp = new THREE.Group();
+      bGrp.scale.set(hwS, 1.0, 1.0);
+      headCenter.add(bGrp);
+      _addPart(bGrp, new THREE.SphereGeometry(0.356, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.50), bm, addInk, inkColor, 0.010, [0, 0.085, -0.02], [-0.18, 0, 0]);
+      _addPart(bGrp, new THREE.TorusGeometry(0.32, 0.048, 8, 24).rotateX(Math.PI * 0.5), bm, addInk, inkColor, 0.008, [0, 0.165, -0.01], [-0.18, 0, 0]);
+    } else if (id === 'bag' && pelvis) {
+      const bagM = createFabricMaterial(mkToon, 'leather', '#7d4a2e', { lightDir });
+      _addPart(pelvis, new THREE.CapsuleGeometry(0.08, 0.10, 6, 12), bagM, addInk, inkColor, 0.008, [m.hwBot * 0.92, -0.04, 0.04], null, [0.52, 1.0, 1.32]);
+      _addPart(pelvis, new THREE.SphereGeometry(0.016, 8, 6), goldMat, addInk, inkColor, 0.003, [m.hwBot * 0.96, 0.00, 0.12]);
     } else if (id === 'backpack' && chest) {
       const pm = createFabricMaterial(mkToon, 'cotton', '#b86d38', { lightDir, stitchHex: '#f2d9b8' });
       const pk = new THREE.Group();
@@ -1522,30 +1877,36 @@ export function buildAccessories({ accessories = [], headCenter, chest, armL, ar
   }
 }
 
-/** Multi-cue elderly age lines (forehead, crow's feet, soft nasolabial smile folds & gentle lower-eye crease) — TOI v9.0 safe! */
-export function buildAgeDetailOverlay(headCenter, headScale = 1.0) {
+/** Multi-cue age lines adapted cleanly to skin tone & age group (`middle_aged` lighter than `elderly`) — TOI v9.0 safe! */
+export function buildAgeDetailOverlay(headCenter, headScale = 1.0, headHex = '#faf8fc', ageGroup = 'elderly') {
   if (!_hasCanvas()) return null;
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
   const ctx = c.getContext('2d');
   if (!ctx || typeof ctx.quadraticCurveTo !== 'function') return null;
+  const hc = new THREE.Color(headHex || '#faf8fc');
+  const isWarm = (hc.r * 0.299 + hc.g * 0.587 + hc.b * 0.114) < 0.78;
+  const isMid = ageGroup === 'middle_aged';
   ctx.clearRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(116, 100, 126, 0.48)';
-  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = isWarm
+    ? `rgba(84, 52, 40, ${isMid ? 0.19 : 0.34})`
+    : `rgba(116, 100, 126, ${isMid ? 0.22 : 0.40})`;
+  ctx.lineWidth = isMid ? 1.9 : 2.4;
   ctx.lineCap = 'round';
-  // Soft forehead wrinkles (high clear of brows)
   ctx.beginPath(); ctx.moveTo(92, 62); ctx.quadraticCurveTo(128, 55, 164, 62); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(100, 74); ctx.quadraticCurveTo(128, 68, 156, 74); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(112, 85); ctx.quadraticCurveTo(128, 82, 144, 85); ctx.stroke();
-  // Delicate outer eye crow's feet!
+  if (!isMid) {
+    ctx.beginPath(); ctx.moveTo(112, 85); ctx.quadraticCurveTo(128, 82, 144, 85); ctx.stroke();
+  }
   for (const [sx, x0] of [[-1, 56], [1, 200]]) {
     ctx.beginPath(); ctx.moveTo(x0, 124); ctx.lineTo(x0 + sx * 13, 118); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(x0, 130); ctx.lineTo(x0 + sx * 14, 132); ctx.stroke();
   }
-  // Soft warm nasolabial smile parentheses & gentle under-cheek folds
   ctx.beginPath(); ctx.moveTo(74, 148); ctx.quadraticCurveTo(60, 170, 68, 192); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(182, 148); ctx.quadraticCurveTo(196, 170, 188, 192); ctx.stroke();
-  ctx.strokeStyle = 'rgba(116, 100, 126, 0.30)';
-  ctx.lineWidth = 2.0;
+  ctx.strokeStyle = isWarm
+    ? `rgba(84, 52, 40, ${isMid ? 0.13 : 0.24})`
+    : `rgba(116, 100, 126, ${isMid ? 0.15 : 0.26})`;
+  ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.moveTo(86, 152); ctx.quadraticCurveTo(96, 158, 106, 154); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(150, 154); ctx.quadraticCurveTo(160, 158, 170, 152); ctx.stroke();
   const tex = new THREE.CanvasTexture(c);

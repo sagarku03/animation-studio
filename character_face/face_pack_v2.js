@@ -685,8 +685,11 @@ export function drawFaceStateToCanvas(ctx, st, profileIn = {}, tSec = 0) {
   const eyeTopR = prof.eyeY - (st.eyeStyleR === 'tall_pill' ? (prof.tallPillH * 0.5 * (st.eyeScaleY || 1)) : (prof.dPillH * 0.55));
   const baL = clamp(st._browAsymL ?? 0, -0.45, 0.45);
   const baR = clamp(st._browAsymR ?? 0, -0.45, 0.45);
-  drawToiBrow(ctx, cx - prof.eyeXOff, eyeTopL, -1, st.browYL + baL * 1.4, st.browTiltL - baL * 0.4, st.browArchL, prof, st.browInnerL || 0, st.browOuterL || 0, st.browCompress || 0, 54);
-  drawToiBrow(ctx, cx + prof.eyeXOff, eyeTopR,  1, st.browYR + baR * 1.4, st.browTiltR + baR * 0.4, st.browArchR, prof, st.browInnerR || 0, st.browOuterR || 0, st.browCompress || 0, 54);
+  // Brow tilt incorporates per-character identity browAngle!
+  const idBA = Number(prof.browAngle || 0);
+  const idArchAdd = prof.browShape === 'arched' ? 0.35 : (prof.browShape === 'angled' ? 0.25 : 0.0);
+  drawToiBrow(ctx, cx - prof.eyeXOff, eyeTopL, -1, st.browYL + baL * 1.4, st.browTiltL - baL * 0.4 + idBA, st.browArchL + idArchAdd, prof, st.browInnerL || 0, st.browOuterL || 0, st.browCompress || 0, 54);
+  drawToiBrow(ctx, cx + prof.eyeXOff, eyeTopR,  1, st.browYR + baR * 1.4, st.browTiltR + baR * 0.4 + idBA, st.browArchR + idArchAdd, prof, st.browInnerR || 0, st.browOuterR || 0, st.browCompress || 0, 54);
 
   const mx = cx + clamp((st.mouthShiftX || 0) * 24, -28, 28);
   const vis = st._viseme || 'REST';
@@ -709,6 +712,36 @@ export function drawFaceStateToCanvas(ctx, st, profileIn = {}, tSec = 0) {
     drawToiViseme(ctx, mx, prof.mouthY, prof.mouthW, vis, vOpen, st.emotionTag || 'neutral', mouthOpts);
   } else {
     drawToiMouth(ctx, mx, prof.mouthY, prof.mouthW, st, mouthOpts);
+  }
+
+  // Subtle distinctive character identity features (`mole`, `freckles`, `scar`, `dimples`)
+  const feats = Array.isArray(prof.distinctiveFeatures) ? prof.distinctiveFeatures : [];
+  if (feats.includes('freckles')) {
+    ctx.fillStyle = 'rgba(138, 86, 62, 0.36)';
+    for (const side of [-1, 1]) {
+      for (const [ox, oy] of [[-12, 0], [0, -5], [12, 2], [-4, 8]]) {
+        ctx.beginPath(); ctx.arc(cx + side * (prof.blushOffsetX - 6) + ox, prof.blushY - 4 + oy, 3.0, 0, TWO_PI); ctx.fill();
+      }
+    }
+  }
+  if (feats.includes('mole')) {
+    ctx.fillStyle = ink;
+    ctx.beginPath(); ctx.arc(cx + 68, prof.mouthY - 22, 5.2, 0, TWO_PI); ctx.fill();
+  }
+  if (feats.includes('scar')) {
+    ctx.strokeStyle = 'rgba(140, 78, 72, 0.56)'; ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.moveTo(cx + prof.eyeXOff + 22, prof.eyeY - 46); ctx.lineTo(cx + prof.eyeXOff + 8, prof.eyeY + 26); ctx.stroke();
+  }
+  if (feats.includes('dimples')) {
+    ctx.strokeStyle = 'rgba(128, 78, 72, 0.38)'; ctx.lineWidth = 4.0;
+    for (const side of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(cx + side * (prof.mouthW * 0.72), prof.mouthY + 4, 8, side < 0 ? 2.2 : -0.6, side < 0 ? 4.0 : 0.9); ctx.stroke();
+    }
+  }
+  // Subtle feminine / sculpted lip cushion accent when `lipDetail` is enabled
+  if (prof.lipDetail && (!st._viseme || st._viseme === 'REST') && (st.mouthType === 'dash' || st.mouthType === 'soft_u' || st.mouthType === 'wide_u' || st.mouthType === 'hurt_droop' || st.mouthType === 'taut_press')) {
+    ctx.strokeStyle = 'rgba(196, 88, 108, 0.44)'; ctx.lineWidth = 5.5;
+    ctx.beginPath(); ctx.moveTo(mx - 14, prof.mouthY + 18); ctx.quadraticCurveTo(mx, prof.mouthY + 23, mx + 14, prof.mouthY + 18); ctx.stroke();
   }
 
   drawToiDetails(ctx, cx, prof, st, tSec);
@@ -827,28 +860,52 @@ export function evaluateFaceTimeline(timeline = [], tSec = 0, opts = {}) {
   return cur.au ? applyFACSUnits(res, cur.au) : res;
 }
 
+function _applyFaceIdentityToProfile(baseProf, fi, inkHexOverride, seed) {
+  const eyeSc = fi?.eyeScale ?? 1.0;
+  const eyeSp = fi?.eyeSpacing ?? 1.0;
+  const eyeShape = String(fi?.eyeShape || 'oval').toLowerCase();
+  const eyeAspect = ({ round: [1.02, 1.12], oval: [1.0, 1.0], almond: [1.10, 0.88], hooded: [1.04, 0.82], sharp: [1.12, 0.80], wide: [1.08, 1.14], droopy: [0.98, 0.96] })[eyeShape] || [1.0, 1.0];
+  const browShape = String(fi?.browShape || 'straight').toLowerCase();
+  const browShapeMul = ({ straight: 1.0, arched: 0.90, thick: 1.24, thin: 0.72, angled: 0.96, soft: 0.88 })[browShape] || 1.0;
+  const browGapShape = browShape === 'arched' ? 1.14 : (browShape === 'soft' ? 1.06 : 1.0);
+  const mouthShape = String(fi?.mouthShape || 'neutral').toLowerCase();
+  const mouthWMul = ({ neutral: 1.0, wide: 1.18, compact: 0.82, upturned: 0.96, downturned: 0.94, full_lip: 0.98, thin_lip: 1.04 })[mouthShape] || 1.0;
+  const browTM = (fi?.browThickMul ?? 1.0) * browShapeMul;
+  const browGM = (fi?.browGapMul ?? 1.0) * browGapShape;
+  const mYOff = fi?.mouthYOffset ?? 0;
+  const feats = Array.isArray(fi?.distinctiveFeatures) ? fi.distinctiveFeatures : [];
+  return {
+    ...baseProf,
+    eyeXOff: Math.round(baseProf.eyeXOff * eyeSp),
+    dPillW: Math.round(baseProf.dPillW * eyeSc * eyeAspect[0]),
+    dPillH: Math.round(baseProf.dPillH * eyeSc * eyeAspect[1]),
+    tallPillW: Math.round(baseProf.tallPillW * eyeSc * eyeAspect[0]),
+    tallPillH: Math.round(baseProf.tallPillH * eyeSc * eyeAspect[1]),
+    lashFlick: (eyeShape === 'almond' || eyeShape === 'sharp') ? Math.max(baseProf.lashFlick, 1.0) : baseProf.lashFlick,
+    squarish: eyeShape === 'sharp' ? Math.max(baseProf.squarish, 0.72) : (eyeShape === 'round' ? 0.0 : baseProf.squarish),
+    browThick: +(baseProf.browThick * browTM).toFixed(1),
+    browGap: Math.round(baseProf.browGap * browGM),
+    browAngle: Number(fi?.browAngle ?? 0.0),
+    browShape,
+    mouthY: Math.round(baseProf.mouthY + mYOff),
+    mouthW: Math.round(baseProf.mouthW * mouthWMul),
+    lipDetail: Boolean(fi?.lipDetail),
+    distinctiveFeatures: feats,
+    eyeShape,
+    mouthShape,
+    identityKey: `${eyeShape}|${browShape}|${mouthShape}|${Math.round(eyeSc*100)}|${Math.round(eyeSp*100)}|${Math.round(browTM*100)}|${feats.join(',')}|${fi?.lipDetail?1:0}`,
+    inkHex: inkHexOverride || baseProf.inkHex || TOI_INK,
+    seed: seed ?? 1,
+  };
+}
+
 // ---------- UNIFIED SINGLE `TOI v9.0` 3D FACE CONTROLLER (DEFAULT FOR `char3d_rig.js`!) ----------
 export function createToiFaceController(THREE, opts = {}) {
   const baseProf = FACE_STYLE_PROFILES[opts.faceStyle || 'lucas_chill'] || FACE_STYLE_PROFILES.lucas_chill;
-  const fi = (opts.faceIdentity && typeof opts.faceIdentity === 'object') ? opts.faceIdentity : null;
-  const eyeSc = fi?.eyeScale ?? 1.0;
-  const eyeSp = fi?.eyeSpacing ?? 1.0;
-  const browTM = fi?.browThickMul ?? 1.0;
-  const browGM = fi?.browGapMul ?? 1.0;
-  const mYOff = fi?.mouthYOffset ?? 0;
-  const profile = {
-    ...baseProf,
-    eyeXOff: Math.round(baseProf.eyeXOff * eyeSp),
-    dPillW: Math.round(baseProf.dPillW * eyeSc),
-    dPillH: Math.round(baseProf.dPillH * eyeSc),
-    tallPillW: Math.round(baseProf.tallPillW * eyeSc),
-    tallPillH: Math.round(baseProf.tallPillH * eyeSc),
-    browThick: +(baseProf.browThick * browTM).toFixed(1),
-    browGap: Math.round(baseProf.browGap * browGM),
-    mouthY: Math.round(baseProf.mouthY + mYOff),
-    inkHex: opts.inkHex || baseProf.inkHex || TOI_INK,
-    seed: opts.seed ?? 1,
-  };
+  const savedIdentity = (opts.faceIdentity && typeof opts.faceIdentity === 'object') ? { ...opts.faceIdentity } : null;
+  const savedInkHex = opts.inkHex || null;
+  const savedSeed = opts.seed ?? 1;
+  const profile = _applyFaceIdentityToProfile(baseProf, savedIdentity, savedInkHex, savedSeed);
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
@@ -935,7 +992,7 @@ export function createToiFaceController(THREE, opts = {}) {
 
     const q = (x) => Math.round((x || 0) * 20);
     const animTick = (st.pupilJitter > 0 || st.eyeStyleL === 'spiral_dizzy' || st.tears > 0.65 || st.mouthType === 'shout_arch' || st.mouthType === 'wail_dome' || st.mouthType === 'laugh_bowl' || st.mouthType === 'tremble_wave' || st.mouthType === 'strain_dome' || st.strainMark > 0.5) ? Math.floor(t * 24) : 0;
-    const key = `${profile.id}|${exprName}|${st.eyeStyleL}|${st.mouthType}|${q(st._mouthPopX)}|${q(st._mouthPopY)}|${q(st._intensity)}|${q(st.browYL)}|${q(st.browYR)}|${q(st.eyeOpenL)}|${q(st.eyeSlantL)}|${st._viseme}|${q(st._visemeOpen)}|${q(st.gazeX)}|${q(st.gazeY)}|${q(bVal)}|${q(st.sweat)}|${q(st.tears)}|${q(st.blush)}|${animTick}`;
+    const key = `${profile.id}|${profile.identityKey || ''}|${exprName}|${st.eyeStyleL}|${st.mouthType}|${q(st._mouthPopX)}|${q(st._mouthPopY)}|${q(st._intensity)}|${q(st.browYL)}|${q(st.browYR)}|${q(st.eyeOpenL)}|${q(st.eyeSlantL)}|${st._viseme}|${q(st._visemeOpen)}|${q(st.gazeX)}|${q(st.gazeY)}|${q(bVal)}|${q(st.sweat)}|${q(st.tears)}|${q(st.blush)}|${animTick}`;
     if (key !== lastKey) {
       lastKey = key;
       drawFaceStateToCanvas(ctx, st, profile, t);
@@ -944,10 +1001,12 @@ export function createToiFaceController(THREE, opts = {}) {
     return st;
   }
 
-  function setFaceStyle(styleName) {
+  function setFaceStyle(styleName, nextIdentity = undefined, nextInkHex = undefined) {
     const sp = FACE_STYLE_PROFILES[styleName];
     if (!sp) return false;
-    Object.assign(profile, sp);
+    const idUse = nextIdentity !== undefined ? nextIdentity : savedIdentity;
+    const inkUse = nextInkHex !== undefined ? nextInkHex : (profile.inkHex || savedInkHex);
+    Object.assign(profile, _applyFaceIdentityToProfile(sp, idUse, inkUse, savedSeed));
     lastKey = '';
     return true;
   }
@@ -973,9 +1032,11 @@ export function upgradeActorFace(THREE, actor, opts = {}) {
   const headCenter = actor.headPivot?.children?.[0];
   if (!headCenter) return null;
 
-  // Reuse existing TOI v9.0 controller if already mounted by char3d_rig.js!
+  // Reuse existing TOI v9.0 controller if already mounted by char3d_rig.js (PRESERVING faceIdentity & inkHex!)
   if (actor.face && actor.face.setFaceStyle && actor.face.applyState) {
-    if (opts.faceStyle) actor.face.setFaceStyle(opts.faceStyle);
+    const nextFi = opts.faceIdentity ?? actor.profile?.faceIdentity;
+    const nextInk = opts.inkHex ?? actor.face.profile?.inkHex;
+    if (opts.faceStyle) actor.face.setFaceStyle(opts.faceStyle, nextFi, nextInk);
     if (opts.initialExpr) actor.face.applyState(0, { expr: opts.initialExpr, duration: 0, autoBlink: false });
     actor.faceV16 = actor.face;
     return actor.face;

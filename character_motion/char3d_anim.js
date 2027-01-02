@@ -588,12 +588,14 @@ export function applyCharacterMotion(char, st) {
   } else {
     char.headPivot.rotation.set(hp, hy, hr);
   }
-  // Counter-scale headPivot (or neck) so breathing/squash never distorts head sphere or glasses!
+  // Counter-scale neck against torso squash so breathing never distorts head sphere or glasses,
+  // while PRESERVING parametric `headScale` on headPivot (kids, teens, elderly keep true age ratio!).
+  const targetHeadScale = isCustom ? (m.headScale ?? 1.0) : 1.0;
   if (char.neck?.scale?.set) {
     char.neck.scale.set(1.0 / sxz, 1.0 / sy, 1.0 / sxz);
-    if (char.headPivot.scale?.set) char.headPivot.scale.set(1, 1, 1);
+    if (char.headPivot.scale?.setScalar) char.headPivot.scale.setScalar(targetHeadScale);
   } else if (char.headPivot.scale?.set) {
-    char.headPivot.scale.set(1.0 / sxz, 1.0 / sy, 1.0 / sxz);
+    char.headPivot.scale.set(targetHeadScale / sxz, targetHeadScale / sy, targetHeadScale / sxz);
   }
 
   // XZY order: Ry(shoulderY) twists the elbow-bend plane FIRST leaving straight-down (-Y) invariant!

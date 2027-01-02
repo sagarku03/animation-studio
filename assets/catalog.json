@@ -1,5 +1,5 @@
 {
-  "version": "10.0.0",
+  "version": "11.0.0",
   "entries": [
     { "id": "paper_doll_rig", "category": "character_2d", "kind": "modular_human", "builder": "createPaperDollBillboard", "module": "vendor/paper_doll_rig.js", "pivot": "bottom_center", "bbox_m": [0.95, 1.78, 0.05], "poly_est": 4, "sockets": ["head", "hand_r", "hand_l", "back"], "style_modes": ["hybrid_2d_in_3d", "illustrated_25d", "stylized_3d"], "tags": ["character", "human", "male", "female", "kid", "elder", "2d", "outfit", "paper_doll"] },
     { "id": "face_anim_pack", "category": "expression_2d", "kind": "face_viseme_library", "builder": "drawFacePack2D", "module": "vendor/face_anim_pack.js", "pivot": "center", "bbox_m": [0.4, 0.4, 0.0], "poly_est": 0, "sockets": [], "style_modes": ["hybrid_2d_in_3d", "illustrated_25d", "stylized_3d"], "tags": ["face", "expression", "emotion", "viseme", "lipsync", "blink", "happy", "angry", "shock", "sad"] },

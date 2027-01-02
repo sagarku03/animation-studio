@@ -478,9 +478,16 @@ function _deriveShadeHex(baseHex, factor) {
   return '#' + c.multiplyScalar(factor).getHexString();
 }
 
-function buildRoundedEars(headCenter, earMat, inkHex) {
+function buildRoundedEars(headCenter, earMat, inkHex, fi = null) {
+  const esc = fi?.earScale ?? 1.0;
+  const eshape = String(fi?.earShape || 'round').toLowerCase();
+  const hw = fi?.headWidth ?? 1.0;
+  const sxMul = eshape === 'prominent' ? 1.12 : (eshape === 'small' ? 0.72 : 0.82);
+  const syMul = eshape === 'pointed' ? 1.32 : (eshape === 'small' ? 0.90 : 1.15);
+  const szMul = eshape === 'pointed' ? 0.56 : 0.62;
+  const earX = 0.316 * hw + (eshape === 'prominent' ? 0.012 : 0.0);
   for (const s of [-1, 1]) {
-    addWithInk(headCenter, new THREE.SphereGeometry(0.056, 14, 12), earMat, inkHex, 0.010, [s * 0.316, -0.016, 0.014], null, [0.82, 1.15, 0.62]);
+    addWithInk(headCenter, new THREE.SphereGeometry(0.056 * esc, 14, 12), earMat, inkHex, 0.010, [s * earX, -0.016, 0.014], [0, 0, eshape === 'pointed' ? -s * 0.25 : 0], [sxMul, syMul, szMul]);
   }
 }
 
@@ -1128,20 +1135,37 @@ function _buildParametricCharacter(config, profile) {
 
   const fSpec = profile.fabrics || { top: 'cotton', bottom: 'cotton', footwear: 'leather' };
   const isZari = wSpec.fullOutfit === 'saree' || wSpec.fullOutfit === 'lehenga' || wSpec.top === 'kurta' || wSpec.top === 'long_kurta';
-  const matHead = createToon3ZoneMaterial(headHex, config.headMid || _deriveShadeHex(headHex, 0.93), config.headShd || _deriveShadeHex(headHex, 0.78), {
-    aoBottom: 0.14, sheenAmt: 0.0, rimAmt: 0.065, rimHex: '#eef2ff', lightDir, boost: 1.14, clothWeave: 0.0,
-  });
-  const matTop = createFabricMaterial(createToon3ZoneMaterial, fSpec.top, topHex, { aoTop: 0.20, lightDir, zari: isZari && (wSpec.top === 'kurta' || wSpec.top === 'long_kurta' || wSpec.fullOutfit === 'saree') });
+  // v11.0 Warm-Skin Chromatic Readability Fix: prevent dark muddy orange-brown crushing on Indian/tan/brown skin tones!
+  const _hc = new THREE.Color(headHex || '#faf8fc');
+  const _hSkinLum = _hc.r * 0.299 + _hc.g * 0.587 + _hc.b * 0.114;
+  const _isWarmSkin = _hSkinLum < 0.78;
+  const matHead = createToon3ZoneMaterial(
+    _isWarmSkin ? _deriveShadeHex(headHex, 1.14) : headHex,
+    config.headMid ? (_isWarmSkin ? _deriveShadeHex(config.headMid, 1.10) : config.headMid) : _deriveShadeHex(headHex, _isWarmSkin ? 0.98 : 0.93),
+    config.headShd ? (_isWarmSkin ? _deriveShadeHex(config.headShd, 1.08) : config.headShd) : _deriveShadeHex(headHex, _isWarmSkin ? 0.86 : 0.78),
+    { aoBottom: _isWarmSkin ? 0.06 : 0.14, sheenAmt: 0.0, rimAmt: 0.075, rimHex: _isWarmSkin ? '#ffe9d6' : '#eef2ff', lightDir, boost: _isWarmSkin ? 1.24 : 1.14, clothWeave: 0.0 }
+  );
+  // Anti-crush floor for very dark garments (e.g. Bunty's zip_hoodie / Mohan Kaka's navy shirt / cargo pants!)
+  const _liftDarkCloth = (hex) => {
+    const c = new THREE.Color(hex || '#666666');
+    const lum = c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
+    if (lum < 0.14) return '#' + c.multiplyScalar(1.38).addScalar(0.03).getHexString();
+    if (lum < 0.24) return '#' + c.multiplyScalar(1.16).getHexString();
+    return hex;
+  };
+  const _topHexEff = _liftDarkCloth(topHex);
+  const _botHexEff = _liftDarkCloth(botHex);
+  const matTop = createFabricMaterial(createToon3ZoneMaterial, fSpec.top, _topHexEff, { aoTop: 0.16, lightDir, zari: isZari && (wSpec.top === 'kurta' || wSpec.top === 'long_kurta' || wSpec.fullOutfit === 'saree') });
   // Crisp smooth clean cotton inner shirt (no stipple blotches on chest panels!)
-  const matInner = createToon3ZoneMaterial(innerHex, _deriveShadeHex(innerHex, 0.90), _deriveShadeHex(innerHex, 0.74), {
-    aoBottom: 0.08, sheenAmt: 0.015, rimAmt: 0.05, lightDir, boost: 1.15, clothWeave: 0.014,
+  const matInner = createToon3ZoneMaterial(innerHex, _deriveShadeHex(innerHex, 0.91), _deriveShadeHex(innerHex, 0.76), {
+    aoBottom: 0.06, sheenAmt: 0.015, rimAmt: 0.055, lightDir, boost: 1.16, clothWeave: 0.014,
   });
-  const matBot = createFabricMaterial(createToon3ZoneMaterial, fSpec.bottom, botHex, { aoTop: 0.22, lightDir, zari: isZari && (wSpec.fullOutfit === 'saree' || wSpec.fullOutfit === 'lehenga') });
-  const matAccent = mkMat(accHex, 0.80, 0.50, { clothWeave: 0.014 });
-  const matDarkTrim = createFabricMaterial(createToon3ZoneMaterial, 'leather', '#3c322b', { lightDir });
-  const matMetal = mkMat('#e6be4c', 0.78, 0.46, { sheenAmt: 0.22, rimAmt: 0.16, clothWeave: 0.0 });
-  const matShoe = createFabricMaterial(createToon3ZoneMaterial, fSpec.footwear, shoeHex, { lightDir });
-  const matSole = mkMat('#453d4a', 0.72, 0.44, { sheenAmt: 0.04, clothWeave: 0.0 });
+  const matBot = createFabricMaterial(createToon3ZoneMaterial, fSpec.bottom, _botHexEff, { aoTop: 0.18, lightDir, zari: isZari && (wSpec.fullOutfit === 'saree' || wSpec.fullOutfit === 'lehenga') });
+  const matAccent = mkMat(accHex, 0.82, 0.52, { clothWeave: 0.014 });
+  const matDarkTrim = createFabricMaterial(createToon3ZoneMaterial, 'leather', '#4a3d35', { lightDir });
+  const matMetal = mkMat('#e6be4c', 0.82, 0.50, { sheenAmt: 0.24, rimAmt: 0.18, clothWeave: 0.0 });
+  const matShoe = createFabricMaterial(createToon3ZoneMaterial, fSpec.footwear, _liftDarkCloth(shoeHex), { lightDir });
+  const matSole = mkMat('#4d4454', 0.74, 0.46, { sheenAmt: 0.04, clothWeave: 0.0 });
   const hairTex = createHairTexture(hairHex);
   // Dedicated stylized Hair Material: keeps DARK hair genuinely dark while showing crisp anime strand sheen!
   const _hCol = new THREE.Color(hairHex || '#2c2220');
@@ -1162,7 +1186,12 @@ function _buildParametricCharacter(config, profile) {
       clothWeave: 0.0,
     }
   );
-  const matHand = createToon3ZoneMaterial(headHex, config.headMid || '#e6e2ee', config.headShd || '#bab3c9', { aoBottom: 0.14, sheenAmt: 0.0, rimAmt: 0.055, lightDir, boost: 1.14, clothWeave: 0.0 });
+  const matHand = createToon3ZoneMaterial(
+    _isWarmSkin ? _deriveShadeHex(headHex, 1.14) : headHex,
+    config.headMid ? (_isWarmSkin ? _deriveShadeHex(config.headMid, 1.10) : config.headMid) : (_isWarmSkin ? _deriveShadeHex(headHex, 0.98) : '#e6e2ee'),
+    config.headShd ? (_isWarmSkin ? _deriveShadeHex(config.headShd, 1.08) : config.headShd) : (_isWarmSkin ? _deriveShadeHex(headHex, 0.86) : '#bab3c9'),
+    { aoBottom: _isWarmSkin ? 0.06 : 0.14, sheenAmt: 0.0, rimAmt: 0.065, rimHex: _isWarmSkin ? '#ffe9d6' : '#eef2ff', lightDir, boost: _isWarmSkin ? 1.24 : 1.14, clothWeave: 0.0 }
+  );
 
   const root = new THREE.Group();
   root.name = `char_${profile.id}`;
@@ -1262,32 +1291,35 @@ function _buildParametricCharacter(config, profile) {
 
   function makeParamArm(side) {
     const slv = upperInfo.sleeveSpec;
-    const uMat = slv.kind === 'bare' ? matHead : matTop;
-    const fMat = (slv.kind === 'long' || slv.kind === 'mid') ? matTop : matHead;
+    // v11.0 Support `long_inner` sleeves (Nehru jacket / waistcoat over crisp contrasting inner shirt!)
+    // & `raglan` sleeves (varsity jacket contrast cream/accent sleeves!)
+    const uMat = slv.kind === 'bare' ? matHand : (slv.kind === 'long_inner' ? matInner : (slv.kind === 'raglan' ? matAccent : matTop));
+    const fMat = (slv.kind === 'long' || slv.kind === 'mid') ? matTop : (slv.kind === 'long_inner' ? matInner : (slv.kind === 'raglan' ? matAccent : matHand));
+    const bridgeMat = (slv.kind === 'bare' || slv.kind === 'long_inner' || slv.kind === 'raglan') ? matTop : uMat;
 
     const clavicle = new THREE.Group();
     clavicle.name = side > 0 ? 'clavicleL' : 'clavicleR';
-    clavicle.position.set(side * m.clavicleSpan, m.torsoH * 0.24 - (m.slopeDropY || 0.016), -0.005);
+    clavicle.position.set(side * m.clavicleSpan, m.torsoH * 0.24 - (m.slopeDropY || 0.015), -0.005);
     chest.add(clavicle);
 
     // Smooth torso-integrated trapezius / shoulder yoke bridge (tucked lower & sleeker — zero padded ball bump!)
     const bridgeGeo = new THREE.SphereGeometry(m.upperArmR * 1.06, 16, 12);
     const bridgeX = (m.shoulderHalfW - m.clavicleSpan) * 0.50;
-    const bridgeMesh = new THREE.Mesh(bridgeGeo, slv.kind === 'bare' ? matTop : uMat);
+    const bridgeMesh = new THREE.Mesh(bridgeGeo, bridgeMat);
     bridgeMesh.position.set(side * bridgeX, 0.008, 0);
-    bridgeMesh.scale.set(1.26, 0.84, 0.96);
+    bridgeMesh.scale.set(1.24, 0.84, 0.96);
     clavicle.add(bridgeMesh);
 
     const shoulder = new THREE.Group();
     shoulder.position.set(side * (m.shoulderHalfW - m.clavicleSpan), 0, 0);
-    const restZ = side * Math.max(0.06, m.minShoulderZAbs || 0.08);
+    const restZ = side * Math.max(0.04, m.minShoulderZAbs || 0.06);
     shoulder.rotation.order = 'XZY';
     shoulder.rotation.z = restZ;
     clavicle.add(shoulder);
 
-    const elOutX = m.elbowClearX || 0.060 * m.shoulderW;
+    const elOutX = m.elbowClearX || 0.048 * m.shoulderW;
     // Sleeker continuous anatomical arm loft (tapered deltoid -> elbow -> wrist, ZERO bulky pad!)
-    const uaGeo = _buildContinuousArmLoft(m.upperArmR * 0.96, m.upperArmR * 0.88, m.foreArmR * 0.94, m.upperArmLen, side, elOutX * 0.44, elOutX, 0.008);
+    const uaGeo = _buildContinuousArmLoft(m.upperArmR * 0.94, m.upperArmR * 0.86, m.foreArmR * 0.92, m.upperArmLen, side, elOutX * 0.44, elOutX, 0.008);
     addWithInk(shoulder, uaGeo, uMat, inkColor, 0.010, [0, 0.006, 0]);
 
     const elbow = new THREE.Group();
@@ -1295,14 +1327,14 @@ function _buildParametricCharacter(config, profile) {
     shoulder.add(elbow);
     const eBridge = new THREE.Mesh(new THREE.SphereGeometry(m.foreArmR * 0.92, 12, 10), fMat);
     elbow.add(eBridge);
-    const faGeo = _buildContinuousArmLoft(m.foreArmR * 0.92, m.foreArmR * 0.85, m.foreArmR * 0.74, m.foreArmLen, side, 0.006, 0.012, 0.020);
+    const faGeo = _buildContinuousArmLoft(m.foreArmR * 0.92, m.foreArmR * 0.84, m.foreArmR * 0.72, m.foreArmLen, side, 0.006, 0.012, 0.020);
     addWithInk(elbow, faGeo, fMat, inkColor, 0.010);
 
     if (slv.kind === 'short') {
       // Snug tailored rolled sleeve cuff band hugging arm radius (ZERO thick floating shelf ring!)
-      addWithInk(shoulder, new THREE.CylinderGeometry(m.upperArmR * 0.94, m.upperArmR * 0.96, 0.032, 18, 1, false), matAccent, inkColor, 0.003, [side * elOutX * 0.70, -m.upperArmLen * 0.70, 0.004], [0, 0, side * 0.14]);
+      addWithInk(shoulder, new THREE.CylinderGeometry(m.upperArmR * 0.93, m.upperArmR * 0.95, 0.032, 18, 1, false), matAccent, inkColor, 0.003, [side * elOutX * 0.70, -m.upperArmLen * 0.70, 0.004], [0, 0, side * 0.14]);
     } else if (slv.kind === 'mid') {
-      addWithInk(elbow, new THREE.CylinderGeometry(m.foreArmR * 0.92, m.foreArmR * 0.94, 0.030, 18, 1, false), matAccent, inkColor, 0.003, [side * 0.006, -m.foreArmLen * 0.46, 0.010]);
+      addWithInk(elbow, new THREE.CylinderGeometry(m.foreArmR * 0.91, m.foreArmR * 0.93, 0.030, 18, 1, false), matAccent, inkColor, 0.003, [side * 0.006, -m.foreArmLen * 0.46, 0.010]);
     }
 
     const forearm = new THREE.Group();
@@ -1310,8 +1342,12 @@ function _buildParametricCharacter(config, profile) {
     forearm.position.set(side * 0.012, -m.foreArmLen, 0.024);
     forearm.rotation.order = 'YXZ';
     elbow.add(forearm);
-    if (slv.kind === 'long') {
-      addWithInk(forearm, new THREE.TorusGeometry(m.foreArmR * 0.86, 0.020, 10, 20).rotateX(Math.PI * 0.5), matTop, inkColor, 0.008, [0, 0.004, 0], [0.12, 0, 0]);
+    if (slv.kind === 'long' || slv.kind === 'long_inner' || slv.kind === 'raglan') {
+      const cMat = slv.kind === 'raglan' ? matTop : (slv.kind === 'long_inner' ? matInner : matTop);
+      addWithInk(forearm, new THREE.TorusGeometry(m.foreArmR * 0.85, 0.020, 10, 20).rotateX(Math.PI * 0.5), cMat, inkColor, 0.007, [0, 0.006, 0], [0.12, 0, 0]);
+      if (slv.kind === 'raglan') {
+        addWithInk(forearm, new THREE.TorusGeometry(m.foreArmR * 0.87, 0.009, 8, 20).rotateX(Math.PI * 0.5), matAccent, inkColor, 0.002, [0, 0.006, 0], [0.12, 0, 0]);
+      }
     }
 
     const handRig = buildArticulatedHand(THREE, {
@@ -1328,7 +1364,7 @@ function _buildParametricCharacter(config, profile) {
   const armLBundle = makeParamArm(1);
   const hands = { L: armLBundle.handRig, R: armRBundle.handRig };
 
-  // Parametric Legs + Lower Garment Fit + Real Footwear!
+  // Parametric Legs + Tailored Lower Garment Silhouettes (ZERO square orange stovepipes!)
   function makeParamLeg(side) {
     const hip = new THREE.Group();
     hip.position.set(side * m.hipHalfW, 0.0, 0);
@@ -1340,30 +1376,55 @@ function _buildParametricCharacter(config, profile) {
 
     const isLongSkirt = lowerInfo.isSkirtOrDrape && !lowerInfo.skirtExposeShin;
     const isShortSkirt = lowerInfo.isSkirtOrDrape && lowerInfo.skirtExposeShin;
-    const thighMat = (lowerInfo.isSkirtOrDrape && !config.showTights) ? (isLongSkirt ? matBot : matHead) : matBot;
-    const thighScale = isLongSkirt ? 0.68 : (isShortSkirt ? 0.66 : 1.0);
-    const shinMat = (lowerInfo.shortsExposeShin || lowerInfo.skirtExposeShin) ? matHead : matBot;
+    const isSalwar = Boolean(lowerInfo.isSalwar);
+    const thighMat = (lowerInfo.isSkirtOrDrape && !config.showTights) ? (isLongSkirt ? matBot : matHand) : matBot;
+    const thighScale = isLongSkirt ? 0.68 : (isShortSkirt ? 0.66 : (isSalwar ? 0.88 : 1.0));
+    const shinMat = (lowerInfo.shortsExposeShin || lowerInfo.skirtExposeShin) ? matHand : matBot;
 
-    addWithInk(hip, new THREE.CylinderGeometry(thRTop * thighScale, thRBot * thighScale, m.thighLen, 18), thighMat, inkColor, isLongSkirt ? 0.0 : (isShortSkirt ? 0.008 : 0.012), [0, -m.thighLen * 0.5, 0]);
+    if (isSalwar) {
+      // Soft draped traditional salwar: Vector2 ordered BOTTOM-TO-TOP so LatheGeometry normals face OUTWARD!
+      const sPts = [
+        new THREE.Vector2(thRBot * 0.84, -m.thighLen),
+        new THREE.Vector2(thRTop * 0.94, -m.thighLen * 0.42),
+        new THREE.Vector2(thRTop * 0.86, 0.0),
+      ];
+      addWithInk(hip, new THREE.LatheGeometry(sPts, 18), thighMat, inkColor, 0.010);
+    } else {
+      addWithInk(hip, new THREE.CylinderGeometry(thRTop * thighScale, thRBot * thighScale, m.thighLen, 18), thighMat, inkColor, isLongSkirt ? 0.0 : (isShortSkirt ? 0.008 : 0.011), [0, -m.thighLen * 0.5, 0]);
+    }
     if (lowerInfo.isCargo) {
-      // Sculpted rounded side cargo pocket pouches on thighs!
-      addWithInk(hip, new THREE.CapsuleGeometry(0.036, 0.075, 5, 8), matBot, inkColor, 0.006, [side * (thRTop + 0.012), -m.thighLen * 0.52, 0.01], [0, 0, 0], [0.55, 1.0, 1.25]);
+      // Crisp sculpted cargo thigh flap pockets + accent stitch bar!
+      const px = side * (thRTop + 0.010);
+      addWithInk(hip, new THREE.CapsuleGeometry(0.036, 0.088, 6, 10), matBot, inkColor, 0.007, [px, -m.thighLen * 0.48, 0.014], null, [0.52, 1.0, 1.32]);
+      addWithInk(hip, new THREE.CapsuleGeometry(0.014, 0.068, 4, 8).rotateX(Math.PI * 0.5), matAccent, inkColor, 0.004, [px + side * 0.010, -m.thighLen * 0.36, 0.014], null, [0.65, 1.0, 1.05]);
     }
     const knee = new THREE.Group();
     knee.position.set(0, -m.thighLen, 0);
     hip.add(knee);
-    addWithInk(knee, new THREE.SphereGeometry(thRBot * 0.96, 14, 10), shinMat, inkColor, 0.011);
-    const shinVisH = m.shinLen * 0.79;
-    addWithInk(knee, new THREE.CylinderGeometry(shRTop, shRBot, shinVisH, 18), shinMat, inkColor, 0.012, [0, -shinVisH * 0.48, 0]);
-    if (lowerInfo.hasCuff || (!lowerInfo.shortsExposeShin && !lowerInfo.isSkirtOrDrape)) {
-      addWithInk(knee, new THREE.TorusGeometry(shRBot * 0.94, 0.024, 10, 20).rotateX(Math.PI * 0.5), matBot, inkColor, 0.009, [0, -m.shinLen * 0.72, 0]);
+    addWithInk(knee, new THREE.SphereGeometry((isSalwar ? thRBot * 0.82 : thRBot * 0.95), 14, 10), shinMat, inkColor, 0.010);
+    const shinVisH = m.shinLen * 0.80;
+    if (isSalwar) {
+      // Vector2 ordered BOTTOM-TO-TOP for outward CCW normals (zero BackSide black ink bleed!)
+      const shPts = [
+        new THREE.Vector2(shRBot * 0.64, -shinVisH),
+        new THREE.Vector2(shRBot * 0.72, -shinVisH * 0.82),
+        new THREE.Vector2(shRTop * 0.88, -shinVisH * 0.32),
+        new THREE.Vector2(shRTop * 0.84, 0.0),
+      ];
+      addWithInk(knee, new THREE.LatheGeometry(shPts, 18), shinMat, inkColor, 0.010);
+      addWithInk(knee, new THREE.TorusGeometry(shRBot * 0.68, 0.018, 8, 18).rotateX(Math.PI * 0.5), matAccent, inkColor, 0.005, [0, -m.shinLen * 0.74, 0]);
+    } else {
+      addWithInk(knee, new THREE.CylinderGeometry(shRTop, shRBot, shinVisH, 18), shinMat, inkColor, 0.011, [0, -shinVisH * 0.48, 0]);
+      if (lowerInfo.hasCuff || (!lowerInfo.shortsExposeShin && !lowerInfo.isSkirtOrDrape)) {
+        addWithInk(knee, new THREE.TorusGeometry(shRBot * 0.94, 0.022, 10, 20).rotateX(Math.PI * 0.5), lowerInfo.hasCuff ? matAccent : matBot, inkColor, 0.008, [0, -m.shinLen * 0.72, 0]);
+      }
     }
     const ankle = new THREE.Group();
     ankle.position.set(0, -m.shinLen, 0);
     knee.add(ankle);
     const footBuilt = buildFootwearById({
       footwearId: wSpec.footwear, footScale: m.footScale,
-      matShoe, matAccent, matSole, matSkin: matHead, inkColor, addInk: addWithInk,
+      matShoe, matAccent, matSole, matSkin: matHand, inkColor, addInk: addWithInk,
     });
     ankle.add(footBuilt.foot);
     return { hip, knee, ankle, ball: footBuilt.ball, toe: footBuilt.toe };
@@ -1378,6 +1439,10 @@ function _buildParametricCharacter(config, profile) {
   neck.rotation.order = 'YXZ';
   chest.add(neck);
 
+  // Visible anatomical neck column scaled by `neckThick` (zero snowman head-on-chest!)
+  const neckCyl = new THREE.CylinderGeometry(0.088 * (m.neckThick || 1.0), 0.104 * (m.neckThick || 1.0), m.neckLen + 0.048, 16);
+  addWithInk(neck, neckCyl, matHead, inkColor, 0.009, [0, m.neckLen * 0.5 - 0.010, 0.002]);
+
   const headPivot = new THREE.Group();
   headPivot.position.set(0, m.neckLen, 0.006);
   headPivot.scale.setScalar(m.headScale);
@@ -1389,7 +1454,7 @@ function _buildParametricCharacter(config, profile) {
 
   const fi = profile.faceIdentity || {};
   const headGeo = new THREE.SphereGeometry(0.335, 32, 26);
-  // Subtle independent parametric head shaping (jaw width, cheek fullness, chin taper, forehead height) — same TOI universe!
+  // Independent parametric head shaping (`faceShape`, jaw, cheek fullness, chin taper, forehead height)
   const _hp = headGeo.attributes.position;
   for (let i = 0; i < _hp.count; i++) {
     let x = _hp.getX(i), y = _hp.getY(i), z = _hp.getZ(i);
@@ -1406,7 +1471,7 @@ function _buildParametricCharacter(config, profile) {
   _hp.needsUpdate = true;
   headGeo.computeVertexNormals();
   addWithInk(headCenter, headGeo, matHead, inkColor, 0.015);
-  buildRoundedEars(headCenter, matHead, inkColor);
+  buildRoundedEars(headCenter, matHead, inkColor, fi);
 
   // Delicate minimal TOI-native tinted nose bump (NO harsh black circle bead outline!)
   const noseSt = fi.noseStyle || 'none';
@@ -1432,15 +1497,16 @@ function _buildParametricCharacter(config, profile) {
   headCenter.add(new THREE.Mesh(fpGeo, new THREE.MeshBasicMaterial({ map: faceAnim.texture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, toneMapped: false })));
 
   // Multi-cue elderly age lines (forehead, crow's feet, smile parentheses — TOI v9.0 safe!)
-  if (profile.ageLines || fi.elderlyDetail) buildAgeDetailOverlay(headCenter, m.headScale);
+  if (profile.ageLines || fi.elderlyDetail) buildAgeDetailOverlay(headCenter, m.headScale, headHex, profile.ageGroup);
 
-  // Real sculpted Hairstyle + Facial Hair + Anchored Accessories!
-  const hairRes = buildHairstyle({ headCenter, style: hSpec.style, matHair, inkColor, addInk: addWithInk });
-  buildFacialHair({ headCenter, style: hSpec.facialHair, matHair, inkColor, addInk: addWithInk });
+  // Real sculpted Hairstyle + Facial Hair + Anchored Accessories (honoring hairline, hairLength, hairVolume, headShape!)
+  const hairRes = buildHairstyle({ headCenter, style: hSpec.style, matHair, inkColor, addInk: addWithInk, hairSpec: hSpec, fi, matAccent, matSkin: matHead });
+  buildFacialHair({ headCenter, style: hSpec.facialHair, matHair, inkColor, addInk: addWithInk, fi, headHex });
   buildAccessories({
     accessories: profile.accessories,
     headCenter, chest, armL: armLBundle.arm, armR: armRBundle.arm, pelvis,
-    m, inkColor, mkToon: createToon3ZoneMaterial, addInk: addWithInk, lightDir,
+    m, fi, inkColor, mkToon: createToon3ZoneMaterial, addInk: addWithInk, lightDir,
+    hasBuiltInBadge: Boolean(upperInfo.hasBuiltInBadge),
   });
 
   const rig = {
@@ -1627,10 +1693,31 @@ export function auditCharacterGeometry(char, opts = {}) {
     }
   }
 
+  // Visual & Style Telemetry Signals (`auditCharacterGeometry` v11.0 — NEVER auto-approves!)
+  const visualWarnings = [];
+  if (Array.isArray(char.profile?.validationWarnings)) visualWarnings.push(...char.profile.validationWarnings);
+  if (char.profile?.styleCheck && !char.profile.styleCheck.ok) {
+    visualWarnings.push(...(char.profile.styleCheck.issues || []));
+  }
+  const reqHair = String(char.profile?.hair?.style || 'none').toLowerCase();
+  if (['none', 'bald'].includes(reqHair) && hGrp) visualWarnings.push('HAIR_MISMATCH_BALD_HAS_MESH');
+  if (!['none', 'bald'].includes(reqHair) && !hGrp && !char.profile?.isDefaultHero) visualWarnings.push(`MISSING_HAIR_MESH:${reqHair}`);
+  const meshCount = (() => {
+    let n = 0;
+    root.traverse((o) => { if (o.isMesh) n += 1; });
+    return n;
+  })();
   const ok = issues.length === 0;
+  const visualStatus = !ok ? 'VISUAL_FAIL' : (visualWarnings.length ? 'VISUAL_REVIEW_REQUIRED' : 'VISUAL_REVIEW_REQUIRED');
   return {
     ok,
-    verdict: ok ? 'PASS' : 'NEEDS_FIX',
+    verdict: ok ? 'READY_FOR_USER_REVIEW' : 'NEEDS_FIX',
+    technical_status: ok ? 'TECHNICAL_PASS' : 'NEEDS_FIX',
+    visual_status: visualStatus,
+    visual_warnings: visualWarnings,
+    meshCount,
+    hasHairMesh: Boolean(hGrp),
+    faceShape: char.profile?.faceIdentity?.faceShape || 'round',
     id: char.characterId || char.profile?.id || 'unknown',
     poseLabel: opts.poseLabel || 'current',
     bothHandsPresent,

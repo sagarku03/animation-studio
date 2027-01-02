@@ -15,39 +15,42 @@ import re
 from .storyboard import compute_cast_signature
 
 BODY_ROTATION = [
-    "heavy", "tall_lean", "slim", "muscular", "short_stocky",
-    "slightly_heavy", "pear_shaped", "broad_shouldered", "round_bodied", "very_slim", "average",
+    "heavy", "tall_lean", "slim", "muscular", "athletic", "short_stocky",
+    "slightly_heavy", "pear_shaped", "broad_shouldered", "round_bodied", "very_slim", "obese", "average",
 ]
-HAIR_MALE = ["messy", "spiky", "side_part", "undercut", "slick_back", "short", "curly", "middle_part", "receding", "bald", "buzz"]
-HAIR_FEMALE = ["ponytail", "bun", "bob", "braided", "long", "long_layered", "wavy", "curls", "pigtails", "very_long"]
+HAIR_MALE = ["messy", "spiky", "side_part", "undercut", "quiff", "crew_cut", "slick_back", "short", "curly", "afro", "middle_part", "receding", "bald", "buzz"]
+HAIR_FEMALE = ["ponytail", "low_ponytail", "high_ponytail", "bun", "low_bun", "top_knot", "bob", "braided", "double_braid", "long", "long_layered", "wavy", "curls", "pigtails", "very_long"]
 TOP_ROTATION = [
-    "shirt_half", "formal_shirt", "tunic", "denim_jacket", "kurta", "cardigan",
-    "sleeveless_top", "sweater", "blazer", "polo", "winter_coat", "nehru_jacket", "leather_jacket",
+    "shirt_half", "formal_shirt", "tunic", "denim_jacket", "kurta", "short_kurta", "cardigan",
+    "sleeveless_top", "sweater", "blazer", "polo", "winter_coat", "nehru_jacket", "waistcoat",
+    "leather_jacket", "varsity_jacket", "zip_hoodie", "police_uniform", "security_uniform",
+    "sports_jersey", "raincoat",
 ]
 BOT_ROTATION = [
-    "loose_trousers", "slim_jeans", "pleated_skirt", "joggers", "pajamas", "skirt_long",
-    "cargo_pants", "chinos", "formal_pants", "wide_leg_pants", "salwar", "dhoti", "knee_shorts",
+    "straight_trousers", "slim_jeans", "regular_jeans", "pleated_skirt", "joggers", "pajamas",
+    "skirt_long", "cargo_pants", "chinos", "formal_pants", "wide_leg_pants", "salwar", "dhoti",
+    "knee_shorts", "school_shorts",
 ]
 SHOE_ROTATION = [
-    "sandals", "running_shoes", "slippers", "sneakers", "traditional_jutti",
-    "loafers", "ankle_boots", "formal_shoes", "leather_shoes", "boots",
+    "sandals", "running_shoes", "sports_shoes", "slippers", "sneakers", "traditional_jutti",
+    "loafers", "ankle_boots", "formal_shoes", "leather_shoes", "school_shoes", "boots",
 ]
 TOP_COLORS = ["#e8d4ad", "#4c88c4", "#e07a96", "#2f7a60", "#f2e8d2", "#9c7eb8", "#4c5c40", "#c95b42", "#4f7bb0", "#d49a3a"]
 BOT_COLORS = ["#524b42", "#364b6e", "#3d4f78", "#474c5e", "#5c5468", "#3a3d42", "#4e5c4a", "#5c4a3e"]
 
 _CHARACTER_HINT_RE = re.compile(
-    r"\b(shopkeeper|dukandaar|merchant|halwai|bachcha|bachchi|kid|child|school|student|toddler|baby|infant|shishu|tween|teen|teenager|kishor|"
+    r"\b(shopkeeper|dukandaar|merchant|halwai|bachcha|bachchi|kid|child|school|student|college|toddler|baby|infant|shishu|tween|teen|teenager|kishor|"
     r"elderly|old|senior|grandma|grandpa|granny|dada(?:ji)?|dadi(?:ji)?|nana(?:ji)?|nani(?:ji)?|babaji|buddha|buddhi|buzurg|"
-    r"man|male|boy|ladka|aadmi|woman|lady|female|girl|mahila|aurat|uncle|aunty|father|mother|maa|pita|mom|dad|sister|behen|brother|bhai|bride|"
-    r"doctor|scientist|teacher|boss|mayor|officer|police|general|army|soldier|monk|fisherman|coach|chef|farmer|kisan|driver|pilot|friend|dost|villain|rival|"
-    r"fat|mota|moti|heavy|obese|chubby|plump|slim|patla|patli|thin|lean|tall|lamba|lambi|short|chhota|chhoti|muscular|pehlwan|bodybuilder|stocky|broad|pear|round|"
-    r"saree|sari|kurta|uniform|suit|blazer|dress|gown|lehenga)\b"
+    r"man|male|boy|ladka|aadmi|woman|lady|female|girl|mahila|aurat|uncle|aunty|father|mother|maa|pita|mom|dad|sister|behen|brother|bhai|bride|homemaker|housewife|"
+    r"doctor|scientist|teacher|boss|mayor|officer|inspector|police|security|guard|watchman|kaka|general|army|soldier|monk|fisherman|coach|chef|farmer|kisan|driver|pilot|delivery|mechanic|worker|businessman|executive|secretary|neighbor|neighbour|friend|dost|villain|rival|"
+    r"fat|mota|moti|heavy|obese|chubby|plump|slim|patla|patli|thin|lean|athletic|fit|tall|lamba|lambi|short|chhota|chhoti|muscular|pehlwan|bodybuilder|stocky|broad|pear|round|"
+    r"saree|sari|kurta|uniform|suit|blazer|dress|gown|lehenga|hoodie|varsity|nehru|waistcoat|raincoat|jersey)\b"
 )
 
 _LOCKED_IDENTITY_KEYS = (
     "id", "ageGroup", "genderPresentation", "bodyType", "heightProfile", "bodyProportions",
-    "faceStyle", "skinTone", "hair", "wardrobe", "fabrics", "topColor", "bottomColor",
-    "innerColor", "accentColor", "shoeColor", "accessories", "childSafe", "version",
+    "faceStyle", "faceIdentity", "skinTone", "hair", "wardrobe", "fabrics", "topColor", "bottomColor",
+    "innerColor", "accentColor", "shoeColor", "accessories", "profession", "postureStyle", "childSafe", "version",
 )
 
 
@@ -110,26 +113,34 @@ def _design_single_role(desc: str, idx: int, seed_offset: int = 0) -> dict:
         age_group = "young_child"
     elif re.search(r"\b(older child|tween)\b", s):
         age_group = "older_child"
-    elif re.search(r"\b(teen|teenager|kishor)\b", s):
+    elif re.search(r"\b(teen|teenager|kishor|high school)\b", s):
         age_group = "teenager"
+    elif re.search(r"\b(college girl|college boy|college student|university)\b", s):
+        age_group = "young_adult"
     elif re.search(r"\b(elderly|old|senior|grandma|grandpa|granny|dada(?:ji)?|dadi(?:ji)?|nana(?:ji)?|nani(?:ji)?|babaji|buddha|buddhi|buzurg)\b", s):
         age_group = "elderly"
-    elif re.search(r"\b(middle[- ]aged|uncle|aunty|dukandaar|shopkeeper|father|mother|maa|pita|boss|mayor|teacher|doctor|officer)\b", s):
+    elif re.search(r"\b(middle[- ]aged|uncle|aunty|dukandaar|shopkeeper|father|mother|maa|pita|boss|mayor|teacher|doctor|officer|inspector|police|guard|watchman|kaka|neighbor|neighbour|businessman|secretary|homemaker|housewife)\b", s):
         age_group = "middle_aged"
 
     gender = "neutral"
-    if re.search(r"\b(woman|lady|female|girl|bachchi|mahila|aurat|dadi(?:ji)?|nani(?:ji)?|aunty|mother|maa|mom|granny|bride|behen|sister)\b", s):
+    if re.search(r"\b(woman|lady|female|girl|bachchi|mahila|aurat|dadi(?:ji)?|nani(?:ji)?|aunty|mother|maa|mom|granny|bride|behen|sister|homemaker|housewife|wife)\b", s):
         gender = "female"
-    elif re.search(r"\b(man|male|boy|ladka|aadmi|dada(?:ji)?|nana(?:ji)?|babaji|uncle|father|pita|dukandaar|shopkeeper|general|monk|soldier|fisherman)\b", s):
+    elif re.search(r"\b(man|male|boy|ladka|aadmi|dada(?:ji)?|nana(?:ji)?|babaji|uncle|father|pita|dukandaar|shopkeeper|general|monk|soldier|fisherman|guard|watchman|kaka|businessman|husband)\b", s):
         gender = "male"
 
     body_type = "average"
-    if re.search(r"\b(obese|fat|mota|moti|heavy|gol matol)\b", s):
+    if re.search(r"\b(very fat|very heavy|obese)\b", s):
+        body_type = "obese"
+    elif re.search(r"\b(fat|mota|moti|gol matol)\b", s):
+        body_type = "fat"
+    elif re.search(r"\b(heavy)\b", s):
         body_type = "heavy"
     elif re.search(r"\b(slightly heavy|chubby|plump)\b", s):
         body_type = "slightly_heavy"
-    elif re.search(r"\b(muscular|gym|strong|pehlwan|athletic|bodybuilder)\b", s):
+    elif re.search(r"\b(muscular|gym|strong|pehlwan|bodybuilder)\b", s):
         body_type = "muscular"
+    elif re.search(r"\b(athletic|fit|sporty)\b", s):
+        body_type = "athletic"
     elif re.search(r"\b(stocky)\b", s):
         body_type = "short_stocky"
     elif re.search(r"\b(tall.*slim|lanky|lamba.*patla)\b", s):
@@ -151,33 +162,95 @@ def _design_single_role(desc: str, idx: int, seed_offset: int = 0) -> dict:
     hair = "ponytail" if gender == "female" else "short"
     facial_hair = "clean_shaven"
     accessories = []
+    profession = None
+    posture_style = "stooped" if age_group == "elderly" else ("confident" if body_type in ("muscular", "athletic") else "neutral")
     personality = "relatable, expressive"
     social_bg = "everyday modern setting"
-    if re.search(r"\b(dukandaar|shopkeeper|merchant|halwai)\b", s):
-        top, bottom, footwear, hair, facial_hair = "shirt_half", "loose_trousers", "sandals", "messy", "moustache"
+    face_shapes = ["round", "oval", "square", "broad", "soft", "long", "narrow", "angular"]
+    eye_shapes = ["oval", "almond", "round", "hooded", "sharp", "wide", "droopy"]
+    brow_shapes = ["straight", "arched", "thick", "thin", "angled", "soft"]
+    mouth_shapes = ["neutral", "wide", "compact", "upturned", "downturned"]
+    ear_shapes = ["round", "prominent", "small", "pointed"]
+    fi_h = (idx - 1 + seed_offset)
+    face_id = {
+        "faceShape": face_shapes[fi_h % len(face_shapes)],
+        "eyeShape": eye_shapes[(fi_h * 2 + (1 if gender == "female" else 0)) % len(eye_shapes)],
+        "browShape": brow_shapes[(fi_h + (1 if gender == "female" else 0)) % len(brow_shapes)],
+        "mouthShape": mouth_shapes[fi_h % len(mouth_shapes)],
+        "earShape": ear_shapes[fi_h % len(ear_shapes)],
+        "lipDetail": (gender == "female" and age_group not in ("toddler", "young_child", "older_child")),
+        "distinctiveFeatures": [],
+    }
+    if re.search(r"\b(police|cop|inspector|constable)\b", s):
+        profession, posture_style = "police_officer", "authoritative"
+        top, bottom, footwear = "police_uniform", "formal_pants", "boots"
+        hair = "bun" if gender == "female" else "crew_cut"
+        facial_hair = "moustache" if gender == "male" else "clean_shaven"
+        accessories = ["police_cap", "belt", "watch", "badge"] + (["earrings", "headset"] if gender == "female" else [])
+        face_id.update({"faceShape": "square", "eyeShape": "sharp", "browShape": "angled"})
+        personality, social_bg = "authoritative, vigilant", "law enforcement"
+    elif re.search(r"\b(security|guard|watchman|chowkidar)\b", s):
+        profession, posture_style = "security_guard", "grounded"
+        top, bottom, footwear, hair, facial_hair = "security_uniform", "formal_pants", "leather_shoes", "elderly_grey", "moustache"
+        accessories = ["guard_cap", "belt", "watch", "whistle_lanyard"]
+        face_id.update({"faceShape": "broad", "eyeShape": "hooded", "browShape": "thick"})
+        personality, social_bg = "dutiful, experienced", "building security"
+    elif re.search(r"\b(delivery|mechanic|worker|courier|handyman)\b", s):
+        profession, posture_style = "delivery_worker", "grounded"
+        top, bottom, footwear, hair, facial_hair = "zip_hoodie", "cargo_pants", "boots", "buzz", "short_beard"
+        accessories = ["beanie", "belt"]
+        face_id.update({"faceShape": "square", "browShape": "thick"})
+        personality, social_bg = "street-smart, agile", "city logistics"
+    elif re.search(r"\b(businessman|executive|secretary|manager|corporate|boss|broker)\b", s):
+        profession, posture_style = "businessman", "confident"
+        top, bottom, footwear, hair, facial_hair = "nehru_jacket", "chinos", "loafers", "side_part", "stubble"
+        accessories = ["round_glasses", "watch", "belt"]
+        face_id.update({"faceShape": "broad", "browShape": "thick", "mouthShape": "wide"})
+        personality, social_bg = "composed, sharp", "corporate office / society"
+    elif re.search(r"\b(neighbor|neighbour|padosi|resident)\b", s):
+        profession, posture_style = "neighbor", "relaxed"
+        top, bottom, footwear, hair, facial_hair = "short_kurta", "pajamas", "slippers", "receding", "handlebar_moustache"
+        face_id.update({"faceShape": "round", "eyeShape": "hooded", "earShape": "prominent"})
+        personality, social_bg = "curious, outspoken", "apartment residential block"
+    elif re.search(r"\b(dukandaar|shopkeeper|merchant|halwai)\b", s):
+        profession = "shopkeeper"
+        top, bottom, footwear, hair, facial_hair = "shirt_half", "straight_trousers", "sandals", "messy", "moustache"
         accessories = ["watch", "belt"]
         personality, social_bg = "friendly, practical", "local neighborhood market"
-    elif re.search(r"\b(school|student|uniform)\b", s):
-        top, bottom, footwear = "school_uniform_top", "knee_shorts", "sneakers"
-        hair = "pigtails" if gender == "female" else "fringe"
+    elif re.search(r"\b(school|student|uniform)\b", s) and age_group != "young_adult":
+        profession = "student"
+        top, bottom, footwear = "school_uniform_top", ("pleated_skirt" if gender == "female" else "school_shorts"), "school_shoes"
+        hair = "double_braid" if gender == "female" else "fringe"
         accessories = ["backpack"]
         personality, social_bg = "curious, energetic", "school campus"
+    elif re.search(r"\b(college girl|college boy|college student)\b", s):
+        profession = "college_student"
+        top = "hoodie" if gender == "female" else "varsity_jacket"
+        bottom = "regular_jeans" if gender == "female" else "joggers"
+        footwear = "sneakers" if gender == "female" else "running_shoes"
+        hair = "ponytail" if gender == "female" else "curly"
+        accessories = ["square_glasses"] if gender == "female" else []
+        personality, social_bg = "observant, modern", "college campus"
     elif re.search(r"\b(saree|sari)\b", s):
         full_outfit, top, bottom, footwear, hair = "saree", "saree_blouse", "saree_drape", "slippers", "bun"
         accessories = ["bindi", "earrings", "necklace"]
         personality, social_bg = "warm, dignified", "traditional household"
-    elif re.search(r"\b(kurta|traditional|indian)\b", s):
+    elif re.search(r"\b(kurta|traditional|indian|homemaker|housewife)\b", s):
         top = "kurta"
         bottom = "salwar" if gender == "female" else "pajamas"
         footwear = "traditional_jutti"
         hair = "braided" if gender == "female" else "side_part"
+        if gender == "female":
+            accessories = ["bindi", "earrings", "necklace"]
         personality, social_bg = "grounded, traditional", "village / family setting"
     elif re.search(r"\b(doctor|scientist|lab)\b", s):
+        profession = "doctor"
         top, bottom, footwear, hair = "winter_coat", "formal_pants", "leather_shoes", "bob"
         accessories = ["square_glasses"]
         personality, social_bg = "analytical, calm", "clinic / laboratory"
-    elif re.search(r"\b(general|police|officer|army|soldier)\b", s):
-        top, bottom, footwear, hair, facial_hair = "formal_shirt", "cargo_pants", "boots", "slick_back", "moustache"
+    elif re.search(r"\b(general|army|soldier)\b", s):
+        profession = "soldier"
+        top, bottom, footwear, hair, facial_hair = "formal_shirt", "cargo_pants", "boots", "crew_cut", "moustache"
         accessories = ["officer_cap", "belt"]
         personality, social_bg = "authoritative, disciplined", "uniformed service"
     elif age_group == "elderly":
@@ -189,33 +262,55 @@ def _design_single_role(desc: str, idx: int, seed_offset: int = 0) -> dict:
     elif gender == "female":
         top, bottom, footwear, hair, accessories = "tunic", "pleated_skirt", "sandals", "ponytail", ["earrings"]
         personality, social_bg = "expressive, cheerful", "everyday community"
-    elif body_type == "muscular":
-        top, bottom, footwear, hair, facial_hair, accessories = "sleeveless_top", "cargo_pants", "ankle_boots", "undercut", "short_beard", ["watch", "belt"]
+    elif body_type in ("muscular", "athletic"):
+        top, bottom, footwear, hair, facial_hair, accessories = "sports_jersey", "joggers", "sports_shoes", "quiff", "short_beard", ["watch", "belt"]
         personality, social_bg = "focused, athletic", "gym / training setting"
     elif age_group == "teenager":
-        top, bottom, footwear, hair, accessories = "denim_jacket", "joggers", "running_shoes", "bob" if gender == "female" else "messy", ["backpack"]
+        top, bottom, footwear, hair, accessories = "varsity_jacket", "joggers", "running_shoes", "bob" if gender == "female" else "curly", ["backpack"]
         personality, social_bg = "bold, energetic", "high school youth"
+
+    if re.search(r"\bnehru jacket\b", s):
+        top = "nehru_jacket"
+    elif re.search(r"\bwaistcoat\b", s):
+        top = "waistcoat"
+    elif re.search(r"\bvarsity jacket\b", s):
+        top = "varsity_jacket"
+    elif re.search(r"\bzip hoodie\b", s):
+        top = "zip_hoodie"
+    elif re.search(r"\bhoodie\b", s):
+        top = "hoodie"
+    elif re.search(r"\braincoat\b", s):
+        top = "raincoat"
+    elif re.search(r"\bsports jersey\b", s):
+        top = "sports_jersey"
 
     child_safe = age_group in ("toddler", "young_child", "older_child")
     if child_safe:
         facial_hair = "clean_shaven"
     face_style = "zoe_sparkle" if (gender == "female" or age_group in ("toddler", "young_child")) else ("sacha_rival" if age_group in ("middle_aged", "elderly") else "lucas_chill")
     cidx = (idx - 1 + seed_offset) % len(TOP_COLORS)
+    hairline = "receding" if hair in ("receding", "balding", "partially_bald", "elderly_grey", "elderly_thin") else ("high" if age_group == "elderly" else "normal")
 
     return {
         "id": cid,
         "name": desc.strip()[:40],
         "role": desc.strip()[:80],
+        "profession": profession,
+        "postureStyle": posture_style,
         "ageGroup": age_group,
         "genderPresentation": gender,
         "bodyType": body_type,
         "heightProfile": height_profile,
-        "facialStructure": "round_chibi_toi_v9",
-        "skinTone": "#faf8fc",
+        "facialStructure": f"toi_v9_{face_id['faceShape']}",
+        "faceIdentity": face_id,
+        "skinTone": "#f0c8a8" if profession in ("police_officer", "security_guard", "delivery_worker", "businessman", "neighbor") else "#faf8fc",
         "faceStyle": face_style,
         "hair": {
             "style": hair,
-            "color": "#cfd3db" if age_group == "elderly" else "#3a261f",
+            "color": "#cfd3db" if (age_group == "elderly" or hair == "elderly_grey") else "#3a261f",
+            "length": 1.0,
+            "volume": 1.0,
+            "hairline": hairline,
             "facialHair": facial_hair,
         },
         "wardrobe": {
@@ -232,11 +327,14 @@ def _design_single_role(desc: str, idx: int, seed_offset: int = 0) -> dict:
         "socialBackground": social_bg,
         "expressionNeeds": ["happy", "surprised", "determined", "friendly"],
         "animationNeeds": ["idle", "walk", "gesture", "lip_sync"],
-        "justification": f"Matched story role '{desc.strip()[:60]}' -> {age_group}/{body_type} with {top}+{bottom}.",
+        "justification": f"Matched story role '{desc.strip()[:60]}' -> {age_group}/{body_type} ({profession or 'general'}) with {top}+{bottom}, hair={hair}, face={face_id['faceShape']}/{face_id['eyeShape']}.",
         "childSafe": child_safe,
         "version": 1,
         "approval_status": "PENDING_REVIEW",
         "qa_status": "PENDING",
+        "technical_qa_status": "PENDING",
+        "visual_qa_status": "PENDING",
+        "validation_warnings": [],
         "qa_issues": [],
         "sheet_paths": {},
     }
@@ -315,7 +413,7 @@ def _save_cast_doc(project_dir: str, doc: dict) -> str:
         json.dump(doc, f, indent=2, ensure_ascii=False)
     # Sync persistent Character Identity Registry (`character_registry.json`) for cross-scene reuse!
     reg = {
-        "schema_version": "10.2.0",
+        "schema_version": "11.0.0",
         "updated_at_utc": doc["updated_at_utc"],
         "topic": doc.get("topic") or "",
         "lock_status": doc.get("lock_status", "PENDING_USER_APPROVAL"),
@@ -324,6 +422,8 @@ def _save_cast_doc(project_dir: str, doc: dict) -> str:
                 "id": c["id"],
                 "name": c.get("name"),
                 "role": c.get("role"),
+                "profession": c.get("profession"),
+                "postureStyle": c.get("postureStyle"),
                 "ageGroup": c.get("ageGroup"),
                 "bodyType": c.get("bodyType"),
                 "heightProfile": c.get("heightProfile"),
@@ -332,6 +432,7 @@ def _save_cast_doc(project_dir: str, doc: dict) -> str:
                 "wardrobe": c.get("wardrobe"),
                 "fabrics": c.get("fabrics"),
                 "accessories": c.get("accessories"),
+                "validation_warnings": c.get("validation_warnings", []),
                 "sheet_paths": c.get("sheet_paths", {}),
                 "design_version": c.get("version", 1),
                 "technical_qa_status": c.get("technical_qa_status", c.get("qa_status", "PENDING")),
@@ -433,7 +534,15 @@ def tool_design_cast(args: dict) -> dict:
         return res
 
     if not roles_in:
-        parts = [p.strip() for p in re.split(r"\b(?:aur|and|vs\.?|with|saath)\b|[,;\n]+", topic, flags=re.IGNORECASE) if p.strip()]
+        raw_parts = [p.strip() for p in re.split(r"\b(?:aur|and|vs\.?|saath)\b|[,;\n]+", topic, flags=re.IGNORECASE) if p.strip()]
+        # Split on "with" ONLY when the trailing clause introduces another character role (not a trait like "with moustache" / "with glasses"!)
+        parts = []
+        for rp in raw_parts:
+            sub = [s.strip() for s in re.split(r"\bwith\b", rp, flags=re.IGNORECASE) if s.strip()]
+            if len(sub) > 1 and all(_CHARACTER_HINT_RE.search(s.lower()) for s in sub):
+                parts.extend(sub)
+            else:
+                parts.append(rp)
         roles_in = parts[:12] if parts else [topic]
 
     cast = []
@@ -531,11 +640,18 @@ def tool_review_character_cast(args: dict) -> dict:
                 continue
             ch = by_id[ch_id]
             verdict = str(rep.get("verdict") or ("PASS" if rep.get("ok") else "NEEDS_FIX")).upper()
-            tech_st = str(rep.get("technical_status") or ("TECHNICAL_PASS" if verdict in ("PASS", "TECHNICAL_PASS", "VISUAL_PASS", "READY_FOR_USER_REVIEW") else "NEEDS_FIX")).upper()
-            vis_st = str(rep.get("visual_status") or ("VISUAL_PASS" if verdict == "VISUAL_PASS" else ("NEEDS_FIX" if verdict == "NEEDS_FIX" else "PENDING_VISUAL_INSPECTION"))).upper()
+            tech_st = str(rep.get("technical_status") or ("TECHNICAL_PASS" if verdict in ("PASS", "TECHNICAL_PASS", "VISUAL_PASS", "VISUAL_REVIEW_REQUIRED", "READY_FOR_USER_REVIEW") else "NEEDS_FIX")).upper()
+            vis_st = str(rep.get("visual_status") or ("VISUAL_PASS" if verdict == "VISUAL_PASS" else ("VISUAL_FAIL" if verdict in ("NEEDS_FIX", "VISUAL_FAIL") else "VISUAL_REVIEW_REQUIRED"))).upper()
             ch["technical_qa_status"] = tech_st
             ch["visual_qa_status"] = vis_st
-            ch["qa_status"] = "NEEDS_FIX" if (tech_st == "NEEDS_FIX" or vis_st == "NEEDS_FIX") else ("PASS" if tech_st == "TECHNICAL_PASS" else tech_st)
+            ch["validation_warnings"] = list(rep.get("visual_warnings") or rep.get("validation_warnings") or ch.get("validation_warnings") or [])
+            failed = tech_st in ("NEEDS_FIX", "TECHNICAL_FAIL") or vis_st in ("NEEDS_FIX", "VISUAL_FAIL")
+            if failed:
+                ch["qa_status"] = "NEEDS_FIX"
+            elif vis_st == "VISUAL_REVIEW_REQUIRED" and tech_st == "TECHNICAL_PASS":
+                ch["qa_status"] = "PENDING_VISUAL_REVIEW"
+            else:
+                ch["qa_status"] = "PASS" if tech_st == "TECHNICAL_PASS" else tech_st
             ch["qa_issues"] = list(rep.get("issues") or [])
             if isinstance(rep.get("sheet_paths"), dict):
                 ch["sheet_paths"] = {**(ch.get("sheet_paths") or {}), **rep["sheet_paths"]}
@@ -545,6 +661,8 @@ def tool_review_character_cast(args: dict) -> dict:
                 doc["lock_status"] = "PENDING_USER_APPROVAL"
             elif tech_st == "TECHNICAL_PASS" and vis_st == "VISUAL_PASS" and not ch.get("isDefaultHero") and ch.get("approval_status") != "APPROVED":
                 ch["approval_status"] = "READY_FOR_USER_REVIEW"
+            elif vis_st == "VISUAL_REVIEW_REQUIRED" and not ch.get("isDefaultHero") and ch.get("approval_status") != "APPROVED":
+                ch["approval_status"] = "PENDING_REVIEW"
             updated.append({
                 "id": ch_id,
                 "technical_qa_status": ch["technical_qa_status"],

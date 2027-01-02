@@ -1,9 +1,9 @@
 {
-  "version": "10.4.0",
+  "version": "11.0.0",
   "default_hero": "Purple Hero v2 (MAIN_HERO_PRESET — unchanged pixel-identical default)",
   "body_types": [
-    "very_slim", "slim", "average", "slightly_heavy", "fat", "very_fat", "heavy",
-    "muscular", "short_stocky", "tall_lean", "broad_shouldered", "pear_shaped", "round_bodied"
+    "very_slim", "slim", "average", "slightly_heavy", "fat", "very_fat", "obese", "heavy",
+    "muscular", "athletic", "short_stocky", "tall_lean", "broad_shouldered", "pear_shaped", "round_bodied"
   ],
   "age_groups": [
     "toddler", "young_child", "older_child", "teenager", "young_adult", "middle_aged", "elderly"
@@ -11,33 +11,43 @@
   "gender_presentations": ["neutral", "male", "female"],
   "height_profiles": ["very_short", "short", "average", "tall", "very_tall"],
   "independent_proportions": [
-    "overall_height", "head_size", "neck_length", "shoulder_width", "chest_width", "chest_depth",
+    "overall_height", "head_size", "neck_length", "neck_thickness", "shoulder_width", "chest_width", "chest_depth",
     "torso_length", "waist_width", "hip_width", "arm_thickness", "forearm_thickness", "hand_size",
     "leg_length", "thigh_thickness", "calf_thickness", "foot_size"
   ],
+  "face_shapes": ["round", "oval", "square", "long", "broad", "narrow", "soft", "angular"],
+  "eye_shapes": ["round", "oval", "almond", "hooded", "sharp", "wide", "droopy"],
+  "brow_shapes": ["straight", "arched", "thick", "thin", "angled", "soft"],
+  "mouth_shapes": ["neutral", "wide", "compact", "upturned", "downturned", "full_lip", "thin_lip"],
+  "ear_shapes": ["round", "pointed", "prominent", "small"],
+  "hairlines": ["low", "normal", "high", "receding", "widows_peak"],
   "upper_garments": [
     "hoodie", "zip_hoodie", "tshirt", "oversized_tee", "polo", "shirt_full", "shirt_half",
     "formal_shirt", "casual_shirt", "sweatshirt", "sweater", "cardigan", "varsity_jacket",
     "denim_jacket", "leather_jacket", "winter_coat", "suit_coat", "blazer", "kurta",
-    "long_kurta", "short_kurta", "nehru_jacket", "sleeveless_top", "tunic", "dress_bodice",
-    "saree_blouse", "school_uniform_top"
+    "long_kurta", "short_kurta", "nehru_jacket", "waistcoat", "sleeveless_top", "sleeveless_jacket",
+    "tunic", "dress_bodice", "saree_blouse", "school_uniform_top", "police_uniform", "police_shirt",
+    "security_uniform", "sports_jersey", "raincoat"
   ],
   "lower_garments": [
     "slim_jeans", "regular_jeans", "loose_jeans", "straight_trousers", "formal_pants",
-    "chinos", "cargo_pants", "joggers", "shorts", "knee_shorts", "wide_leg_pants",
-    "dhoti", "pajamas", "salwar", "skirt_short", "skirt_midi", "skirt_long", "pleated_skirt",
-    "lehenga_skirt", "saree_drape"
+    "chinos", "cargo_pants", "joggers", "shorts", "knee_shorts", "school_shorts", "wide_leg_pants",
+    "dhoti", "pajamas", "pajama", "salwar", "skirt_short", "skirt_midi", "skirt_long", "skirt",
+    "pleated_skirt", "lehenga_skirt", "saree_drape"
   ],
   "full_outfits": ["casual_dress", "long_dress", "salwar_suit", "saree", "lehenga", "jumpsuit", "overalls", "long_coat_outfit"],
   "footwear": [
-    "skate_sneaker", "sneakers", "running_shoes", "formal_shoes", "leather_shoes",
-    "sandals", "slippers", "boots", "ankle_boots", "traditional_jutti", "heels", "loafers"
+    "skate_sneaker", "sneakers", "sports_shoes", "running_shoes", "formal_shoes", "leather_shoes",
+    "school_shoes", "sandals", "slippers", "boots", "ankle_boots", "traditional_jutti", "heels", "loafers"
   ],
   "hairstyles": [
-    "none", "bald", "buzz", "undercut", "short", "short_straight", "short_fluffy", "medium",
-    "long", "long_layered", "very_long", "curly", "wavy", "straight", "messy", "spiky",
-    "side_part", "parted_short", "middle_part", "slick_back", "ponytail", "bun", "braided",
-    "bob", "fringe", "receding", "elderly_grey", "pigtails", "balding", "curls"
+    "none", "bald", "partially_bald", "buzz", "crew_cut", "undercut", "quiff",
+    "short", "short_straight", "straight_short", "short_fluffy", "medium", "straight_medium",
+    "long", "long_straight", "long_layered", "layered_hair", "very_long", "curly", "curls",
+    "wavy", "afro", "straight", "messy", "spiky", "side_part", "parted_short", "middle_part",
+    "slick_back", "ponytail", "low_ponytail", "high_ponytail", "bun", "low_bun", "top_knot",
+    "braided", "single_braid", "double_braid", "bob", "fringe", "receding", "elderly_grey",
+    "elderly_thin", "pigtails", "balding"
   ],
   "fabrics": [
     "cotton", "denim", "wool", "leather", "silk", "linen", "polyester", "knit", "traditional"
@@ -47,9 +57,11 @@
     "moustache", "handlebar_moustache", "walrus_moustache"
   ],
   "accessories": [
-    "glasses", "round_glasses", "square_glasses", "sunglasses", "watch", "necklace", "pearls",
-    "earrings", "cap", "officer_cap", "straw_hat", "beanie", "hat", "turban", "bindi",
-    "scarf", "backpack", "belt", "floral_crown"
+    "glasses", "round_glasses", "square_glasses", "sunglasses", "watch", "belt",
+    "cap", "officer_cap", "police_cap", "guard_cap", "straw_hat", "hat", "beanie", "turban",
+    "bindi", "earrings", "necklace", "pearls", "scarf", "backpack", "bag", "floral_crown",
+    "headset", "whistle_lanyard", "badge", "tie", "bracelets", "ring"
   ],
+  "qa_states": ["TECHNICAL_PASS", "VISUAL_PASS", "VISUAL_REVIEW_REQUIRED", "VISUAL_FAIL", "USER_APPROVED"],
   "hand_invariant": "EXACTLY 4 fingers per hand (thumb, index, middle, pinky — ZERO ring/5th finger)"
 }
